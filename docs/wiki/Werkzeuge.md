@@ -5,7 +5,7 @@
   nur eine Schätzung. Passwortmanager lassen sich zusätzlich ausschließen.
 - **Ablage** (`Strg+Alt+S`): Dateien kurz parken und woanders wieder herausziehen. Die Dateien
   bleiben, wo sie sind.
-- **Lautstärke** (`Strg+Alt+M`): Lautstärke für jedes Programm einzeln.
+- **Lautstärke** (`Strg+Alt+A`): Lautstärke für jedes Programm einzeln.
 - **Suche** (`Strg+Alt+Leertaste`): Programme, Looks und Befehle.
 - **Aufnahme:** Bildschirm mit oder ohne Ton aufnehmen. Dateien landen in `Videos\NobleDesktop`.
 - **Aufräumen:** zeigt erst, was gelöscht würde, und löscht nur die ausgewählten Bereiche.

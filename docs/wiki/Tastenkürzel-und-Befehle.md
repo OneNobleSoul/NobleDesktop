@@ -5,7 +5,7 @@
 | `Strg+Alt+Leertaste` | Suche |
 | `Strg+Alt+V` | Zwischenablage |
 | `Strg+Alt+S` | Ablage |
-| `Strg+Alt+M` | Lautstärke |
+| `Strg+Alt+A` | Lautstärke |
 | `Strg+Alt+F` | Fokus starten oder anhalten |
 | `Strg+Alt+L` | nächster Look |
 | `Strg+Alt+H` | alles ausblenden |
