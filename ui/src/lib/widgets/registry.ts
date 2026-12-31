@@ -1,5 +1,8 @@
 import type { Component } from 'svelte';
 import type { LocalText, WidgetInstance } from '../types';
+import { deviceWidgets } from './defs/device';
+import { dailyWidgets } from './defs/daily';
+import { timeWidgets } from './defs/time';
 
 export const WIDGET_KINDS = [
   'clock', 'analogClock', 'calendar', 'weather', 'tasks', 'note', 'reminders', 'reading', 'focus', 'media', 'system',
@@ -32,5 +35,7 @@ export interface WidgetDef {
   load: () => Promise<{ default: Component<WidgetProps> }>;
 }
 
-export const widgetDefs: WidgetDef[] = [];
-export const widgetDef = (kind: string): WidgetDef | undefined => widgetDefs.find((d) => d.kind === kind);
+const byKind = new Map<string, WidgetDef>([...timeWidgets, ...dailyWidgets, ...deviceWidgets].map((d) => [d.kind, d]));
+
+export const widgetDefs: WidgetDef[] = WIDGET_KINDS.flatMap((kind) => byKind.get(kind) ?? []);
+export const widgetDef = (kind: string): WidgetDef | undefined => byKind.get(kind);
