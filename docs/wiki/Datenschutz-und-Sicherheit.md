@@ -2,25 +2,39 @@
 
 ## Netzwerk
 
-NobleDesktop baut von sich aus keine Verbindung auf. Es gibt keine Telemetrie und keine
-Update-Prüfung. Nur diese Funktionen brauchen das Internet:
+Es gibt keine Telemetrie und keine Update-Prüfung. Nur diese Funktionen brauchen das Internet:
 
 - Wetter und Ortssuche bei Open-Meteo, sobald du einen Ort einstellst
-- WhatsApp Web und Telegram Web, sobald du sie öffnest
+- Nachrichtendienste wie WhatsApp Web und Telegram Web. Hast du einen Dienst einmal geöffnet,
+  verbindet er sich danach bei jedem Start, damit ungelesene Nachrichten gezählt werden. Das endet,
+  wenn du ihn ausschaltest oder entfernst. In diesen Fenstern prüft SmartScreen von Microsoft die
+  Adressen, wie im Browser Edge.
 - Links, die du anklickst
+
+Die eigenen Fenster laufen in WebView2, dem Browser-Baustein von Windows. Welche Daten Microsoft
+dafür selbst erhebt, legen die Diagnoseeinstellungen von Windows fest.
 
 ## Gespeicherte Daten
 
-Alles liegt in `%APPDATA%\NobleDesktop`.
+| Daten | Ort | Schutz |
+| --- | --- | --- |
+| Verlauf der Zwischenablage mit Bildern | `%APPDATA%\NobleDesktop` | verschlüsselt mit Windows DPAPI für dein Benutzerkonto |
+| Einstellungen, Notizen, Aufgaben, Erinnerungen, Leseliste, Ablage | `%APPDATA%\NobleDesktop` | Klartext als JSON |
+| Fehlermeldungen in `nobledesktop.log` | `%APPDATA%\NobleDesktop` | Klartext |
+| Anmeldungen der Nachrichtendienste | `%APPDATA%\NobleDesktop\messages` | wie in einem Browserprofil |
+| Browserprofil der eigenen Fenster, darin das letzte Wetter | `%LOCALAPPDATA%\io.github.onenoblesoul.nobledesktop` | Klartext |
+| Bildschirmaufnahmen | `Videos\NobleDesktop` | keiner, normale Videodateien |
 
-| Daten | Schutz |
-| --- | --- |
-| Verlauf der Zwischenablage mit Bildern | verschlüsselt mit Windows DPAPI für dein Benutzerkonto |
-| Einstellungen, Notizen, Aufgaben, Erinnerungen, Leseliste, Ablage | Klartext als JSON |
-| `nobledesktop.log` | nur Fehlermeldungen |
+Neben vielen Dateien liegt eine Kopie mit der Endung `.bak`. Sie rettet die Daten, wenn eine Datei
+beschädigt wird. Löschst du etwas, verschwindet es auch aus der Kopie. Entfernst du einen
+Nachrichtendienst, löscht die App auch seine Anmeldung auf diesem PC.
 
 DPAPI schützt vor anderen Benutzern und beim Kopieren der Datei. Programme, die unter deinem
 Konto laufen, können die Daten trotzdem lesen.
+
+Passwörter erkennt der Verlauf an der Markierung, die Passwortmanager setzen, und an ihrem Aufbau.
+Das Zweite ist eine Schätzung: Kurze Passwörter und solche ohne Sonderzeichen können im Verlauf
+landen.
 
 ## Rechte
 
@@ -35,7 +49,7 @@ nur, wenn du gerade selbst die Websperre geändert hast.
 
 Vor jeder Änderung schreibt NobleDesktop den alten Wert in ein Wiederherstellungsprotokoll. In den
 **Einstellungen** steht, was gerade geändert ist. Dort lässt sich alles zurücksetzen, ebenso mit
-`nobledesktop --restore`.
+`%LOCALAPPDATA%\NobleDesktop\nobledesktop.exe --restore`. Der Befehl beendet dafür die laufende App.
 
 ---
 

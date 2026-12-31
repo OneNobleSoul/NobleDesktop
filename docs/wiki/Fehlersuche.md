@@ -1,13 +1,15 @@
 # Fehlersuche
 
 **Die Taskleiste ist weg.**
-`nobledesktop --restore` ausführen. Hilft das nicht, im Task-Manager den **Windows-Explorer** neu starten.
+`Win+R` drücken und `%LOCALAPPDATA%\NobleDesktop\nobledesktop.exe --restore` ausführen. Das beendet
+die App und setzt alles zurück, was sie in Windows geändert hat. Hilft das nicht, im Task-Manager den **Windows-Explorer** neu starten.
 
 **Der Hintergrund bleibt schwarz oder ist nicht zu sehen.**
 Grafiktreiber aktualisieren. Danach NobleDesktop über das Symbol in der Taskleiste beenden und neu starten.
 
 **Ein Tastenkürzel reagiert nicht.**
-Vermutlich benutzt es schon ein anderes Programm. In den Einstellungen ein anderes wählen.
+Vermutlich benutzt es schon ein anderes Programm. Die Einstellungen zeigen das neben dem Kürzel. Dort
+ein anderes wählen.
 
 **Ein Spiel ruckelt.**
 Im Vollbild pausiert NobleDesktop von selbst. Bei randlosen Fenstern hilft der Turbo-Modus.
