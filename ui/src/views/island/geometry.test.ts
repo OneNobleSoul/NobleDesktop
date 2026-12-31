@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { below, CAPSULE_H, contains, EDGE, GAP, HANDLE, PANEL, reaches, regions, STAGE, TOAST, type Shape } from './geometry';
+import { below, CAPSULE_H, contains, EDGE, frame, GAP, HANDLE, PANEL, reaches, regions, STAGE, TOAST, type Shape } from './geometry';
 
-const shape = (part: Partial<Shape> = {}): Shape => ({ open: false, capsule: 0, hover: true, floating: false, toasts: 0, ...part });
+const shape = (part: Partial<Shape> = {}): Shape => ({ open: false, capsule: 0, hover: true, floating: false, flat: false, toasts: 0, ...part });
 const at = (part: Partial<Shape>, x: number, y: number) => reaches(STAGE.w, shape(part), { x, y });
 const middle = STAGE.w / 2;
 
@@ -15,6 +15,12 @@ describe('regions', () => {
   });
   it('reaches from the capsule up to the screen edge', () => {
     expect(regions(STAGE.w, shape({ capsule: 200 }))).toEqual([{ x: 200, y: 0, w: 200, h: GAP + CAPSULE_H }]);
+  });
+  it('ends further up on a low screen', () => {
+    const { gap, h } = frame(true);
+    expect(gap + h).toBeLessThan(GAP + CAPSULE_H);
+    expect(regions(STAGE.w, shape({ capsule: 200, flat: true }))).toEqual([{ x: 200, y: 0, w: 200, h: gap + h }]);
+    expect(below(shape({ capsule: 200, flat: true }))).toBe(gap + h + 10);
   });
   it('offers a handle below a dock that hides itself', () => {
     expect(regions(STAGE.w, shape({ floating: true, hover: false }))).toEqual([{ x: (STAGE.w - HANDLE.w) / 2, y: 0, ...HANDLE }]);

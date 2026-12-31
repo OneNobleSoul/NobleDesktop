@@ -6,29 +6,23 @@
   import { call } from '$lib/ipc';
   import { translator } from '$lib/state/i18n.svelte';
   import AppIcon from '$lib/tools/AppIcon.svelte';
-  import type { AudioState, CallState } from '$lib/types';
-  import type { Live } from '$lib/widgets/data/live.svelte';
+  import type { CallState } from '$lib/types';
   import { countdownText } from '$lib/widgets/data/time';
 
-  interface Props { state: CallState; audio: Live<AudioState>; now: number }
-  let { state, audio, now }: Props = $props();
+  interface Props { state: CallState; now: number }
+  let { state, now }: Props = $props();
   const t = translator({
     since: ['Dein Mikrofon ist seit {time} in Benutzung', 'Your microphone has been in use for {time}'],
     mute: ['Stumm schalten', 'Mute'],
     unmute: ['Mikrofon anschalten', 'Unmute'],
-    heard: ['Man hört dich. Stumm gilt für alle Programme.', 'You can be heard. Mute applies to all programs.'],
-    muted: ['Dich hört gerade niemand, in keinem Programm.', 'Nobody can hear you right now, in any program.'],
-    noMic: ['Windows findet gerade kein Mikrofon.', 'Windows finds no microphone right now.'],
+    heard: ['Dein Mikrofon ist an. Stumm gilt für alle Mikrofone und Programme.', 'Your microphone is on. Mute covers all microphones and programs.'],
+    muted: ['Jedes Mikrofon, das gerade benutzt wird, ist stumm.', 'Every microphone in use is muted.'],
     front: ['Fenster zeigen', 'Show window'],
     noWindow: ['{name} hat gerade kein offenes Fenster.', '{name} has no open window right now.'],
   });
-  const mic = $derived(audio.value.mic);
   const time = $derived(countdownText(Math.floor(Math.max(0, now - state.since) / 1000) * 1000));
 
-  const mute = () => void attempt(async () => {
-    await call('mic_set', { muted: !mic.muted });
-    audio.reload();
-  });
+  const mute = () => void attempt(() => call('call_mute', { muted: !state.muted }));
   const show = () => void attempt(async () => {
     const exe = state.exe.toLowerCase();
     const window = (await call('windows_list')).find((w) => w.exe.toLowerCase() === exe);
@@ -42,12 +36,12 @@
   <h2>{state.name}</h2>
   <span class="time" title={t('since', { time })}>{time}</span>
   <div class="actions">
-    <button type="button" class={['mic', { muted: mic.muted }]} disabled={!mic.available} aria-pressed={mic.muted} onclick={mute}>
-      {#if mic.muted}<MicOff />{:else}<Mic />{/if}{t(mic.muted ? 'unmute' : 'mute')}
+    <button type="button" class={['mic', { muted: state.muted }]} aria-pressed={state.muted} onclick={mute}>
+      {#if state.muted}<MicOff />{:else}<Mic />{/if}{t(state.muted ? 'unmute' : 'mute')}
     </button>
     <button type="button" onclick={show}><AppWindow />{t('front')}</button>
   </div>
-  <p class="state" role="status">{audio.status === 'ready' ? t(!mic.available ? 'noMic' : mic.muted ? 'muted' : 'heard') : ''}</p>
+  <p class="state" role="status">{t(state.muted ? 'muted' : 'heard')}</p>
 </div>
 
 <style>
@@ -58,7 +52,6 @@
   button { display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px 0 14px; border: 0; border-radius: min(14px, var(--radius)); background: rgb(var(--text-rgb) / 0.12); font-weight: 650; transition: background 0.15s, transform 0.15s var(--ease); }
   button:hover { background: rgb(var(--text-rgb) / 0.18); }
   button:active { transform: scale(0.97); }
-  button:disabled { opacity: 0.45; pointer-events: none; }
   button :global(svg) { width: 18px; height: 18px; }
   .mic { background: var(--accent); color: var(--on-accent); }
   .mic:hover { background: var(--accent); filter: brightness(1.08); }

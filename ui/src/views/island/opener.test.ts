@@ -63,6 +63,19 @@ describe('opening', () => {
     wait(150);
     expect(opener.open).toBe(true);
   });
+  it('leaves the place to what a click on an announcement has opened', () => {
+    now.blocked = true;
+    opener.pointer(true);
+    wait(1000);
+    now.blocked = false;
+    opener.rest();
+    wait(5000);
+    expect(opener.open).toBe(false);
+    opener.pointer(false);
+    opener.pointer(true);
+    wait(150);
+    expect(opener.open).toBe(true);
+  });
 });
 
 describe('closing', () => {

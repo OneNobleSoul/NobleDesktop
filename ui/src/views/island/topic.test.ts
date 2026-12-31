@@ -13,9 +13,9 @@ const kind = (now: Partial<Parameters<typeof topicOf>[0]>) => topicOf({ call: ca
 describe('topicOf', () => {
   it('shows the most urgent thing', () => {
     const all = { call: call(true), note, focus: focus(true), media: media(true) };
-    expect(kind(all)).toBe('call');
-    expect(kind({ ...all, call: call(false) })).toBe('note');
-    expect(kind({ ...all, call: call(false), note: undefined })).toBe('focus');
+    expect(kind(all)).toBe('note');
+    expect(kind({ ...all, note: undefined })).toBe('call');
+    expect(kind({ ...all, note: undefined, call: call(false) })).toBe('focus');
     expect(kind({ media: media(true) })).toBe('music');
   });
   it('shows nothing while nothing is going on', () => {

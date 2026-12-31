@@ -30,6 +30,8 @@ const MAX_BOARD_BYTES: usize = 24 * 1024 * 1024;
 const MAX_NAME: usize = 80;
 const MAX_PREVIEW: usize = 200 * 1024;
 const MAX_INBOX: usize = 200;
+/// Room for everything that waits. Pages can fill the inbox without a click.
+const MAX_INBOX_BYTES: u64 = 1024 * 1024 * 1024;
 const ZOOM: std::ops::RangeInclusive<f64> = 0.05..=8.0;
 const EXTENSIONS: [&str; 5] = ["png", "jpg", "webp", "gif", "bmp"];
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -214,13 +216,21 @@ impl BoardStore {
         Ok(path)
     }
 
-    pub fn push_inbox(&self, image: BoardImage) -> Result<()> {
+    /// Like [`Self::add_picture`], and the picture waits in the inbox until a board is open. When
+    /// this fails, nothing of the picture is left behind.
+    pub fn receive(&self, bytes: &[u8], extension: &str, size: (u32, u32), source: &str) -> Result<BoardImage> {
         let mut inbox = self.inbox()?;
-        if inbox.len() >= MAX_INBOX {
+        let bytes_of = |image: &BoardImage| fs::metadata(self.picture(&image.file).ok()?).ok().map(|file| file.len());
+        let waiting: u64 = inbox.iter().filter_map(bytes_of).sum();
+        if inbox.len() >= MAX_INBOX || waiting + bytes.len() as u64 > MAX_INBOX_BYTES {
             return Err(CoreError::Refused("too many pictures are waiting, open a board first".into()));
         }
-        inbox.push(image);
-        write_json(&self.inbox_file(), &inbox)
+        let image = self.add_picture(bytes, extension, size, source)?;
+        inbox.push(image.clone());
+        write_json(&self.inbox_file(), &inbox).inspect_err(|_| {
+            let _ = fs::remove_file(self.images().join(&image.file));
+        })?;
+        Ok(image)
     }
 
     /// Returns every picture only once, and only those whose file is still there.
@@ -415,6 +425,10 @@ mod tests {
         store.add_picture(b"pixels", "png", (4, 3), "https://example.org/a").unwrap()
     }
 
+    fn received(store: &BoardStore) -> Result<BoardImage> {
+        store.receive(b"pixels", "png", (4, 3), "https://example.org/a")
+    }
+
     fn shown(image: &BoardImage) -> Value {
         json!({ "id": "a", "type": "image", "file": image.file, "x": 0, "y": 0, "w": 4, "h": 3 })
     }
@@ -539,9 +553,7 @@ mod tests {
     #[test]
     fn the_inbox_waits_across_a_restart_and_gives_every_picture_once() {
         let (dir, store) = store();
-        let (kept, lost) = (picture(&store), picture(&store));
-        store.push_inbox(kept.clone()).unwrap();
-        store.push_inbox(lost.clone()).unwrap();
+        let (kept, lost) = (received(&store).unwrap(), received(&store).unwrap());
         fs::remove_file(store.picture(&lost.file).unwrap()).unwrap();
         let after_restart = BoardStore::new(dir.path());
         assert_eq!(after_restart.take_inbox().unwrap(), [kept]);
@@ -552,11 +564,35 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_picture_leaves_no_file() {
+        let (dir, store) = store();
+        let files = || names(&dir.path().join("boards/images")).unwrap().len();
+        for _ in 0..MAX_INBOX {
+            received(&store).unwrap();
+        }
+        assert!(matches!(received(&store), Err(CoreError::Refused(_))));
+        assert_eq!(files(), MAX_INBOX);
+        store.take_inbox().unwrap();
+
+        // One large picture is enough as well. The file has no content, only a length.
+        let large = received(&store).unwrap();
+        let file = fs::File::options().write(true).open(store.picture(&large.file).unwrap());
+        file.unwrap().set_len(MAX_INBOX_BYTES).unwrap();
+        assert!(matches!(received(&store), Err(CoreError::Refused(_))));
+        assert_eq!(files(), MAX_INBOX + 1);
+        store.take_inbox().unwrap();
+
+        // A folder in the way of the temporary file makes writing the inbox fail.
+        fs::create_dir(dir.path().join("boards/inbox.json.tmp")).unwrap();
+        assert!(received(&store).is_err());
+        assert_eq!(files(), MAX_INBOX + 1);
+    }
+
+    #[test]
     fn only_old_and_unused_pictures_are_removed() {
         let (dir, store) = store();
-        let (on_board, waiting, unused) = (picture(&store), picture(&store), picture(&store));
+        let (on_board, waiting, unused) = (picture(&store), received(&store).unwrap(), picture(&store));
         store.save(board("A", vec![shown(&on_board)]), 1).unwrap();
-        store.push_inbox(waiting.clone()).unwrap();
         fs::write(dir.path().join("boards/images/holiday.png"), "mine").unwrap();
         assert_eq!(store.remove_unused(SystemTime::now()).unwrap(), 0);
         assert_eq!(store.remove_unused(in_two_days()).unwrap(), 1);
@@ -577,6 +613,26 @@ mod tests {
         assert!(store.load(&info.id).is_err());
         assert_eq!(store.remove_unused(in_two_days()).unwrap(), 0);
         assert!(store.picture(&image.file).is_ok());
+    }
+
+    #[test]
+    fn the_month_of_a_damaged_board_starts_when_the_damage_is_found() {
+        let (dir, store) = store();
+        let info = store.save(board("A", vec![]), 1).unwrap();
+        // Only the newest version knows the picture.
+        let image = picture(&store);
+        let mut doc = store.load(&info.id).unwrap();
+        doc.items.push(shown(&image));
+        store.save(doc, 2).unwrap();
+        let path = dir.path().join(format!("boards/{}.json", info.id));
+        fs::write(&path, "{ half").unwrap();
+        for file in [&path, &store.picture(&image.file).unwrap()] {
+            let file = fs::File::options().write(true).open(file).unwrap();
+            file.set_modified(SystemTime::now() - 40 * DAY).unwrap();
+        }
+        assert_eq!(store.load(&info.id).unwrap().items.len(), 0, "the copy");
+        assert_eq!(store.remove_unused(SystemTime::now()).unwrap(), 0);
+        assert_eq!(store.remove_unused(SystemTime::now() + 31 * DAY).unwrap(), 1);
     }
 
     #[test]

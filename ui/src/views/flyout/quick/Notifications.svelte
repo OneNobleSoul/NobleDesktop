@@ -46,8 +46,11 @@
   let gone = $state.raw<ReadonlySet<number>>(new Set());
   let expanded = $state<string[]>([]);
   let asking = $state(false);
+  let asked = $state(false);
   let list = $state<HTMLElement>();
   const now = useMinutes();
+  /** Windows has no question for some programs and stays undecided. Then its settings are the only way. */
+  const access = $derived(known?.access === 'unknown' && asked ? 'denied' : known?.access);
   const groups = $derived(groupNotes(known?.items.filter((n) => !gone.has(n.id)) ?? []));
 
   const accept = (next: NotificationState): void => void (known = next);
@@ -88,8 +91,10 @@
   async function request(): Promise<void> {
     asking = true;
     const next = await attempt(() => call('notifications_request'));
-    // Windows has no question for some programs. Then its settings are the only way.
-    if (next) known = next.access === 'unknown' ? { ...next, access: 'denied' } : next;
+    if (next) {
+      known = next;
+      asked = true;
+    }
     asking = false;
   }
   const off = () => patch({ modules: { notifications: false } });
@@ -112,11 +117,11 @@
     {#if groups.length}<Button size="sm" variant="ghost" title={t('clearAll')} aria-label={t('clearAll')} onclick={() => void clear(null)}>{t('clear')}</Button>{/if}
     <IconButton label={t('stop')} size={28} onclick={off}><BellOff /></IconButton>
   </div>
-  {#if known?.access === 'unknown'}
+  {#if access === 'unknown'}
     {@render message(t('unknown'), t('unknownText'), { label: t('allow'), run: () => void request(), primary: true })}
-  {:else if known?.access === 'denied'}
+  {:else if access === 'denied'}
     {@render message(t('denied'), t('deniedText'), { label: t('settings'), run: () => void openSettings() })}
-  {:else if known?.access === 'unsupported'}
+  {:else if access === 'unsupported'}
     {@render message(t('unsupported'), t('unsupportedText'), { label: t('off'), run: off })}
   {:else if known && !groups.length}
     {@render message(t('empty'), t('emptyText'))}

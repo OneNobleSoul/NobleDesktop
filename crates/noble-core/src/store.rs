@@ -11,12 +11,12 @@ use crate::{CoreError, Result};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// Replaces a file so that a crash or power cut leaves the old or the new version, never half of
 /// one. The version before becomes `<file>.bak`. Creates the folder when it is missing.
@@ -86,7 +86,13 @@ pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     match parse_file(path) {
         Err(CoreError::Json { .. }) => {
-            fs::rename(path, with_suffix(path, "corrupt")).map_err(|error| CoreError::io(path, error))?;
+            let damaged = with_suffix(path, "corrupt");
+            fs::rename(path, &damaged).map_err(|error| CoreError::io(path, error))?;
+            // Whoever waits before cleaning up counts from the moment the damage was found.
+            let _ = File::options()
+                .write(true)
+                .open(&damaged)
+                .and_then(|file| file.set_modified(SystemTime::now()));
         }
         Ok(None) => {}
         found_or_failed => return found_or_failed,
@@ -197,17 +203,21 @@ impl SettingsStore {
     /// Reads `settings.json` in `dir`. Without a usable file the defaults apply.
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
         let path = dir.as_ref().join("settings.json");
-        let mut settings = match read_json::<Map<String, Value>>(&path)? {
+        let stored = read_json::<Map<String, Value>>(&path)?;
+        let mut settings = match &stored {
             None => Settings::default(),
             Some(stored) => match serde_json::from_value(Value::Object(stored.clone())) {
                 Ok(settings) => settings,
                 Err(_) => {
                     keep_original(&path)?;
-                    salvage(&stored)
+                    salvage(stored)
                 }
             },
         };
         sanitize_settings(&mut settings);
+        if let Some(Value::Object(chosen)) = stored.as_ref().and_then(|stored| stored.get("hotkeys")) {
+            free_chosen_hotkeys(&mut settings.hotkeys, chosen);
+        }
         Ok(Self { path, settings })
     }
 
@@ -252,6 +262,17 @@ impl SettingsStore {
 
 fn settings_value(settings: &Settings) -> Result<Value> {
     serde_json::to_value(settings).map_err(|error| invalid(format!("settings: {error}")))
+}
+
+/// An update can bring an action whose default combination the user has given to another one. The
+/// choice of the user stays, and the new action starts without a hotkey.
+fn free_chosen_hotkeys(hotkeys: &mut BTreeMap<String, String>, chosen: &Map<String, Value>) {
+    let (old, new): (Vec<_>, Vec<_>) = hotkeys.iter_mut().partition(|(action, _)| chosen.contains_key(*action));
+    for (_, keys) in new {
+        if old.iter().any(|(_, taken)| *taken == keys) {
+            keys.clear();
+        }
+    }
 }
 
 /// Takes over every value that fits from settings that do not fit as a whole. One unknown material
@@ -956,6 +977,18 @@ mod tests {
         let store = SettingsStore::open(dir.path()).unwrap();
         let wallpaper = &store.get().appearance.wallpaper;
         assert_eq!((wallpaper.speed, wallpaper.blur, store.get().weather.lat), (3.0, 0.0, -90.0));
+    }
+
+    #[test]
+    fn a_new_action_leaves_a_chosen_hotkey_alone() {
+        let hotkeys = |content: &[u8]| {
+            let (dir, _path) = settings_file(content);
+            SettingsStore::open(dir.path()).unwrap().get().hotkeys.clone()
+        };
+        let old = hotkeys(br#"{"hotkeys": {"focus": "Ctrl+Alt+B", "hideAll": "Ctrl+Alt+H"}}"#);
+        assert_eq!((old["focus"].as_str(), old["board"].as_str()), ("Ctrl+Alt+B", ""));
+        assert_eq!(old["quick"], "Ctrl+Alt+C", "nobody else uses it");
+        assert_eq!(hotkeys(b"{}"), Settings::default().hotkeys);
     }
 
     #[test]

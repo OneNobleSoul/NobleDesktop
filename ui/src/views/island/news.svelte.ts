@@ -13,6 +13,9 @@ const t = translator({
   reminder: ['Erinnerung', 'Reminder'],
 });
 
+/** The first list after Windows allows reading it, or after a game, brings days of old ones along. */
+const NEWS_MS = 60_000;
+
 /** Hands over the state before and after each event. What was there at the start is no news. */
 function changes<E extends keyof Events>(event: E, load: () => Promise<Events[E]>, tell: (before: Events[E], now: Events[E]) => void): () => void {
   let before: Events[E] | undefined;
@@ -48,16 +51,18 @@ const reminder = (id: string, text: string): Note => ({
   title: t('reminder'),
   text,
   picture: '',
-  run: () => void attempt(() => call('open_hub', { page: 'focus' })),
+  run: () => void attempt(() => call('open_hub', { page: 'focus', tab: 'reminders' })),
 });
 
 /** Call it while a component starts. */
 export function watchNews(notes: Notes): void {
+  // Every save brings new settings. Only this one may clear what is on show.
+  const announce = $derived(app.settings.island.announce);
   $effect(() => {
-    if (!app.settings.island.announce) return;
+    if (!announce) return;
     const stops = [
       changes('messages:unread', () => call('messages_unread'), (before, now) => freshMessages(before, now).forEach((s) => notes.add(message(s)))),
-      changes('notifications', () => call('notifications_state'), (before, now) => freshNotifications(before.items, now.items).forEach((n) => notes.add(notification(n)))),
+      changes('notifications', () => call('notifications_state'), (before, now) => freshNotifications(before.items, now.items, Date.now() - NEWS_MS).forEach((n) => notes.add(notification(n)))),
       on('reminder:due', ({ id, text }) => notes.add(reminder(id, text))),
     ];
     return () => {

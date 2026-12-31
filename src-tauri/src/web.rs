@@ -136,13 +136,32 @@ fn show_title(window: &WebviewWindow, url: &Url, title: &str) {
 fn title_of(url: &Url, title: &str) -> String {
     // The origin also knows the site behind a `blob:` address.
     let origin = url.origin().ascii_serialization();
-    let Some((_, host)) = origin.split_once("://") else {
+    let Some((scheme, host)) = origin.split_once("://") else {
         return "NobleDesktop".into();
     };
+    let warning = if scheme == "https" { "" } else { "http://" };
+    let site = format!("{warning}{}", end_of(host));
     match title.trim() {
-        "" => host.to_owned(),
-        title => format!("{host} · {}", title.chars().take(120).collect::<String>()),
+        "" => site,
+        title => format!("{site} · {}", title.chars().take(120).collect::<String>()),
     }
+}
+
+/// Windows cuts long titles off at the end, but the end of a host says whose page it is.
+fn end_of(host: &str) -> String {
+    const MAX: usize = 40;
+    // Written in ASCII, so every place is one between two characters.
+    let Some(from) = host.len().checked_sub(MAX).filter(|from| *from > 0) else {
+        return host.into();
+    };
+    let end = &host[from..];
+    // Starts with a whole part of the name if possible.
+    let end = end
+        .split_once('.')
+        .map(|(_, rest)| rest)
+        .filter(|rest| rest.contains('.'))
+        .unwrap_or(end);
+    format!("…{end}")
 }
 
 // Downloads -------------------------------------------------------------------
@@ -236,8 +255,8 @@ fn take(webview: &Webview, path: &Path) -> Answer {
     if bytes.len() > MAX_PICTURE_BYTES {
         return Answer::Failed;
     }
-    if noble_image::probe(&bytes).is_err() {
-        return Answer::Unreadable;
+    if let Some(problem) = problem_of(&bytes) {
+        return problem;
     }
     // Asked from Windows and not from the page, which could claim anything.
     let page = webview.url().map(source).unwrap_or_default();
@@ -248,6 +267,15 @@ fn take(webview: &Webview, path: &Path) -> Answer {
             log!("web window: {error}");
             Answer::Failed
         }
+    }
+}
+
+/// A tiny file can hold a huge empty picture, which would fill the memory each time the board is open.
+fn problem_of(bytes: &[u8]) -> Option<Answer> {
+    match noble_image::probe(bytes) {
+        Ok(info) if u64::from(info.width) * u64::from(info.height) <= noble_image::MAX_PIXELS => None,
+        Ok(_) | Err(noble_image::ImageError::TooLarge) => Some(Answer::Failed),
+        Err(_) => Some(Answer::Unreadable),
     }
 }
 
@@ -344,7 +372,7 @@ const GERMAN: Texts = Texts {
     no_picture: "Hier kommen nur Bilder an. Andere Dateien lädst du mit deinem Browser.",
     unreadable: "Dieses Bildformat kann die Pinnwand nicht lesen.",
     too_many: "Das waren viele Bilder auf einmal. Warte kurz und versuch es noch mal.",
-    failed: "Das Bild ließ sich nicht laden. Es darf höchstens 40 MB groß sein.",
+    failed: "Das Bild ließ sich nicht laden. Mehr als 40 MB oder 64 Megapixel sind zu viel.",
     full: "Hier warten schon viele Bilder. Öffne zuerst deine Pinnwand.",
 };
 
@@ -357,7 +385,7 @@ const ENGLISH: Texts = Texts {
     no_picture: "Only pictures arrive here. Use your browser for other files.",
     unreadable: "The board cannot read this kind of picture.",
     too_many: "That was a lot of pictures at once. Wait a moment and try again.",
-    failed: "The picture could not be loaded. It can be 40 MB at most.",
+    failed: "The picture could not be loaded. More than 40 MB or 64 megapixels are too much.",
     full: "Many pictures are waiting already. Open your board first.",
 };
 
@@ -430,6 +458,37 @@ mod tests {
         assert_eq!(title("https://example.org/a", ""), "example.org");
         assert_eq!(title("blob:https://evil.example/1", "example.org"), "evil.example · example.org");
         assert_eq!(title("about:blank", "example.org"), "NobleDesktop");
+    }
+
+    #[test]
+    fn the_title_never_hides_whose_page_it_is() {
+        let title = |address: &str| title_of(&url(address), "Anmelden");
+        assert_eq!(title("http://example.org/"), "http://example.org · Anmelden");
+        let long = format!(
+            "https://accounts.google.com.signin.v2.{}.evil.example/",
+            ["identifier"; 12].join(".")
+        );
+        assert_eq!(title(&long), "…identifier.identifier.evil.example · Anmelden");
+        let endless = format!("https://{}.example:8443/", "a".repeat(60));
+        assert_eq!(title(&endless), format!("…{}.example:8443 · Anmelden", "a".repeat(27)));
+        let fits = "https://bilder.archiv.museum-beispiel.example/";
+        assert_eq!(title(fits), "bilder.archiv.museum-beispiel.example · Anmelden");
+    }
+
+    #[test]
+    fn huge_pictures_are_refused() {
+        // The header of a bitmap is enough to know its size.
+        let bitmap = |side: u32| {
+            let mut bytes = b"BM\0\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0".to_vec();
+            bytes.extend([side.to_le_bytes(), side.to_le_bytes()].concat());
+            bytes.extend([1, 0, 24, 0]);
+            bytes.resize(54, 0);
+            bytes
+        };
+        assert_eq!(problem_of(&bitmap(8_000)), None);
+        assert_eq!(problem_of(&bitmap(8_001)), Some(Answer::Failed));
+        assert_eq!(problem_of(&bitmap(17_000)), Some(Answer::Failed));
+        assert_eq!(problem_of(b"<svg></svg>"), Some(Answer::Unreadable));
     }
 
     #[test]

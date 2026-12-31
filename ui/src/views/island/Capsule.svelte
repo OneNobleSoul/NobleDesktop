@@ -10,29 +10,29 @@
   import { app } from '$lib/state/app.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import AppIcon from '$lib/tools/AppIcon.svelte';
-  import type { CallState, FocusState, MicState } from '$lib/types';
+  import type { CallState, FocusState } from '$lib/types';
   import { countdownText } from '$lib/widgets/data/time';
   import Record from '$lib/widgets/parts/Record.svelte';
   import Ring from '$lib/widgets/parts/Ring.svelte';
   import Bars from './Bars.svelte';
-  import { CAPSULE_H, GAP } from './geometry';
+  import type { Frame } from './geometry';
   import type { Song } from '$lib/media/player.svelte';
   import type { Topic } from './topic';
 
   interface Props {
     topic: Topic;
     call: CallState;
-    mic: MicState;
     focus: FocusState;
     song: Song;
     /** Milliseconds, moves on every second. */
     now: number;
     still: boolean;
+    frame: Frame;
     /** Tells how wide the island is. */
     width: number;
     onclick: (e: MouseEvent) => void;
   }
-  let { topic, call, mic, focus, song, now, still, width = $bindable(), onclick }: Props = $props();
+  let { topic, call, focus, song, now, still, frame, width = $bindable(), onclick }: Props = $props();
 
   const t = translator({
     open: ['Insel öffnen: {text}', 'Open the island: {text}'],
@@ -63,21 +63,21 @@
 
   const label = $derived.by(() => {
     if (topic.kind === 'note') return [topic.note.title, topic.note.text].filter(Boolean).join(', ');
-    const text = topic.kind === 'call' ? `${t('call', { name: call.name })}, ${t(mic.muted ? 'muted' : 'heard')}` : topic.kind === 'focus' ? t(focus.phase as 'work') : [media.title || t('untitled'), media.artist].filter(Boolean).join(', ');
+    const text = topic.kind === 'call' ? `${t('call', { name: call.name })}, ${t(call.muted ? 'muted' : 'heard')}` : topic.kind === 'focus' ? t(focus.phase as 'work') : [media.title || t('untitled'), media.artist].filter(Boolean).join(', ');
     return t('open', { text });
   });
   const key = $derived(topic.kind === 'note' ? topic.note.subject : topic.kind);
 </script>
 
-<div class="capsule" style:width="{width || content}px" style:height="{CAPSULE_H}px" style:--gap="{GAP}px">
-  <Glass radius={Math.min(CAPSULE_H / 2, app.settings.appearance.surface.radius)}>
+<div class="capsule" style:width="{width || content}px" style:height="{frame.h}px" style:--gap="{frame.gap}px">
+  <Glass radius={Math.min(frame.h / 2, app.settings.appearance.surface.radius)}>
     {#key key}
       <span class={['row', topic.kind, { wide: hasLyrics }]} bind:offsetWidth={content} in:fade={{ duration: 180 }}>
         {#if topic.kind === 'call'}
           <AppIcon name={call.name} target={call.exe} size={22} />
           <b>{call.name}</b>
           <span class="time">{lasted}</span>
-          <span class={['mic', { muted: mic.muted }]}>{#if mic.muted}<MicOff />{:else}<Mic />{/if}</span>
+          <span class={['mic', { muted: call.muted }]}>{#if call.muted}<MicOff />{:else}<Mic />{/if}</span>
         {:else if topic.kind === 'note'}
           {const note = $derived(topic.note)}
           {const Icon = $derived(ICONS[note.kind])}

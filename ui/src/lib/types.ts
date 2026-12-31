@@ -188,8 +188,8 @@ export interface StartApp { id: string; name: string; target: string }
 export interface AudioSession { id: string; name: string; process: string; exe: string; volume: number; muted: boolean; active: boolean }
 export interface MicState { available: boolean; device: string; volume: number; muted: boolean }
 export interface AudioState { available: boolean; device: string; volume: number; muted: boolean; sessions: AudioSession[]; mic: MicState }
-/** A program is listening to the microphone, which usually means a call. */
-export interface CallState { active: boolean; name: string; exe: string; since: number }
+/** A program is listening to a microphone, which usually means a call. `muted` counts every microphone in use. */
+export interface CallState { active: boolean; name: string; exe: string; since: number; muted: boolean }
 export interface MediaState { available: boolean; title: string; artist: string; album: string; app: string; playing: boolean; positionMs: number; durationMs: number; art: string }
 export interface SystemStats {
   cpu: number;

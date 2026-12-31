@@ -57,8 +57,8 @@ export class Notes {
   }
 }
 
-/** Notifications that were not in the list before, oldest first. Our own ones are on show in other places. */
-export function freshNotifications(before: readonly AppNotification[], now: readonly AppNotification[]): AppNotification[] {
+/** Notifications that were not in the list before and came after `since`, oldest first. Our own ones are on show in other places. */
+export function freshNotifications(before: readonly AppNotification[], now: readonly AppNotification[], since = 0): AppNotification[] {
   const known = new Set(before.map((n) => n.id));
-  return now.filter((n) => !known.has(n.id) && n.app !== 'NobleDesktop').sort((a, b) => a.at - b.at);
+  return now.filter((n) => !known.has(n.id) && n.at > since && n.app !== 'NobleDesktop').sort((a, b) => a.at - b.at);
 }

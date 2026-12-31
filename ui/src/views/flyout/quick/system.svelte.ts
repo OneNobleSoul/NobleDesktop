@@ -15,6 +15,8 @@ export class System {
   /** Switches on their way. Older answers must not flip them back meanwhile. */
   #wanted = $state<Partial<Record<RadioKind, boolean>>>({});
   #asked = 0;
+  /** Number of the newest answer on show. */
+  #shown = 0;
   #refused = false;
 
   get known(): boolean {
@@ -41,13 +43,21 @@ export class System {
     const load = () => call('quick_state');
     // The first failure is reported. Later ones keep what is known.
     const next = await (this.#state ? load().catch(() => undefined) : attempt(load));
-    if (asked === this.#asked) this.#state = last = next ?? this.#state ?? NOTHING;
+    if (asked < this.#shown) return;
+    this.#shown = asked;
+    this.#state = last = next ?? this.#state ?? NOTHING;
   }
 
+  /** One switch at a time. A click in the meantime only changes what the running one goes on with. */
   async switchRadio(kind: RadioKind, on: boolean): Promise<void> {
+    const running = this.busy(kind);
     this.#wanted[kind] = on;
-    await attempt(() => call('radio_set', { kind, on }));
-    await this.refresh();
+    if (running) return;
+    for (let next = on; ; next = this.#wanted[kind]!) {
+      await attempt(() => call('radio_set', { kind, on: next }));
+      await this.refresh();
+      if (this.#wanted[kind] === next) break;
+    }
     delete this.#wanted[kind];
   }
 
@@ -64,7 +74,8 @@ export class System {
     const timer = setInterval(() => !document.hidden && void this.refresh(), POLL_MS);
     return () => {
       clearInterval(timer);
-      this.#asked++;
+      // What is still on its way arrives too late.
+      this.#shown = ++this.#asked;
     };
   }
 }

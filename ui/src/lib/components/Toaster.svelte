@@ -20,5 +20,7 @@
     box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
   }
   .error { background: #e2485c; color: #fff; }
-  button { border: 0; padding: 4px 8px; border-radius: 7px; background: rgb(127 127 127 / 0.25); color: inherit; font-weight: 700; }
+  /* An error can be one long path. */
+  span { overflow-wrap: anywhere; }
+  button { flex: none; border: 0; padding: 4px 8px; border-radius: 7px; background: rgb(127 127 127 / 0.25); color: inherit; font-weight: 700; }
 </style>

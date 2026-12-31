@@ -13,8 +13,9 @@ interface Now {
 }
 
 export function topicOf({ call, note, focus, media }: Now): Topic | undefined {
-  if (call.active) return { kind: 'call' };
+  // It is gone after a few seconds, a call can last all evening.
   if (note) return { kind: 'note', note };
+  if (call.active) return { kind: 'call' };
   if (focus?.running && focus.phase !== 'idle') return { kind: 'focus' };
   if (media?.available && media.playing) return { kind: 'music' };
   return undefined;

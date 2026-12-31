@@ -10,6 +10,7 @@ use noble_core::store::SettingsStore;
 use serde_json::Value;
 
 use crate::error::{AppError, Result};
+use crate::mute;
 use crate::state::{lock, now_ms};
 
 /// Things in Windows the app can change.
@@ -21,16 +22,18 @@ pub enum Change {
     NightLight,
     Autostart,
     Hosts,
+    Microphones,
 }
 
 impl Change {
-    pub const ALL: [Change; 6] = [
+    pub const ALL: [Change; 7] = [
         Self::Cursor,
         Self::PowerPlan,
         Self::Taskbar,
         Self::NightLight,
         Self::Autostart,
         Self::Hosts,
+        Self::Microphones,
     ];
 
     pub fn id(self) -> &'static str {
@@ -41,6 +44,7 @@ impl Change {
             Self::NightLight => "nightLight",
             Self::Autostart => "autostart",
             Self::Hosts => "hosts",
+            Self::Microphones => "microphones",
         }
     }
 
@@ -53,6 +57,7 @@ impl Change {
             Self::NightLight => ("Bildschirmfarben", "Screen colours"),
             Self::Autostart => ("Start mit Windows", "Start with Windows"),
             Self::Hosts => ("Gesperrte Webseiten", "Blocked websites"),
+            Self::Microphones => ("Stumme Mikrofone", "Muted microphones"),
         }
     }
 }
@@ -62,6 +67,14 @@ pub fn remember(journal: &Mutex<Journal>, change: Change, detail: &str, original
     let (de, en) = change.label();
     lock(journal).record_once(change.id(), de, en, detail, original, now_ms())?;
     Ok(())
+}
+
+/// For a change that grows while it lasts: the newest value counts. Call it before the change too.
+pub fn remember_latest(journal: &Mutex<Journal>, change: Change, original: Value) -> Result<()> {
+    if is_changed(journal, change) {
+        return Ok(lock(journal).amend(change.id(), original)?);
+    }
+    remember(journal, change, "", original)
 }
 
 pub fn is_changed(journal: &Mutex<Journal>, change: Change) -> bool {
@@ -85,6 +98,8 @@ pub fn undo(journal: &Mutex<Journal>, change: Change) -> Result<()> {
         Change::NightLight => noble_win::display::set_gamma(None)?,
         Change::Autostart => noble_win::autostart::disable()?,
         Change::Hosts => noble_win::elevated::apply_hosts(&[])?,
+        // Keeps the ones in the journal that cannot be reached.
+        Change::Microphones => return mute::end(journal),
     }
     lock(journal).forget(change.id())?;
     Ok(())

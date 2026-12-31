@@ -1,3 +1,9 @@
+<script module lang="ts">
+  /** A list that scrolls brings sliders below the pointer. For this long the wheel goes on scrolling there. */
+  const SCROLL_MS = 400;
+  let scrolledAt = -Infinity;
+</script>
+
 <script lang="ts">
   import Volume1 from '@lucide/svelte/icons/volume-1';
   import Volume2 from '@lucide/svelte/icons/volume-2';
@@ -34,17 +40,18 @@
     timer = setTimeout(() => (own = null), 500);
   }
   $effect(() => () => clearTimeout(timer));
-</script>
 
-<div
-  class={['row', { large, muted, bare: !icon }]}
-  role="group"
-  aria-label={name}
-  onwheel={(e) => {
+  function wheel(e: WheelEvent): void {
+    if (!(e.target as Element).closest('.slider') || e.timeStamp - scrolledAt < SCROLL_MS) {
+      scrolledAt = e.timeStamp;
+      return;
+    }
     e.preventDefault();
     set(wheelVolume(shown, e.deltaY));
-  }}
->
+  }
+</script>
+
+<div class={['row', { large, muted, bare: !icon }]} role="group" aria-label={name} onwheel={wheel}>
   {#if icon}<span class="icon">{@render icon()}</span>{/if}
   <span class="name">{name}</span>
   <output>{Math.round(shown * 100)}</output>

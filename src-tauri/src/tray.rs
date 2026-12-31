@@ -35,7 +35,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
                 ..
             } = event
             {
-                windows::open_hub(tray.app_handle(), None);
+                windows::open_hub(tray.app_handle(), None, None);
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -124,7 +124,7 @@ fn menu(app: &AppHandle) -> Result<Menu<tauri::Wry>> {
 
 fn clicked(app: &AppHandle, id: &str) {
     match id {
-        "hub" => windows::open_hub(app, None),
+        "hub" => windows::open_hub(app, None, None),
         "nextLook" => actions::hotkey(app, "nextLook"),
         "focus" => {
             if services::focus_state(app).phase == FocusPhase::Idle {

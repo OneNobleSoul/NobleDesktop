@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use noble_core::model::{DockEdge, ModuleId, Settings};
 use noble_win::monitors::{Monitor, Rect};
+use serde_json::json;
 use tauri::webview::{Color, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow};
 
@@ -67,7 +68,7 @@ pub fn focus(window: &WebviewWindow) -> Result<()> {
 }
 
 /// The toolkit says no as soon as the web view inside has the focus.
-fn is_focused(window: &WebviewWindow) -> bool {
+pub fn is_focused(window: &WebviewWindow) -> bool {
     match handle(window) {
         0 => window.is_focused().unwrap_or(false),
         hwnd => noble_win::appwindows::is_foreground(hwnd),
@@ -356,13 +357,19 @@ pub fn set_rect(window: &WebviewWindow, rect: Rect) -> Result<()> {
 }
 
 /// Shows the main window, creating it when needed.
-pub fn open_hub(app: &AppHandle, page: Option<String>) {
+///
+/// Page and tab become part of an address. Only known names get this far, see `commands::shell::open_hub`.
+pub fn open_hub(app: &AppHandle, page: Option<String>, tab: Option<String>) {
     worker::queue(app, move |app| {
         let result = match app.get_webview_window(HUB) {
-            Some(window) => page.map_or(Ok(()), |page| window.emit("hub:page", page)).map(|()| window),
+            Some(window) => page
+                .map_or(Ok(()), |page| window.emit("hub:page", json!({ "page": page, "tab": tab })))
+                .map(|()| window),
             None => {
-                // Only known page names get this far, see `commands::shell::open_hub`.
-                let query = page.map_or("view=hub".to_owned(), |page| format!("view=hub&page={page}"));
+                let mut query = "view=hub".to_owned();
+                for (name, value) in [("page", page), ("tab", tab)] {
+                    query.extend(value.map(|value| format!("&{name}={value}")));
+                }
                 builder(app, HUB, &query)
                     // For the button that pastes a link.
                     .enable_clipboard_access()

@@ -6,13 +6,17 @@
     step?: number;
     label: string;
     disabled?: boolean;
+    /** Says the value in words where the number alone means nothing. */
+    valuetext?: string;
     oninput: (value: number) => void;
+    /** Once the handle is let go at another place. */
+    onchange?: (value: number) => void;
   }
-  let { value, min, max, step = 1, label, disabled = false, oninput }: Props = $props();
+  let { value, min, max, step = 1, label, disabled = false, valuetext, oninput, onchange }: Props = $props();
   const fill = $derived(((Math.min(max, Math.max(min, value)) - min) / (max - min || 1)) * 100);
 </script>
 
-<input type="range" {min} {max} {step} {value} {disabled} aria-label={label} style:--fill="{fill}%" oninput={(e) => oninput(e.currentTarget.valueAsNumber)} />
+<input type="range" {min} {max} {step} {value} {disabled} aria-label={label} aria-valuetext={valuetext} style:--fill="{fill}%" oninput={(e) => oninput(e.currentTarget.valueAsNumber)} onchange={(e) => onchange?.(e.currentTarget.valueAsNumber)} />
 
 <style>
   input {

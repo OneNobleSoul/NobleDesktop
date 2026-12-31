@@ -1,14 +1,17 @@
 //! What the island at the top edge has to know about the PC: running calls, and whether a window
 //! lies below it.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use noble_core::model::{ModuleId, Settings};
 use noble_win::audio::CallState;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::error::{AppError, Result};
 use crate::log::log;
+use crate::mute;
+use crate::restore::{self, Change};
 use crate::services::every;
 use crate::state::{lock, AppState, HitRect};
 use crate::windows::{self, enabled, handle, ISLAND};
@@ -19,7 +22,8 @@ const EDGE: (f64, f64) = (280.0, 2.0);
 /// Half the width of the closed island in CSS pixels.
 const REACH: f64 = 180.0;
 
-static IN_CALL: AtomicBool = AtomicBool::new(false);
+/// After a lost connection a call comes back within this time and is still muted then.
+const AFTER_CALL: Duration = Duration::from_secs(60);
 
 /// True at the strip in the middle of the upper edge of a window with this width.
 pub fn is_edge(x: f64, y: f64, width: f64) -> bool {
@@ -31,14 +35,34 @@ pub fn is_open(regions: &[HitRect]) -> bool {
     regions.iter().any(|region| region.h > 100.0)
 }
 
-/// Volumes are on show in the open panel, and the state of the microphone during a call.
+/// Volumes are only on show in the open panel.
 pub fn needs_audio(app: &AppHandle, settings: &Settings) -> bool {
     let is_open = || {
         lock(&app.state::<AppState>().hits)
             .get(ISLAND)
             .is_some_and(|hit| is_open(&hit.regions))
     };
-    enabled(settings, ModuleId::Island) && (IN_CALL.load(Ordering::Relaxed) || is_open())
+    enabled(settings, ModuleId::Island) && is_open()
+}
+
+/// The call right now. The island hears about it when something changed.
+pub fn look(app: &AppHandle) -> Result<CallState> {
+    static TOLD: Mutex<Option<CallState>> = Mutex::new(None);
+    let mut told = lock(&TOLD);
+    let call = mute::look(&app.state::<AppState>().journal)?;
+    if told.replace(call.clone()).as_ref() != Some(&call) {
+        let _ = app.emit_to(ISLAND, "call", &call);
+    }
+    Ok(call)
+}
+
+/// The mute button of a call. What counts is whether the call hears the user afterwards.
+pub fn set_mute(app: &AppHandle, on: bool) -> Result<()> {
+    let done = mute::set(&app.state::<AppState>().journal, on);
+    if look(app)?.muted == on {
+        return Ok(());
+    }
+    done.and_then(|()| Err(AppError::msg("Windows did not change the microphone")))
 }
 
 pub fn start(app: &AppHandle) {
@@ -50,7 +74,8 @@ pub fn start(app: &AppHandle) {
 struct Watch {
     ticks: u32,
     quiet: bool,
-    call: CallState,
+    /// Since when there is no call.
+    idle: Option<Instant>,
     /// The same error comes back every two seconds and is only worth one line in the log.
     failed: bool,
 }
@@ -58,24 +83,40 @@ struct Watch {
 impl Watch {
     fn step(&mut self, app: &AppHandle) -> Duration {
         const PAUSE: Duration = Duration::from_millis(500);
-        let settings = app.state::<AppState>().settings();
+        let state = app.state::<AppState>();
+        let settings = state.settings();
         let window = app.get_webview_window(ISLAND).filter(|_| enabled(&settings, ModuleId::Island));
         let Some(window) = window else {
             *self = Self::default();
-            IN_CALL.store(false, Ordering::Relaxed);
+            mute::settle(&state.journal);
             return PAUSE * 2;
         };
-        // Hidden above a fullscreen app.
-        if !noble_win::desktop::is_visible(handle(&window)) {
+        // Hidden above a fullscreen app. A mute has to hold there too.
+        let is_visible = noble_win::desktop::is_visible(handle(&window));
+        if !is_visible && !restore::is_changed(&state.journal, Change::Microphones) {
             return PAUSE;
         }
         let every_two_seconds = self.ticks.is_multiple_of(4);
         self.ticks = self.ticks.wrapping_add(1);
-        if settings.island.quiet_when_covered {
+        if is_visible && settings.island.quiet_when_covered {
             self.quiet(app, every_two_seconds);
         }
         if every_two_seconds {
-            self.call(app);
+            match look(app) {
+                Ok(call) => {
+                    self.failed = false;
+                    if call.active {
+                        self.idle = None;
+                    } else if self.idle.get_or_insert_with(Instant::now).elapsed() > AFTER_CALL {
+                        mute::settle(&state.journal);
+                    }
+                }
+                Err(error) => {
+                    if !std::mem::replace(&mut self.failed, true) {
+                        log!("call: {error}");
+                    }
+                }
+            }
         }
         PAUSE
     }
@@ -88,24 +129,6 @@ impl Watch {
         // Repeated, because a window that is still loading does not hear it.
         if std::mem::replace(&mut self.quiet, quiet) != quiet || again {
             let _ = app.emit_to(ISLAND, "island:quiet", quiet);
-        }
-    }
-
-    fn call(&mut self, app: &AppHandle) {
-        match noble_win::audio::call() {
-            Ok(call) => {
-                self.failed = false;
-                IN_CALL.store(call.active, Ordering::Relaxed);
-                if call != self.call {
-                    let _ = app.emit_to(ISLAND, "call", &call);
-                    self.call = call;
-                }
-            }
-            Err(error) => {
-                if !std::mem::replace(&mut self.failed, true) {
-                    log!("call: {error}");
-                }
-            }
         }
     }
 }

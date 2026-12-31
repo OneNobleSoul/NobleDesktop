@@ -11,7 +11,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::imageops::{self, FilterType};
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Rgba, RgbaImage};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ImageError {
@@ -33,7 +33,7 @@ pub type Result<T> = std::result::Result<T, ImageError>;
 pub const MAX_SIDE: u32 = 16_384;
 
 /// Most pixels of a picture that is decoded, about 250 MB in memory.
-const MAX_PIXELS: u64 = 64_000_000;
+pub const MAX_PIXELS: u64 = 64_000_000;
 
 /// Most pixels of a picture that is cut out. Larger ones are made smaller first, because the PNG
 /// would get too large for a board.
@@ -133,36 +133,67 @@ pub fn cutout(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut picture = picture.into_rgba8();
     let pixels = picture.width() as f64 * picture.height() as f64;
     if pixels > MAX_CUTOUT as f64 {
-        let scale = (MAX_CUTOUT as f64 / pixels).sqrt();
-        let side = |v: u32| (f64::from(v) * scale) as u32;
-        picture = imageops::resize(&picture, side(picture.width()), side(picture.height()), FilterType::CatmullRom);
+        picture = shrink(picture, (MAX_CUTOUT as f64 / pixels).sqrt());
     }
     let mut png = Vec::new();
     encode(PngEncoder::new(&mut png), cutout::cutout(picture)?.into(), profile)?;
     Ok(png)
 }
 
-/// Returns a picture with twice the width and height. Large photos become a JPEG, which is what
-/// they were most of the time, everything else a PNG.
-pub fn enlarge(bytes: &[u8]) -> Result<Vec<u8>> {
+/// Returns a picture with twice the width and height, or a little less if the file would have more
+/// than `limit` bytes. Large photos become a JPEG, which is what they were most of the time,
+/// everything else a PNG.
+pub fn enlarge(bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
     let info = probe(bytes)?;
     let pixels = u64::from(info.width) * u64::from(info.height) * 4;
     if info.width.max(info.height) > MAX_SIDE / 2 || pixels > MAX_ENLARGED {
         return Err(ImageError::LargeEnough);
     }
     let (picture, profile) = decode_with_profile(bytes)?;
-    let picture = picture.into_rgba8();
+    let mut picture = picture.into_rgba8();
     let opaque = picture.pixels().all(|p| p[3] == 255);
-    let result = DynamicImage::from(enlarge::enlarge(&picture));
-    let mut file = Vec::new();
-    if !opaque {
-        encode(PngEncoder::new(&mut file), result, profile)?;
-    } else if info.extension == "jpg" || pixels > MAX_OPAQUE_PNG {
-        encode(JpegEncoder::new_with_quality(&mut file, 93), result.into_rgb8().into(), profile)?;
-    } else {
-        encode(PngEncoder::new(&mut file), result.into_rgb8().into(), profile)?;
+    loop {
+        let result = DynamicImage::from(enlarge::enlarge(&picture));
+        let mut file = Vec::new();
+        if !opaque {
+            encode(PngEncoder::new(&mut file), result, profile.clone())?;
+        } else if info.extension == "jpg" || pixels > MAX_OPAQUE_PNG {
+            encode(
+                JpegEncoder::new_with_quality(&mut file, 93),
+                result.into_rgb8().into(),
+                profile.clone(),
+            )?;
+        } else {
+            encode(PngEncoder::new(&mut file), result.into_rgb8().into(), profile.clone())?;
+        }
+        if file.len() <= limit {
+            return Ok(file);
+        }
+        if picture.width().min(picture.height()) < 2 {
+            return Err(ImageError::TooLarge);
+        }
+        // Small pictures have more detail in each pixel, so the size does not fall as fast.
+        picture = shrink(picture, (limit as f64 / file.len() as f64).sqrt() * 0.95);
     }
-    Ok(file)
+}
+
+/// Makes a picture smaller. Colours count as much as they are visible, or those of invisible pixels
+/// would show at the edges.
+fn shrink(mut picture: RgbaImage, scale: f64) -> RgbaImage {
+    let side = |v: u32| ((f64::from(v) * scale) as u32).max(1);
+    for Rgba([r, g, b, a]) in picture.pixels_mut() {
+        for colour in [r, g, b] {
+            *colour = ((u16::from(*colour) * u16::from(*a) + 127) / 255) as u8;
+        }
+    }
+    let mut small = imageops::resize(&picture, side(picture.width()), side(picture.height()), FilterType::CatmullRom);
+    for Rgba([r, g, b, a]) in small.pixels_mut() {
+        let a = u16::from(*a).max(1);
+        for colour in [r, g, b] {
+            *colour = ((u16::from(*colour) * 255 + a / 2) / a).min(255) as u8;
+        }
+    }
+    small
 }
 
 fn encode(mut encoder: impl ImageEncoder, picture: DynamicImage, profile: Option<Vec<u8>>) -> Result<()> {
@@ -217,12 +248,42 @@ mod tests {
         let mut bytes = Vec::new();
         let picture = DynamicImage::from(RgbImage::from_pixel(6, 4, image::Rgb([200, 40, 40])));
         encode(PngEncoder::new(&mut bytes), picture, Some(profile.clone())).unwrap();
-        let large = enlarge(&bytes).unwrap();
+        let large = enlarge(&bytes, usize::MAX).unwrap();
         let info = probe(&large).unwrap();
         assert_eq!((info.extension, info.width, info.height), ("png", 12, 8));
         assert_eq!(decode_with_profile(&large).unwrap().1, Some(profile));
-        let jpeg = probe(&enlarge(&encoded(ImageFormat::Jpeg)).unwrap()).unwrap();
+        let jpeg = probe(&enlarge(&encoded(ImageFormat::Jpeg), usize::MAX).unwrap()).unwrap();
         assert_eq!((jpeg.extension, jpeg.width), ("jpg", 12));
+    }
+
+    /// A disc of noise, which does not compress, with bright green that nobody sees around it.
+    fn noisy_disc() -> RgbaImage {
+        let mut random = 1u32;
+        RgbaImage::from_fn(200, 160, |x, y| {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let [red, blue, ..] = random.to_be_bytes();
+            match (x as i32 - 100).pow(2) + (y as i32 - 80).pow(2) {
+                0..5000 => Rgba([red, 0, blue, 255]),
+                _ => Rgba([0, 255, 0, 0]),
+            }
+        })
+    }
+
+    #[test]
+    fn an_enlarged_picture_always_fits() {
+        let mut png = Vec::new();
+        encode(PngEncoder::new(&mut png), noisy_disc().into(), None).unwrap();
+        let whole = enlarge(&png, usize::MAX).unwrap();
+        assert_eq!(enlarge(&png, whole.len()).unwrap(), whole);
+        for part in [2, 5] {
+            let limit = whole.len() / part;
+            let file = enlarge(&png, limit).unwrap();
+            assert!(file.len() <= limit && file.len() > limit / 2, "{} of {limit}", file.len());
+            let picture = decode(&file).unwrap().into_rgba8();
+            assert_eq!(probe(&file).unwrap().extension, "png");
+            assert!(picture.pixels().all(|p| p[3] == 0 || p[1] == 0), "no green shines through");
+        }
+        assert!(matches!(enlarge(&png, 1), Err(ImageError::TooLarge)));
     }
 
     #[test]
@@ -238,9 +299,9 @@ mod tests {
         };
         assert!(matches!(probe(&header(20_000, 10)), Err(ImageError::TooLarge)));
         assert!(matches!(cutout(&header(12_000, 12_000)), Err(ImageError::TooLarge)));
-        assert!(matches!(enlarge(&header(4_000, 4_000)), Err(ImageError::LargeEnough)));
-        assert!(matches!(enlarge(&header(9_000, 10)), Err(ImageError::LargeEnough)));
-        assert!(matches!(enlarge(b"no picture"), Err(ImageError::Unknown)));
+        assert!(matches!(enlarge(&header(4_000, 4_000), usize::MAX), Err(ImageError::LargeEnough)));
+        assert!(matches!(enlarge(&header(9_000, 10), usize::MAX), Err(ImageError::LargeEnough)));
+        assert!(matches!(enlarge(b"no picture", usize::MAX), Err(ImageError::Unknown)));
         assert!(cutout(&header(40, 40)).is_err(), "the pixels are missing");
     }
 }

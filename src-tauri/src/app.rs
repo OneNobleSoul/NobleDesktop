@@ -1,7 +1,8 @@
 //! Start and end of the app.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, RunEvent, Window, WindowEvent};
@@ -11,7 +12,7 @@ use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, AppState};
 use crate::worker::Worker;
-use crate::{actions, commands, hotkeys, media, messages, services, sync, tray, windows, worker};
+use crate::{actions, commands, downloads, hotkeys, media, messages, services, sync, tray, windows, worker};
 
 pub const IDENTIFIER: &str = "io.github.onenoblesoul.nobledesktop";
 
@@ -83,20 +84,36 @@ pub fn run(request: Request) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The hub saves its open texts and then closes itself within two seconds. A page that has
-/// crashed cannot do that, so this makes sure that the window goes away.
+/// Goes up whenever the hub is asked to close, and whenever it answers that it stays.
+static CLOSING: AtomicU32 = AtomicU32::new(0);
+/// The hub has answered that it stays.
+static STAYS: AtomicBool = AtomicBool::new(false);
+
+/// The hub saves its open texts and then closes itself within two seconds, or answers with
+/// [`hub_stays`]. A page that has crashed cannot do either, so this makes sure that the window goes away.
 fn close_soon(window: &Window) {
+    let number = CLOSING.fetch_add(1, Ordering::Relaxed) + 1;
     let app = window.app_handle().clone();
     let handle = |app: &AppHandle| app.get_webview_window(windows::HUB).map(|w| (windows::handle(&w), w));
     let Some((asked, _)) = handle(&app) else { return };
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(4));
+        if CLOSING.load(Ordering::Relaxed) != number {
+            return;
+        }
         // Another handle means that the user has opened the hub again.
         if let Some((_, window)) = handle(&app).filter(|(now, _)| *now != 0 && *now == asked) {
             log!("the hub did not close by itself");
             let _ = window.destroy();
         }
     });
+}
+
+/// The hub asks the user something before it closes, so it has to be visible.
+pub fn hub_stays(app: &AppHandle) {
+    CLOSING.fetch_add(1, Ordering::Relaxed);
+    STAYS.store(true, Ordering::Relaxed);
+    windows::open_hub(app, None, None);
 }
 
 fn setup(app: &AppHandle, request: Request) -> Result<(), Box<dyn std::error::Error>> {
@@ -120,7 +137,11 @@ fn setup(app: &AppHandle, request: Request) -> Result<(), Box<dyn std::error::Er
     services::start(app);
     messages::delete_marked(app);
     let handle = app.clone();
-    noble_win::instance::announce(IDENTIFIER, move || quit(&handle));
+    // The installer waits for this, so there is no time to ask the user.
+    noble_win::instance::announce(IDENTIFIER, move || {
+        close_hub(&handle);
+        handle.exit(0);
+    });
     match request {
         Request::Autostart => {}
         Request::Open(None) if settings.onboarded && settings.startup.start_hidden => {}
@@ -129,8 +150,32 @@ fn setup(app: &AppHandle, request: Request) -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
+/// Ends the app as soon as the hub has saved its open work. When something would be lost, the hub
+/// asks the user instead and the app goes on.
 pub fn quit(app: &AppHandle) {
-    app.exit(0);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if close_hub(&app) {
+            app.exit(0);
+        }
+    });
+}
+
+/// Closes the hub like its button does. Returns false when it stays because of [`hub_stays`].
+fn close_hub(app: &AppHandle) -> bool {
+    let Some(hub) = app.get_webview_window(windows::HUB) else {
+        return true;
+    };
+    let (closed, wait) = channel();
+    hub.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            let _ = closed.send(());
+        }
+    });
+    STAYS.store(false, Ordering::Relaxed);
+    // The page takes two seconds at most.
+    let is_closed = hub.close().is_ok() && wait.recv_timeout(Duration::from_millis(2500)).is_ok();
+    is_closed || !STAYS.load(Ordering::Relaxed)
 }
 
 /// Gives back what only makes sense while the app runs. Pointer and autostart stay.
@@ -149,6 +194,7 @@ fn leave(app: &AppHandle) {
             log!("{}: {error}", change.id());
         }
     }
+    crate::mute::settle(&state.journal);
     for (label, window) in app.webview_windows() {
         windows::uncover(&label, &window);
     }
@@ -156,4 +202,6 @@ fn leave(app: &AppHandle) {
     if let Err(error) = state.save_clips() {
         log!("clipboard: {error}");
     }
+    // Last, because Windows waits only a few seconds when it shuts down.
+    downloads::leave(app, Duration::from_secs(2));
 }

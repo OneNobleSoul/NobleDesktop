@@ -46,7 +46,8 @@
   .off { width: 400px; max-width: 100%; }
   .quick-panel { flex: 1; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); width: 352px; max-width: 100%; min-height: 0; outline: none; }
   .wide { grid-template-columns: 346px minmax(0, 1fr); width: 668px; }
-  .controls { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  /* High enough for the open power menu, also on a PC with few tiles and levels. */
+  .controls { display: flex; flex-direction: column; min-width: 0; min-height: 290px; }
   .body { display: grid; gap: 14px; min-height: 0; overflow-y: auto; padding: 16px 16px 18px; }
   /* The controls alone decide how high the panel is. A long list scrolls beside them. */
   .notes { contain: size; min-width: 0; border-left: 1px solid var(--line); }

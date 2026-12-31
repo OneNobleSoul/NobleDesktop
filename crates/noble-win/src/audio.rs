@@ -19,7 +19,7 @@ pub struct AudioState {
     pub mic: MicState,
 }
 
-/// The microphone Windows uses for calls.
+/// The microphone Windows uses for calls. A program can still use another one.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct MicState {
     pub available: bool,
@@ -36,6 +36,17 @@ pub struct CallState {
     pub exe: String,
     /// Unix milliseconds of the first time it was noticed.
     pub since: i64,
+    /// Every microphone in use is muted.
+    pub muted: bool,
+}
+
+/// A microphone that is plugged in and switched on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Microphone {
+    pub id: String,
+    pub muted: bool,
+    /// Paths of the programs that listen to it, apart from our own.
+    pub listeners: Vec<String>,
 }
 
 /// Programs that hold the microphone all the time to pass it on or to record it. Windows itself
@@ -71,6 +82,7 @@ impl LastCall {
                 name: String::new(),
                 exe: String::new(),
                 since: 0,
+                muted: false,
             },
             seen: 0,
         }
@@ -89,6 +101,7 @@ impl LastCall {
                 name: name(&exe),
                 exe,
                 since: now,
+                muted: false,
             };
         } else if (now - self.seen).abs() > CALL_GAP_MS {
             // The absolute value, because the clock of the PC can be set back.
@@ -112,13 +125,32 @@ pub fn set_mic(volume: Option<f32>, muted: Option<bool>) -> Result<()> {
     imp::set_mic(check_volume(volume)?, muted)
 }
 
-/// The program that listens to a microphone right now, apart from our own recorder.
-pub fn call() -> Result<CallState> {
+/// Every microphone a program could use right now.
+pub fn microphones() -> Result<Vec<Microphone>> {
+    imp::microphones()
+}
+
+/// Changes these microphones for all programs. Goes on after an error and returns the first one.
+pub fn mute_microphones(ids: &[String], muted: bool) -> Result<()> {
+    imp::mute_microphones(ids, muted)
+}
+
+/// The program that listens to one of these microphones.
+pub fn call(mics: &[Microphone]) -> CallState {
     static LAST: Mutex<LastCall> = Mutex::new(LastCall::none());
-    let listeners = imp::listeners()?;
+    let listeners = mics.iter().flat_map(|mic| mic.listeners.iter().cloned()).collect();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
     let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
-    Ok(last.update(listeners, now, program_name))
+    CallState {
+        muted: is_silent(mics),
+        ..last.update(listeners, now, program_name)
+    }
+}
+
+/// True when no program hears anything. While none is listening every microphone counts.
+fn is_silent(mics: &[Microphone]) -> bool {
+    let in_use = mics.iter().any(|mic| !mic.listeners.is_empty());
+    !mics.is_empty() && mics.iter().all(|mic| mic.muted || (in_use && mic.listeners.is_empty()))
 }
 
 /// All sound of one program. Programs often open several sessions, they are shown as one.
@@ -189,7 +221,7 @@ pub(crate) use imp::ComGuard;
 
 #[cfg(windows)]
 mod imp {
-    use super::{file_name, program_name, AudioSession, AudioState, MicState, SYSTEM_SOUNDS};
+    use super::{file_name, program_name, AudioSession, AudioState, MicState, Microphone, SYSTEM_SOUNDS};
     use crate::folders::take_task_string;
     use crate::processes::{display_text, exe_path, friendly_name};
     use crate::{Result, WinError};
@@ -321,8 +353,7 @@ mod imp {
         Ok(())
     }
 
-    /// Paths of the programs that listen to any microphone right now.
-    pub fn listeners() -> Result<Vec<String>> {
+    pub fn microphones() -> Result<Vec<Microphone>> {
         let _com = ComGuard::new(COINIT_MULTITHREADED)?;
         // SAFETY: COM is initialised, the index stays below the count.
         let devices: Vec<IMMDevice> = unsafe {
@@ -333,16 +364,44 @@ mod imp {
             (0..count).filter_map(|index| list.Item(index).ok()).collect()
         };
         let mut parents = None;
-        let mut programs = Vec::new();
-        for session in devices.iter().filter_map(|device| sessions(device).ok()).flatten() {
-            if session.is_system || !session.is_active() {
-                continue;
-            }
-            if let Some(exe) = program_of(session.pid, session.exe, &mut parents) {
-                programs.push(exe);
-            }
-        }
-        Ok(programs)
+        Ok(devices
+            .iter()
+            .filter_map(|device| describe_microphone(device, &mut parents))
+            .collect())
+    }
+
+    fn describe_microphone(device: &IMMDevice, parents: &mut Option<HashMap<u32, u32>>) -> Option<Microphone> {
+        // SAFETY: COM is initialised by the caller's guard, the returned string is owned by us.
+        let id = unsafe { device.GetId().map(|raw| take_task_string(raw)) }.ok()?;
+        let listeners: Vec<String> = sessions(device)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|session| !session.is_system && session.is_active())
+            .filter_map(|session| program_of(session.pid, session.exe, parents))
+            .collect();
+        let muted = match read_volume(device) {
+            Ok((_, muted)) => muted,
+            // Nobody knows, so somebody may be heard.
+            Err(_) if !listeners.is_empty() => false,
+            Err(_) => return None,
+        };
+        Some(Microphone {
+            id: id.to_string_lossy().into_owned(),
+            muted,
+            listeners,
+        })
+    }
+
+    pub fn mute_microphones(ids: &[String], muted: bool) -> Result<()> {
+        let _com = ComGuard::new(COINIT_MULTITHREADED)?;
+        let devices = device_list().map_err(WinError::api("finding the microphones"))?;
+        ids.iter()
+            .map(|id| {
+                // SAFETY: COM is initialised, the text outlives the call.
+                let device = unsafe { devices.GetDevice(&HSTRING::from(id)) }.map_err(WinError::api("finding the microphones"))?;
+                set_volume(&device, None, Some(muted))
+            })
+            .fold(Ok(()), Result::and)
     }
 
     /// The program behind a session, `None` for our own. The helper of a web view belongs to the
@@ -659,7 +718,7 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::AudioState;
+    use super::{AudioState, Microphone};
     use crate::{Result, WinError};
 
     pub fn state() -> Result<AudioState> {
@@ -678,8 +737,12 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
-    pub fn listeners() -> Result<Vec<String>> {
+    pub fn microphones() -> Result<Vec<Microphone>> {
         Ok(Vec::new())
+    }
+
+    pub fn mute_microphones(_ids: &[String], _muted: bool) -> Result<()> {
+        Err(WinError::Unsupported)
     }
 }
 
@@ -753,6 +816,25 @@ mod tests {
     }
 
     #[test]
+    fn a_call_is_muted_when_every_microphone_in_use_is() {
+        let mic = |muted, used: bool| Microphone {
+            id: "m".into(),
+            muted,
+            listeners: if used { vec![r"C:\Apps\Talk.exe".into()] } else { vec![] },
+        };
+        assert!(!is_silent(&[mic(true, false), mic(false, true)]), "the call uses the other one");
+        assert!(!is_silent(&[mic(true, true), mic(false, true)]));
+        assert!(is_silent(&[mic(true, true), mic(false, false)]), "nobody listens to the open one");
+        assert!(is_silent(&[mic(true, false), mic(true, false)]), "a short gap in the call");
+        assert!(!is_silent(&[mic(true, false), mic(false, false)]));
+        assert!(!is_silent(&[]));
+        assert_eq!(
+            serde_json::to_value(CallState::default()).unwrap(),
+            serde_json::json!({ "active": false, "name": "", "exe": "", "since": 0, "muted": false })
+        );
+    }
+
+    #[test]
     fn json_matches_the_ui() {
         let state = AudioState {
             sessions: vec![session("a", "A", 1.0, false, true)],
@@ -780,7 +862,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn calls_are_found_without_a_microphone() {
-        assert!(call().is_ok());
+        let mics = microphones().unwrap();
+        assert!(call(&mics).active || mics.iter().all(|mic| mic.listeners.is_empty()));
+        assert!(mute_microphones(&[], true).is_ok());
+        assert!(mute_microphones(&["{0.0.1.00000000}.{missing}".into()], true).is_err());
     }
 
     #[cfg(windows)]

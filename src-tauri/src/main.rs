@@ -14,6 +14,7 @@ mod island;
 mod log;
 mod media;
 mod messages;
+mod mute;
 mod quick;
 mod restore;
 mod services;

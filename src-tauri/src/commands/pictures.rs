@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use noble_core::boards::BoardImage;
+use noble_core::boards::{BoardImage, MAX_PICTURE_BYTES};
 use tauri::AppHandle;
 
 use super::blocking;
@@ -18,7 +18,7 @@ pub async fn board_image_cutout(app: AppHandle, file: String) -> Result<BoardIma
 
 #[tauri::command]
 pub async fn board_image_enlarge(app: AppHandle, file: String) -> Result<BoardImage> {
-    change(app, file, noble_image::enlarge).await
+    change(app, file, |bytes| noble_image::enlarge(bytes, MAX_PICTURE_BYTES)).await
 }
 
 #[tauri::command]

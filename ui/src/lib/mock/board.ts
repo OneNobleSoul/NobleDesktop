@@ -106,7 +106,7 @@ export function boardMock(
       await image.decode().then(() => images.set(item.id, image), () => undefined);
     }
     const palette: Palette = app.settings.appearance.palette;
-    return drawPreview(doc.items, paperStyle(doc.paper, palette), (id) => images.get(id));
+    return drawPreview(doc.items, paperStyle(doc.paper, palette), ({ id }) => images.get(id)) ?? '';
   }
   const infoOf = ({ id, name, paper, createdAt, updatedAt, preview: picture }: BoardDoc): BoardInfo => ({ id, name, paper, createdAt, updatedAt, preview: picture });
 

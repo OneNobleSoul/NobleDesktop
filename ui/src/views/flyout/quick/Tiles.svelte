@@ -62,7 +62,7 @@
     if (await attempt(() => work().then(() => true))) hide();
   }
   const windows = (label: string, page: WindowsSettingsPage) => ({ label, run: () => void leave(() => call('open_windows_settings', { page })) });
-  const hub = (label: string, page: HubPage) => ({ label, run: () => void leave(() => call('open_hub', { page })) });
+  const hub = (label: string, page: HubPage, tab: string) => ({ label, run: () => void leave(() => call('open_hub', { page, tab })) });
 </script>
 
 <div class="tiles" role="group" aria-label={t('tiles')}>
@@ -83,12 +83,12 @@
     />
   {/if}
   {#if enabled('nightLight')}
-    <Tile icon={Moon} name={t('night')} on={night.enabled} text={nightText} onclick={() => patch({ nightLight: { enabled: !night.enabled } })} more={hub(t('nightMore'), 'focus')} />
+    <Tile icon={Moon} name={t('night')} on={night.enabled} text={nightText} onclick={() => patch({ nightLight: { enabled: !night.enabled } })} more={hub(t('nightMore'), 'focus', 'night')} />
   {/if}
   {#if enabled('focus')}
-    <Tile icon={Timer} name={t('focus')} on={session.phase !== 'idle'} text={focusText} onclick={() => void attempt(() => call('focus_toggle'))} more={hub(t('focusMore'), 'focus')} />
+    <Tile icon={Timer} name={t('focus')} on={session.phase !== 'idle'} text={focusText} onclick={() => void attempt(() => call('focus_toggle'))} more={hub(t('focusMore'), 'focus', 'timer')} />
   {/if}
-  <Tile icon={Zap} name={t('turbo')} on={turbo?.on ?? false} text={t(turbo?.on ? 'on' : 'off')} onclick={() => void attempt(() => call('turbo_set', { on: !turbo?.on }))} more={hub(t('turboMore'), 'cleanup')} />
+  <Tile icon={Zap} name={t('turbo')} on={turbo?.on ?? false} text={t(turbo?.on ? 'on' : 'off')} onclick={() => void attempt(() => call('turbo_set', { on: !turbo?.on }))} more={hub(t('turboMore'), 'cleanup', 'turbo')} />
   {#if enabled('dock') && app.settings.dock.hideTaskbar}
     <!-- The taskbar takes the focus only from the program in front, so the panel closes afterwards. -->
     <Tile icon={PanelBottomOpen} name={t('tray')} text={t('trayText')} title={t('trayTitle')} onclick={() => void leave(() => call('taskbar_peek'))} />

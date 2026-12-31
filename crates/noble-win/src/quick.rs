@@ -84,12 +84,17 @@ pub fn power(action: PowerAction) -> Result<()> {
 mod imp {
     use super::{Radio, RadioKind, Wifi};
     use crate::audio::ComGuard;
-    use crate::media::wait;
+    use crate::media::{wait, wait_for};
     use crate::processes::display_text;
     use crate::{Result, WinError};
+    use std::time::Duration;
     use windows::Devices::Radios::{Radio as Device, RadioAccessStatus as Access, RadioKind as Kind, RadioState as State};
     use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
     use windows::Win32::System::Com::COINIT_MULTITHREADED;
+    use windows_future::IAsyncOperation;
+
+    /// Some adapters load their software again when they are switched on.
+    const SWITCH_TIME: Duration = Duration::from_secs(15);
 
     pub fn radios() -> Result<(Wifi, Radio)> {
         let _com = ComGuard::new(COINIT_MULTITHREADED)?;
@@ -109,24 +114,27 @@ mod imp {
             RadioKind::Wifi => Kind::WiFi,
             RadioKind::Bluetooth => Kind::Bluetooth,
         };
-        let failed = || WinError::api("switching the radio");
-        allowed(Device::RequestAccessAsync().and_then(wait).map_err(failed())?)?;
+        allowed(Device::RequestAccessAsync())?;
         let devices: Vec<Device> = devices().into_iter().filter(|d| is_kind(d, kind)).collect();
         if devices.is_empty() {
             return Err(WinError::Invalid("this PC has no such radio".into()));
         }
-        for device in &devices {
-            if on && device.State() == Ok(State::Disabled) {
-                return Err(WinError::Invalid("the radio is switched off on the device itself".into()));
-            }
-            let state = if on { State::On } else { State::Off };
-            allowed(device.SetStateAsync(state).and_then(wait).map_err(failed())?)?;
-        }
-        Ok(())
+        // One adapter that refuses does not hold up the others.
+        devices.iter().map(|device| switch(device, on)).fold(Ok(()), Result::and)
     }
 
-    fn allowed(access: Access) -> Result<()> {
-        match access {
+    fn switch(device: &Device, on: bool) -> Result<()> {
+        if on && device.State() == Ok(State::Disabled) {
+            return Err(WinError::Invalid("the radio is switched off on the device itself".into()));
+        }
+        let state = if on { State::On } else { State::Off };
+        // It may have switched although the answer never came.
+        allowed(device.SetStateAsync(state)).or_else(|error| if device.State() == Ok(state) { Ok(()) } else { Err(error) })
+    }
+
+    fn allowed(answer: windows::core::Result<IAsyncOperation<Access>>) -> Result<()> {
+        let answer = answer.and_then(|operation| wait_for(SWITCH_TIME, operation));
+        match answer.map_err(WinError::api("switching the radio"))? {
             Access::Allowed => Ok(()),
             _ => Err(WinError::Invalid("Windows does not let apps switch radios".into())),
         }

@@ -49,7 +49,7 @@
   b, small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   b { font-size: 14px; font-weight: 650; }
   small { font-size: 12.5px; color: var(--muted); }
-  .on small { color: inherit; opacity: 0.82; }
+  .on small { color: inherit; }
   .more { display: grid; place-items: center; flex: none; width: 24px; padding: 0 2px 0 0; opacity: 0.55; transition: opacity 0.15s; }
   .more:hover, .more:focus-visible { opacity: 1; }
   .more :global(svg) { width: 16px; height: 16px; }

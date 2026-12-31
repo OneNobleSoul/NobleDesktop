@@ -24,23 +24,18 @@
     next: ['Nächster Titel', 'Next track'],
     previous: ['Voriger Titel', 'Previous track'],
     position: ['Stelle im Lied', 'Position in the song'],
+    at: ['{now} von {all}', '{now} of {all}'],
   });
   const media = $derived(song.media);
   const control = (action: 'playPause' | 'next' | 'previous') => void attempt(() => call('media_control', { action }));
 
-  /** While the handle is held, only the last place counts. */
-  let dragged = $state<number>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  function drag(ms: number): void {
-    dragged = ms;
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      void attempt(() => song.seek(ms));
-      dragged = undefined;
-    }, 180);
+  /** Place of the handle while it is held. */
+  let held = $state<number>();
+  const shown = $derived(held ?? song.position);
+  function seek(ms: number): void {
+    held = undefined;
+    void attempt(() => song.seek(ms));
   }
-  $effect(() => () => clearTimeout(timer));
-  const shown = $derived(dragged ?? song.position);
 </script>
 
 {#if media.available}
@@ -56,9 +51,10 @@
       </div>
     </div>
     {#if media.durationMs > 0}
-      <div class="seek">
+      <!-- A handle that is back at its old place changes nothing, so there is no change event. -->
+      <div class="seek" onlostpointercapture={() => (held = undefined)}>
         <span>{trackTime(shown)}</span>
-        <Slider label={t('position')} value={shown} min={0} max={media.durationMs} step={1000} oninput={drag} />
+        <Slider label={t('position')} value={shown} min={0} max={media.durationMs} step={1000} valuetext={t('at', { now: trackTime(shown), all: trackTime(media.durationMs) })} oninput={(ms) => (held = ms)} onchange={seek} />
         <span>{trackTime(media.durationMs)}</span>
       </div>
     {/if}

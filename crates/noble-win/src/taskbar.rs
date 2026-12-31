@@ -31,15 +31,26 @@ pub fn is_visible() -> bool {
     imp::is_visible()
 }
 
-/// Lets a hidden taskbar slide out. It covers the apps and does not move them, where Windows plays
-/// along. [`hide`] ends this again. Takes up to a second, so call it from a background thread.
-pub fn reveal() -> Result<()> {
+/// Lets a hidden taskbar slide out. [`hide`] ends this again. Returns true when it covers the apps
+/// and false when Windows did not play along, so that the apps had to make room for it. Takes up to
+/// three seconds, so call it from a background thread.
+pub fn reveal() -> Result<bool> {
     imp::reveal()
 }
 
-/// True while the pointer is on a taskbar, its hidden icons or a menu.
-pub fn is_in_use() -> bool {
-    imp::is_in_use()
+/// What the pointer does with the taskbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Contact {
+    None,
+    /// It is on a taskbar, its hidden icons, or a menu or panel of Windows.
+    Over,
+    /// A button is pressed on a taskbar or its hidden icons. That may open a menu of another
+    /// program, which nobody can recognise.
+    Press,
+}
+
+pub fn contact() -> Contact {
+    imp::contact()
 }
 
 /// Reserves a strip at a screen edge, so maximized windows leave it free. Returns the strip
@@ -111,7 +122,7 @@ fn check_thickness(area: Rect, edge: DockEdge, thickness: i32) -> Result<()> {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::{DockEdge, Monitor, Rect, Result};
+    use super::{Contact, DockEdge, Monitor, Rect, Result};
     use crate::WinError;
 
     pub fn autohide() -> bool {
@@ -130,12 +141,12 @@ mod imp {
         true
     }
 
-    pub fn reveal() -> Result<()> {
+    pub fn reveal() -> Result<bool> {
         Err(WinError::Unsupported)
     }
 
-    pub fn is_in_use() -> bool {
-        false
+    pub fn contact() -> Contact {
+        Contact::None
     }
 
     pub fn appbar_register(_: isize, _: DockEdge, _: i32, _: &Monitor) -> Result<Rect> {
@@ -155,11 +166,12 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::{check_thickness, is_exposed, strip, DockEdge, Monitor, Rect, Result};
-    use crate::appwindows::{bring_to_front, class_name, window};
+    use super::{check_thickness, is_exposed, strip, Contact, DockEdge, Monitor, Rect, Result};
+    use crate::appwindows::{bring_to_front, class_name, focus_tray, window};
+    use crate::desktop::is_button_down;
     use crate::{monitors, WinError};
     use std::iter::successors;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
     use windows::Win32::UI::Shell::{
@@ -174,13 +186,23 @@ mod imp {
     const PRIMARY: PCWSTR = w!("Shell_TrayWnd");
     const SECONDARY: PCWSTR = w!("Shell_SecondaryTrayWnd");
 
-    /// The taskbars, the hidden icons of Windows 10 and 11, and menus.
-    const PARTS: [&str; 5] = [
+    /// The taskbars, and the hidden icons of Windows 10 and 11.
+    const BARS: [&str; 4] = [
         "Shell_TrayWnd",
         "Shell_SecondaryTrayWnd",
         "NotifyIconOverflowWindow",
         "TopLevelWindowForOverflowXamlIsland",
+    ];
+
+    /// What opens from there: classic menus, the menus of Windows 11, its quick settings, start menu
+    /// and calendar, and the previews of open windows. Store apps have a frame of another class.
+    const MENUS: [&str; 6] = [
         "#32768",
+        "Xaml_WindowedPopupClass",
+        "ControlCenterWindow",
+        "Windows.UI.Core.CoreWindow",
+        "TaskListThumbnailWnd",
+        "XamlExplorerHostIslandWindow",
     ];
 
     pub fn autohide() -> bool {
@@ -203,7 +225,7 @@ mod imp {
         Ok(())
     }
 
-    pub fn reveal() -> Result<()> {
+    pub fn reveal() -> Result<bool> {
         let bar = primary()?;
         set_visible(all_bars(), SW_SHOWNA);
         // Explorer shows it a moment later, and a hidden window cannot take the focus.
@@ -216,11 +238,28 @@ mod imp {
         }
         // It slides out for the keyboard focus, and away again without it.
         bring_to_front(bar);
-        std::thread::sleep(Duration::from_millis(600));
-        if !on_screen(bar) {
+        if slides_out(bar) {
+            return Ok(true);
+        }
+        focus_tray();
+        let covers = slides_out(bar);
+        if !covers {
             set_autohide(bar, false);
         }
-        Ok(())
+        Ok(covers)
+    }
+
+    /// Waits for the animation. A bar that is on its way out would still be seen at the beginning.
+    fn slides_out(bar: HWND) -> bool {
+        let end = Instant::now() + Duration::from_millis(1500);
+        std::thread::sleep(Duration::from_millis(600));
+        while !on_screen(bar) {
+            if Instant::now() > end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        true
     }
 
     fn on_screen(bar: HWND) -> bool {
@@ -232,16 +271,23 @@ mod imp {
         monitors::list().iter().any(|monitor| is_exposed(rect.into(), monitor.bounds()))
     }
 
-    pub fn is_in_use() -> bool {
+    pub fn contact() -> Contact {
         let mut point = POINT::default();
         // SAFETY: the pointer is valid, the other functions accept any handle.
         let window = unsafe {
             if GetCursorPos(&mut point).is_err() {
-                return false;
+                return Contact::None;
             }
             GetAncestor(WindowFromPoint(point), GA_ROOT)
         };
-        PARTS.contains(&class_name(window).as_str())
+        let class = class_name(window);
+        if BARS.contains(&class.as_str()) && is_button_down() {
+            Contact::Press
+        } else if BARS.iter().chain(&MENUS).any(|part| *part == class) {
+            Contact::Over
+        } else {
+            Contact::None
+        }
     }
 
     fn primary() -> Result<HWND> {
@@ -399,8 +445,9 @@ mod imp {
             let result = reveal();
             let (shown, kept_autohide) = (primary().is_ok_and(on_screen), autohide());
             show(before).unwrap();
-            println!("covers the apps: {kept_autohide}, pointer on it: {}", is_in_use());
-            assert!(result.is_ok() && shown);
+            println!("covers the apps: {kept_autohide}, pointer: {:?}", contact());
+            assert_eq!(result.unwrap(), kept_autohide);
+            assert!(shown);
         }
 
         #[test]

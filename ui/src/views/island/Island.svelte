@@ -14,7 +14,7 @@
   import { useSeconds } from '$lib/widgets/data/now.svelte';
   import { useAudio, useFocus } from '$lib/widgets/data/sources';
   import Capsule from './Capsule.svelte';
-  import { below, CAPSULE_H, EDGE, GAP, HANDLE, PANEL, reaches, regions, type Point, type Shape } from './geometry';
+  import { below, EDGE, frame as frameFor, HANDLE, LOW_SCREEN, PANEL, reaches, regions, type Point, type Shape } from './geometry';
   import Line from './Line.svelte';
   import { watchNews } from './news.svelte';
   import { Notes } from './notes.svelte';
@@ -32,11 +32,16 @@
   let capsule = $state(0);
   let covered = $state(false);
   let paused = $state(false);
-  let talk = $state.raw<CallState>({ active: false, name: '', exe: '', since: 0 });
+  let talk = $state.raw<CallState>({ active: false, name: '', exe: '', since: 0, muted: false });
   let chosen = $state<string>(lastTab());
 
   const options = $derived(app.settings.island);
   const quiet = $derived(covered && options.quietWhenCovered);
+  const flat = $derived.by(() => {
+    const main = app.env.monitors[0];
+    return main !== undefined && main.height / main.scale < LOW_SCREEN;
+  });
+  const frame = $derived(frameFor(flat));
   /** A dock that hides itself at the top edge needs that edge. */
   const floating = $derived(enabled('dock') && app.settings.dock.autohide && app.settings.appearance.dock.edge === 'top');
 
@@ -53,7 +58,7 @@
   const tabs = $derived(tabsFor(enabled, talk.active));
   const tab = $derived(pick(tabs, chosen));
   const focus = useFocus(() => enabled('focus'));
-  const audio = useAudio(() => talk.active || (opener.open && tab === 'sound'));
+  const audio = useAudio(() => opener.open && tab === 'sound');
   const song = useSong(() => (opener.open ? tab === 'music' : topic?.kind === 'music'));
   const topic = $derived(topicOf({ call: talk, note: notes.current, focus: enabled('focus') ? focus.value : undefined, media: enabled('media') ? song.media : undefined }));
   const second = useSeconds(() => (opener.open ? tab === 'call' : topic?.kind === 'call' || topic?.kind === 'focus'));
@@ -65,6 +70,7 @@
     capsule: topic && !small ? capsule : 0,
     hover: options.hover,
     floating,
+    flat,
     toasts: toasts.filter((toast) => toast.action).length,
   });
   const progress = $derived.by(() => {
@@ -72,9 +78,11 @@
     return topic?.kind === 'music' && song.media.durationMs ? song.position / song.media.durationMs : undefined;
   });
 
+  const TEXT_FIELD = 'input:not([type="range"])';
+  const isTyping = () => root.querySelector(`.panel ${TEXT_FIELD}:focus`) !== null;
   $effect(() => live('call', () => call('call_state'), (state) => {
-    if (state.active && !talk.active) chosen = 'call';
-    else if (!state.active && talk.active) chosen = lastTab();
+    if (state.active && !talk.active && !isTyping()) chosen = 'call';
+    else if (!state.active && chosen === 'call') chosen = lastTab();
     talk = state;
   }));
   $effect(() => {
@@ -97,12 +105,14 @@
 
   // The window only gets the mouse on its regions, so on Windows the backend follows the pointer.
   // It says nothing while a button is held: dragging something past here neither opens nor closes.
+  const AWAY: Point = { x: -1, y: -1 };
   const point = (p: Point) => opener.pointer(reaches(width, shape, p));
   $effect(() => (isTauri ? on('pointer', point) : undefined));
   function move(e: PointerEvent): void {
     if (isTauri || e.buttons) return;
     const { x, y } = root.getBoundingClientRect();
-    point({ x: e.clientX - x, y: e.clientY - y });
+    // On the page of the whole desktop a panel of the dock can lie above the island.
+    point((e.target as Element).closest?.('.flyout') ? AWAY : { x: e.clientX - x, y: e.clientY - y });
   }
 
   function choose(next: Tab): void {
@@ -113,18 +123,24 @@
     if (topic?.kind === 'note' && !small) {
       topic.note.run?.();
       notes.next();
+      // What has just opened may lie below the panel.
+      opener.rest();
       return;
     }
     opener.show();
     // Opened with the keyboard, so it goes on there.
     if (e.detail === 0) requestAnimationFrame(() => root.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());
   }
+  function settings(): void {
+    void attempt(() => call('open_hub', { page: 'settings', tab: 'island' }));
+    opener.hide();
+  }
   function key(e: KeyboardEvent): void {
     if (e.key === 'Escape' && opener.open) opener.hide();
   }
   /** Clicks do not give the keyboard to this window. */
   function type(e: PointerEvent): void {
-    if ((e.target as Element).closest('input:not([type="range"])')) void attempt(() => call('focus_window'));
+    if ((e.target as Element).closest(TEXT_FIELD)) void attempt(() => call('focus_window'));
   }
 
   const isStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -136,11 +152,11 @@
     return {
       duration: isStill() ? 0 : duration,
       easing: cubicOut,
-      css: (t, u) => `clip-path: inset(${inset(0, t, u)} ${inset(side, t, u)} ${inset(PANEL.h - CAPSULE_H, t, u)} round ${CAPSULE_H / 2}px); opacity: ${Math.min(1, t * 4)}`,
+      css: (t, u) => `clip-path: inset(${inset(0, t, u)} ${inset(side, t, u)} ${inset(PANEL.h - frame.h, t, u)} round ${frame.h / 2}px); opacity: ${Math.min(1, t * 4)}`,
     };
   }
   const arrive = (node: Element): TransitionConfig =>
-    performance.now() - opener.closedAt < 400 ? fade(node, { duration: 200 }) : fly(node, { y: -(GAP + CAPSULE_H + 8), opacity: 1, duration: isStill() ? 0 : 320 });
+    performance.now() - opener.closedAt < 400 ? fade(node, { duration: 200 }) : fly(node, { y: -(frame.gap + frame.h + 8), opacity: 1, duration: isStill() ? 0 : 320 });
 </script>
 
 <svelte:window onpointermove={move} onkeydown={key} />
@@ -148,12 +164,12 @@
 
 <div class="island" role="presentation" bind:this={root} bind:clientWidth={width} onpointerdowncapture={type}>
   {#if opener.open}
-    <div class="panel" style:width="{PANEL.w}px" style:height="{PANEL.h}px" style:top="{GAP}px" in:unfold={{ duration: 300 }} out:unfold={{ duration: 200 }}>
-      <Panel {tabs} {tab} call={talk} {audio} {song} now={second.ms} onpick={choose} />
+    <div class="panel" style:width="{PANEL.w}px" style:height="{PANEL.h}px" style:top="{frame.gap}px" in:unfold={{ duration: 300 }} out:unfold={{ duration: 200 }}>
+      <Panel {tabs} {tab} call={talk} {audio} {song} now={second.ms} onpick={choose} onsettings={settings} />
     </div>
   {:else if topic && !small}
-    <div class="closed" style:top="{GAP}px" in:arrive out:fade={{ duration: 120 }}>
-      <Capsule {topic} call={talk} mic={audio.value.mic} focus={focus.value} {song} now={second.ms} still={paused} bind:width={capsule} onclick={press} />
+    <div class="closed" style:top="{frame.gap}px" in:arrive out:fade={{ duration: 120 }}>
+      <Capsule {topic} call={talk} focus={focus.value} {song} now={second.ms} still={paused} {frame} bind:width={capsule} onclick={press} />
     </div>
   {:else if floating}
     <button type="button" class="handle" style:width="{HANDLE.w}px" style:height="{HANDLE.h}px" aria-label={t('open')} title={t('open')} onclick={press}><i></i></button>

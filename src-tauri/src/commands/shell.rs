@@ -37,6 +37,11 @@ pub fn is_page(page: &str) -> bool {
     PAGES.contains(&page)
 }
 
+/// The tabs are known to the UI only. It falls back to the first one.
+fn is_tab(tab: &str) -> bool {
+    tab.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+}
+
 #[tauri::command]
 pub async fn messages_open(app: AppHandle, id: String) -> Result<()> {
     messages::open(&app, &id)
@@ -94,11 +99,21 @@ pub async fn reveal_path(path: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn open_hub(app: AppHandle, page: Option<String>) -> Result<()> {
+pub async fn open_hub(app: AppHandle, page: Option<String>, tab: Option<String>) -> Result<()> {
     if let Some(unknown) = page.as_deref().filter(|p| !is_page(p)) {
         return Err(AppError::msg(format!("unknown page: {unknown}")));
     }
-    windows::open_hub(&app, page);
+    if tab.as_deref().is_some_and(|t| !is_tab(t)) {
+        return Err(AppError::msg("not a tab"));
+    }
+    windows::open_hub(&app, page, tab);
+    Ok(())
+}
+
+/// The hub was asked to close, but it has something that is not saved and asks the user first.
+#[tauri::command]
+pub async fn hub_stays(app: AppHandle) -> Result<()> {
+    crate::app::hub_stays(&app);
     Ok(())
 }
 
@@ -121,4 +136,17 @@ pub async fn flyout_hide(app: AppHandle) -> Result<()> {
 pub async fn quit(app: AppHandle) -> Result<()> {
     crate::app::quit(&app);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_and_tab_are_safe_inside_an_address() {
+        assert!(is_page("focus") && is_tab("night"));
+        for bad in ["night&view=dock", "../x", "Night", "a b", "%26"] {
+            assert!(!is_page(bad) && !is_tab(bad), "{bad}");
+        }
+    }
 }

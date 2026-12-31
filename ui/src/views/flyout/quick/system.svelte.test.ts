@@ -66,6 +66,50 @@ describe('System', () => {
     expect([system.wifi.on, system.busy('wifi')]).toEqual([false, false]);
   });
 
+  it('switches one after another, and the last click wins', async () => {
+    const system = new System();
+    await system.refresh();
+    const seen = () => [system.wifi.on, system.busy('wifi')];
+    const done = system.switchRadio('wifi', false);
+    void system.switchRadio('wifi', true);
+    expect(seen()).toEqual([true, true]);
+    expect(asked('radio_set')).toBe(1);
+    state = pc(false);
+    answers[0]!.ok();
+    await settle();
+    expect(seen()).toEqual([true, true]);
+    expect(call.mock.calls.filter(([c]) => c === 'radio_set').map(([, args]) => args.on)).toEqual([false, true]);
+    state = pc(true);
+    answers[1]!.ok();
+    await done;
+    expect(seen()).toEqual([true, false]);
+  });
+
+  it('sends nothing more when the last click is what was sent', async () => {
+    const system = new System();
+    await system.refresh();
+    const done = system.switchRadio('wifi', false);
+    void system.switchRadio('wifi', true);
+    void system.switchRadio('wifi', false);
+    state = pc(false);
+    answers[0]!.ok();
+    await done;
+    expect([system.wifi.on, system.busy('wifi'), asked('radio_set')]).toEqual([false, false, 1]);
+  });
+
+  it('shows the answer to a switch although a newer question is still open', async () => {
+    const system = new System();
+    await system.refresh();
+    const questions: ((state: QuickState) => void)[] = [];
+    call.mockImplementation((command: string) => (command === 'quick_state' ? new Promise((answer) => questions.push(answer)) : Promise.resolve()));
+    const done = system.switchRadio('wifi', false);
+    await settle();
+    void system.refresh();
+    questions[0]!(pc(false));
+    await done;
+    expect(system.wifi.on).toBe(false);
+  });
+
   it('goes back when Windows refuses, and says so', async () => {
     const system = new System();
     await system.refresh();

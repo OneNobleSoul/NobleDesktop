@@ -22,7 +22,7 @@ export class Opener {
   over = $state(false);
   /** The closed island grows out of the panel for a moment after this. */
   closedAt = -Infinity;
-  /** After Escape the pointer has to leave before the island opens again. */
+  /** After Escape or a click on an announcement the pointer has to leave before the island opens again. */
   #armed = true;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #options: Options;
@@ -46,6 +46,12 @@ export class Opener {
   hide(): void {
     this.#armed = !this.over;
     this.#set(false);
+  }
+
+  /** Stays closed until the pointer has left and returned. */
+  rest(): void {
+    this.#armed = !this.over;
+    this.#plan();
   }
 
   stop(): void {

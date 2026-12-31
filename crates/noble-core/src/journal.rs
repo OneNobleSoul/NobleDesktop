@@ -85,6 +85,15 @@ impl Journal {
         Ok(true)
     }
 
+    /// Replaces the original value of a change that grows while it lasts. Call it before Windows is
+    /// changed further, as with [`Journal::record_once`]. Unknown ids are an error.
+    pub fn amend(&mut self, id: &str, original: Value) -> Result<()> {
+        let mut next = self.records.clone();
+        let record = next.iter_mut().find(|r| r.id == id);
+        record.ok_or_else(|| CoreError::NotFound(id.into()))?.original = original;
+        self.commit(next)
+    }
+
     /// Everything that can be restored, oldest change first.
     pub fn entries(&self) -> Vec<RestoreEntry> {
         self.records
@@ -146,6 +155,18 @@ mod tests {
         assert!(!record(&mut journal, "cursor", json!({"scheme": "Noble"}), 20).unwrap());
         assert_eq!(journal.original("cursor"), Some(&json!({"scheme": "Aero"})));
         assert_eq!(journal.entries()[0].changed_at, 10);
+    }
+
+    #[test]
+    fn a_change_can_grow() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        assert!(journal.amend("mics", json!(["a"])).is_err());
+        record(&mut journal, "mics", json!(["a"]), 10).unwrap();
+        journal.amend("mics", json!(["a", "b"])).unwrap();
+        let reopened = Journal::open(dir.path()).unwrap();
+        assert_eq!(reopened.original("mics"), Some(&json!(["a", "b"])));
+        assert_eq!(reopened.entries()[0].changed_at, 10);
     }
 
     #[test]

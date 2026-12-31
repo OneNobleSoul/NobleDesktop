@@ -281,7 +281,7 @@ fn ctrl_chord(key: u16, held: &[u16]) -> Vec<(u16, bool)> {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::{bring_to_front, class_name, ex_style, process_id, window};
+pub(crate) use imp::{bring_to_front, class_name, ex_style, focus_tray, process_id, window};
 
 #[cfg(not(windows))]
 mod imp {
@@ -359,7 +359,8 @@ mod imp {
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RMENU, VK_RSHIFT, VK_RWIN,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_B, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RMENU, VK_RSHIFT,
+        VK_RWIN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, FindWindowExW, GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetLayeredWindowAttributes,
@@ -644,6 +645,12 @@ mod imp {
         }]);
         // SAFETY: as above.
         unsafe { SetForegroundWindow(window) }.as_bool()
+    }
+
+    /// Presses Win+B, which gives the keyboard to the icons next to the clock of the taskbar.
+    pub(crate) fn focus_tray() {
+        let (win, b) = (VK_LWIN.0, VK_B.0);
+        send(&[(win, true), (b, true), (b, false), (win, false)].map(|(key, down)| key_event(key, down)));
     }
 
     fn press_ctrl(key: u16) -> Result<()> {

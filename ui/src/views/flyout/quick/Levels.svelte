@@ -33,8 +33,13 @@
       if (await attempt(() => call('open_windows_settings', { page }).then(() => true))) hide();
     },
   });
-  const master = (change: { volume?: number; muted?: boolean }) => void attempt(() => call('audio_set_master', change));
-  const mic = (change: { volume?: number; muted?: boolean }) => void attempt(() => call('mic_set', change));
+  /** Windows reports changes only once a second, which is too late for a button or a slider. */
+  const set = (command: 'audio_set_master' | 'mic_set', change: { volume?: number; muted?: boolean }) => void attempt(async () => {
+    await call(command, change);
+    live.reload();
+  });
+  const master = (change: { volume?: number; muted?: boolean }) => set('audio_set_master', change);
+  const mic = (change: { volume?: number; muted?: boolean }) => set('mic_set', change);
 </script>
 
 {#if audio.available}

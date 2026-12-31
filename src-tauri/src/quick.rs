@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use noble_core::model::{ModuleId, Settings};
 use noble_win::notifications::{self, NotificationState};
+use noble_win::taskbar::{self, Contact};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::Result;
@@ -121,6 +122,8 @@ pub fn clear_notifications(app: &AppHandle, ids: Option<&[u32]>) -> Result<()> {
 const PEEK: Duration = Duration::from_secs(8);
 /// The way back to a taskbar the pointer slipped off.
 const AFTER_USE: Duration = Duration::from_secs(2);
+/// Time for a menu that opened after a click.
+const AFTER_PRESS: Duration = Duration::from_secs(10);
 
 /// Until when the taskbar stays out. `None` while it is hidden.
 static PEEK_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
@@ -140,13 +143,23 @@ pub fn peek(app: &AppHandle) -> Result<()> {
         return Ok(());
     }
     let app = app.clone();
-    let shown = noble_win::taskbar::reveal().map_err(Into::into).and_then(|()| {
+    let shown = taskbar::reveal().map_err(Into::into).and_then(|covers_apps| {
+        if !covers_apps {
+            log!("taskbar: it did not slide out, so the windows make room for it");
+        }
         let app = app.clone();
+        // It may have taken a while to appear.
+        *lock(&PEEK_UNTIL) = Some(Instant::now() + PEEK);
         Ok(std::thread::Builder::new().name("taskbar-peek".into()).spawn(move || {
             loop {
-                std::thread::sleep(Duration::from_millis(200));
-                let in_use = noble_win::taskbar::is_in_use();
-                if is_over(&mut lock(&PEEK_UNTIL), Instant::now(), in_use) {
+                // Often enough to notice a click.
+                std::thread::sleep(Duration::from_millis(50));
+                let stay = match taskbar::contact() {
+                    Contact::None => None,
+                    Contact::Over => Some(AFTER_USE),
+                    Contact::Press => Some(AFTER_PRESS),
+                };
+                if is_over(&mut lock(&PEEK_UNTIL), Instant::now(), stay) {
                     break;
                 }
             }
@@ -160,11 +173,10 @@ pub fn peek(app: &AppHandle) -> Result<()> {
     shown.map(|_| ())
 }
 
-/// Moves the end while the taskbar is in use and clears it once it has come.
-fn is_over(until: &mut Option<Instant>, now: Instant, in_use: bool) -> bool {
-    if in_use {
-        *until = (*until).max(Some(now + AFTER_USE));
-    }
+/// Moves the end while the taskbar is in use and clears it once it has come. `stay` is how long it
+/// is needed from now on.
+fn is_over(until: &mut Option<Instant>, now: Instant, stay: Option<Duration>) -> bool {
+    *until = (*until).max(stay.map(|time| now + time));
     if until.is_some_and(|end| now < end) {
         return false;
     }
@@ -182,14 +194,25 @@ mod tests {
         let start = Instant::now();
         let after = |seconds| start + Duration::from_secs(seconds);
         let mut until = Some(start + PEEK);
-        assert!(!is_over(&mut until, after(3), true));
+        assert!(!is_over(&mut until, after(3), Some(AFTER_USE)));
         assert_eq!(until, Some(after(8)), "a short visit does not end it sooner");
-        assert!(!is_over(&mut until, after(7), true));
+        assert!(!is_over(&mut until, after(7), Some(AFTER_USE)));
         assert_eq!(until, Some(after(9)));
-        assert!(!is_over(&mut until, after(8), false));
-        assert!(is_over(&mut until, after(9), false));
+        assert!(!is_over(&mut until, after(8), None));
+        assert!(is_over(&mut until, after(9), None));
         assert_eq!(until, None, "the next click starts a new visit");
-        assert!(is_over(&mut until, after(10), false));
+        assert!(is_over(&mut until, after(10), None));
+    }
+
+    #[test]
+    fn a_click_leaves_time_for_the_menu_it_opens() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let mut until = Some(start + PEEK);
+        assert!(!is_over(&mut until, after(6), Some(AFTER_PRESS)));
+        assert!(!is_over(&mut until, after(7), Some(AFTER_USE)));
+        assert!(!is_over(&mut until, after(15), None), "the pointer is in a menu of another program");
+        assert!(is_over(&mut until, after(16), None));
     }
 
     #[test]

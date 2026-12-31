@@ -76,6 +76,9 @@ describe('freshNotifications', () => {
   it('says nothing when some were removed', () => {
     expect(ids([item(1, 1), item(2, 2)], [item(2, 2)])).toEqual([]);
   });
+  it('leaves out what is older than the given moment', () => {
+    expect(freshNotifications([], [item(1, 10), item(2, 20), item(3, 30)], 20).map((n) => n.id)).toEqual([3]);
+  });
   it('leaves out our own ones', () => {
     expect(ids([], [item(1, 1, 'NobleDesktop'), item(2, 2)])).toEqual([2]);
   });

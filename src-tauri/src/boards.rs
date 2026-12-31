@@ -5,6 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use noble_core::boards::{BoardImage, BoardStore, MAX_PICTURE_BYTES};
+use noble_image::Info;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{AppError, Result};
@@ -31,11 +32,15 @@ pub fn store_of(app: &AppHandle) -> MutexGuard<'_, BoardStore> {
 
 /// Puts a picture into the folder of the boards. `source` is the page it comes from, or empty.
 pub fn add_picture(app: &AppHandle, bytes: &[u8], source: &str) -> Result<BoardImage> {
+    let info = check(bytes)?;
+    Ok(store_of(app).add_picture(bytes, info.extension, (info.width, info.height), source)?)
+}
+
+fn check(bytes: &[u8]) -> Result<Info> {
     if bytes.len() > MAX_PICTURE_BYTES {
         return Err(AppError::msg("the picture is too large"));
     }
-    let info = noble_image::probe(bytes)?;
-    Ok(store_of(app).add_picture(bytes, info.extension, (info.width, info.height), source)?)
+    Ok(noble_image::probe(bytes)?)
 }
 
 /// File of a picture. Refuses every name the app did not generate itself.
@@ -45,8 +50,8 @@ pub fn picture_path(app: &AppHandle, file: &str) -> Result<PathBuf> {
 
 /// Keeps a picture from the web window until a board is open.
 pub fn receive(app: &AppHandle, bytes: &[u8], source: &str) -> Result<()> {
-    let image = add_picture(app, bytes, source)?;
-    store_of(app).push_inbox(image)?;
+    let info = check(bytes)?;
+    store_of(app).receive(bytes, info.extension, (info.width, info.height), source)?;
     app.emit("board:inbox", ())?;
     Ok(())
 }

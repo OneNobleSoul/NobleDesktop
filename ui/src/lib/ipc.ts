@@ -76,9 +76,11 @@ export interface Commands {
   media_state: [None, MediaState];
   media_control: [{ action: 'playPause' | 'next' | 'previous' }, void];
   media_seek: [{ positionMs: number }, void];
-  /** The microphone Windows uses for calls. */
+  /** The microphone Windows uses for calls. Programs can use another one. */
   mic_set: [{ volume?: number; muted?: boolean }, void];
   call_state: [None, CallState];
+  /** Mutes every microphone, or opens the ones this has muted. */
+  call_mute: [{ muted: boolean }, void];
 
   // Quick settings
   quick_state: [None, QuickState];
@@ -176,7 +178,10 @@ export interface Commands {
   file_url: [{ path: string }, string];
   open_url: [{ url: string }, void];
   reveal_path: [{ path: string }, void];
-  open_hub: [{ page: HubPage | null }, void];
+  /** The tab is an id from the page. Without one the page opens the way it was left. */
+  open_hub: [{ page: HubPage | null; tab?: string }, void];
+  /** The hub was asked to close, but something is not saved. Otherwise the app removes the window after four seconds. */
+  hub_stays: [None, void];
   flyout_toggle: [{ id: FlyoutId }, void];
   flyout_hide: [None, void];
   open_recorder: [None, void];
@@ -234,7 +239,7 @@ export interface Events {
   /** Short message the companion shows in a speech bubble. */
   say: { text: string; ms: number };
   'edit:mode': boolean;
-  'hub:page': HubPage;
+  'hub:page': { page: HubPage; tab: string | null };
   'flyout:show': FlyoutId;
   weather: null;
 }

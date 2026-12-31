@@ -105,7 +105,7 @@ fn image_type(bytes: &[u8]) -> Option<&'static str> {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::{read_image, wait};
+pub(crate) use imp::{read_image, wait, wait_for};
 
 #[cfg(windows)]
 mod imp {
@@ -273,13 +273,17 @@ mod imp {
 
     /// Waits for a WinRT call, but not longer than [`TIMEOUT`].
     pub(crate) fn wait<T: RuntimeType + 'static>(operation: IAsyncOperation<T>) -> windows::core::Result<T> {
+        wait_for(TIMEOUT, operation)
+    }
+
+    pub(crate) fn wait_for<T: RuntimeType + 'static>(limit: Duration, operation: IAsyncOperation<T>) -> windows::core::Result<T> {
         let (done, finished) = mpsc::channel();
         operation.SetCompleted(&AsyncOperationCompletedHandler::new(move |_, _| {
             // Nobody listens any more after a timeout.
             let _ = done.send(());
             Ok(())
         }))?;
-        if finished.recv_timeout(TIMEOUT).is_err() {
+        if finished.recv_timeout(limit).is_err() {
             let _ = operation.Cancel();
             return Err(ERROR_TIMEOUT.into());
         }

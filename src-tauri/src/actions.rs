@@ -22,7 +22,7 @@ pub fn hotkey(app: &AppHandle, action: &str) {
         "mixer" => windows::toggle_flyout(app, "mixer"),
         "focus" => toggle_focus(app),
         "quick" => windows::toggle_flyout(app, "quick"),
-        "board" => windows::open_hub(app, Some("board".into())),
+        "board" => windows::open_hub(app, Some("board".into()), None),
         "nextLook" => report("next look", next_look(app)),
         "hideAll" => toggle_hidden(app),
         _ => {}
@@ -38,7 +38,7 @@ fn report<T>(what: &str, result: Result<T>) {
 /// Runs a request from the command line of a second process, or from the first start.
 pub fn run(app: &AppHandle, request: Request) {
     match request {
-        Request::Open(page) => windows::open_hub(app, page.filter(|p| crate::commands::shell::is_page(p))),
+        Request::Open(page) => windows::open_hub(app, page.filter(|p| crate::commands::shell::is_page(p)), None),
         Request::Look(id) => report("look", apply_look(app, &id, &[])),
         Request::NextLook => report("next look", next_look(app)),
         Request::Focus(mode) => {

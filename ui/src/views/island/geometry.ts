@@ -8,6 +8,11 @@ export const PANEL = { w: 520, h: 300 };
 export const CAPSULE_H = 36;
 /** Space between the screen edge and the island. */
 export const GAP = 6;
+/** On a screen lower than this the widgets of a look begin right below the edge. */
+export const LOW_SCREEN = 800;
+export interface Frame { gap: number; h: number }
+/** Space above the island and height of the closed one. It is flatter where there is less room. */
+export const frame = (flat: boolean): Frame => (flat ? { gap: 3, h: 32 } : { gap: GAP, h: CAPSULE_H });
 /** Opens the island although nothing is to be seen there. `island.rs` has the same size. In the browser the pointer cannot rest at the edge. */
 export const EDGE = { w: 280, h: isTauri ? 2 : 8 };
 /** Shown where no screen edge stops the pointer. */
@@ -24,6 +29,8 @@ export interface Shape {
   hover: boolean;
   /** Hangs below a dock that hides itself, away from the screen edge. */
   floating: boolean;
+  /** The screen is low. */
+  flat: boolean;
   /** Messages with a button. */
   toasts: number;
 }
@@ -33,8 +40,9 @@ const hang = (width: number, w: number, h: number, y = 0): Rect => ({ x: (width 
 /** The areas that take the mouse. All others belong to the windows below. They reach up to the edge, where the pointer ends when it is thrown there. */
 export function regions(width: number, shape: Shape): Rect[] {
   const areas: Rect[] = [];
-  if (shape.open) areas.push(hang(width, PANEL.w, GAP + PANEL.h));
-  else if (shape.capsule) areas.push(hang(width, shape.capsule, GAP + CAPSULE_H));
+  const { gap, h } = frame(shape.flat);
+  if (shape.open) areas.push(hang(width, PANEL.w, gap + PANEL.h));
+  else if (shape.capsule) areas.push(hang(width, shape.capsule, gap + h));
   else if (shape.floating) areas.push(hang(width, HANDLE.w, HANDLE.h));
   if (!shape.open && !shape.hover && !shape.floating) areas.push(hang(width, EDGE.w, EDGE.h));
   if (shape.toasts) areas.push(hang(width, TOAST.w, TOAST.h * Math.min(2, shape.toasts), below(shape)));
@@ -42,7 +50,10 @@ export function regions(width: number, shape: Shape): Rect[] {
 }
 
 /** Where messages start, below everything else. */
-export const below = (shape: Pick<Shape, 'open' | 'capsule'>): number => GAP + (shape.open ? PANEL.h : shape.capsule ? CAPSULE_H : 0) + 10;
+export function below({ open, capsule, flat }: Pick<Shape, 'open' | 'capsule' | 'flat'>): number {
+  const { gap, h } = frame(flat);
+  return gap + (open ? PANEL.h : capsule ? h : 0) + 10;
+}
 
 export const contains = (r: Rect, p: Point): boolean => p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
 

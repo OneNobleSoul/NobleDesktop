@@ -101,6 +101,7 @@ impl Pointer {
         // While nothing moves only the idle time changes; once a second is enough for that.
         let tell = moved || self.still.is_multiple_of(30);
         let state = app.state::<AppState>();
+        let on_flyout = self.is_on_flyout(&state, position);
         for (label, window) in layers {
             let hwnd = *self.handles.entry(label.clone()).or_insert_with(|| handle(&window));
             let Some((area, scale)) = noble_win::desktop::client_area(hwnd) else {
@@ -108,13 +109,16 @@ impl Pointer {
                 self.handles.remove(&label);
                 continue;
             };
-            let x = f64::from(position.0 - area.x) / scale;
-            let y = f64::from(position.1 - area.y) / scale;
+            let (x, y) = inner_place(position, &area, scale);
             if !label.starts_with("wallpaper-") {
                 update_click_through(&state, &label, hwnd, x, y);
             }
-            if label == ISLAND && self.reaches_island(&state, hwnd, moved, (x, y), f64::from(area.w) / scale) {
-                let _ = app.emit_to(ISLAND, "pointer", PointerEvent { x, y, idle_ms: 0 });
+            if label == ISLAND {
+                // With the dock at the top a panel hangs above the island. There the pointer counts as away.
+                let (x, y) = if on_flyout { (-1.0, -1.0) } else { (x, y) };
+                if self.reaches_island(&state, hwnd, moved, (x, y), f64::from(area.w) / scale) {
+                    let _ = app.emit_to(ISLAND, "pointer", PointerEvent { x, y, idle_ms: 0 });
+                }
             }
             let near = x >= -64.0 && y >= -64.0 && x <= f64::from(area.w) / scale + 64.0 && y <= f64::from(area.h) / scale + 64.0;
             let follows = label.starts_with("overlay-") || label.starts_with("wallpaper-");
@@ -134,6 +138,18 @@ impl Pointer {
         Duration::from_millis(if self.still < 60 { 33 } else { 66 })
     }
 
+    /// True while the pointer is on an open panel of the dock.
+    fn is_on_flyout(&self, state: &AppState, position: (i32, i32)) -> bool {
+        let Some(&hwnd) = self.handles.get(FLYOUT) else {
+            return false;
+        };
+        let area = noble_win::desktop::client_area(hwnd).filter(|_| noble_win::desktop::is_visible(hwnd));
+        area.is_some_and(|(area, scale)| {
+            let (x, y) = inner_place(position, &area, scale);
+            lock(&state.hits).get(FLYOUT).is_some_and(|hit| inside(&hit.regions, x, y))
+        })
+    }
+
     /// True when the island has to know where the pointer is: while it moves on the island and
     /// once when it left. Not during a drag, which must neither open nor close anything.
     fn reaches_island(&mut self, state: &AppState, hwnd: isize, moved: bool, (x, y): (f64, f64), width: f64) -> bool {
@@ -147,6 +163,11 @@ impl Pointer {
         self.on_island = on_island;
         true
     }
+}
+
+/// A place on the screen as CSS pixels of a window.
+fn inner_place(position: (i32, i32), area: &noble_win::monitors::Rect, scale: f64) -> (f64, f64) {
+    (f64::from(position.0 - area.x) / scale, f64::from(position.1 - area.y) / scale)
 }
 
 /// Never holds a lock while it changes a window. Windows asks the thread of that window, and the

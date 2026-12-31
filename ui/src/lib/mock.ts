@@ -407,9 +407,10 @@ export function createMock(): Backend {
     file_url: ({ path }) => path,
     open_url: ({ url }) => void window.open(url, '_blank', 'noopener'),
     reveal_path: () => {},
-    open_hub: ({ page }) => {
-      if (page) emit('hub:page', page);
+    open_hub: ({ page, tab = null }) => {
+      if (page) emit('hub:page', { page, tab });
     },
+    hub_stays: () => {},
     flyout_toggle: ({ id }) => emit('flyout:show', id),
     flyout_hide: () => {},
     open_recorder: () => {},
