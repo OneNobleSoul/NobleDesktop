@@ -1,8 +1,17 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { app, enabled } from '../../state/app.svelte';
+import type { Settings } from '../../types';
 import { source } from './live.svelte';
+import { useSeconds } from './now.svelte';
 
 vi.mock('../context', () => ({ isPreview: () => false }));
+
+/** Like a broadcast of the backend: always a new object, whatever has changed. */
+function broadcast(media: boolean, more: Partial<Settings> = {}): void {
+  app.settings = { modules: { media }, ...more } as Settings;
+  flushSync();
+}
 
 /** Runs the hook like a component would and returns its value and its cleanup. */
 function mount<T>(hook: () => T): { live: T; unmount: () => void } {
@@ -63,4 +72,48 @@ describe('source', () => {
     expect(live.status).toBe('ready');
     unmount();
   });
+
+  it('ignores settings that do not switch it', async () => {
+    broadcast(true);
+    const off = vi.fn();
+    const listen = vi.fn(() => off);
+    const load = vi.fn(async () => 1);
+    const { live, unmount } = mount(() => source({ initial: 0, load, listen, sample: () => 0 })(() => enabled('media')));
+    await vi.waitFor(() => expect(live.value).toBe(1));
+    for (let i = 0; i < 20; i++) broadcast(true, { language: i % 2 ? 'de' : 'en' });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(listen).toHaveBeenCalledTimes(1);
+    expect(off).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('stops with its module and loads again once it is back', async () => {
+    broadcast(true);
+    let answer!: (n: number) => void;
+    const off = vi.fn();
+    const load = vi.fn(() => new Promise<number>((r) => (answer = r)));
+    const { live, unmount } = mount(() => source({ initial: 0, load, listen: () => off, sample: () => 0 })(() => enabled('media')));
+    const late = answer;
+    broadcast(false);
+    expect(off).toHaveBeenCalledTimes(1);
+    broadcast(true);
+    expect(load).toHaveBeenCalledTimes(2);
+    answer(2);
+    await vi.waitFor(() => expect(live.value).toBe(2));
+    late(1);
+    await Promise.resolve();
+    expect(live.value).toBe(2);
+    unmount();
+  });
+});
+
+it('keeps the clock running through settings that do not switch it', () => {
+  broadcast(true);
+  const listen = vi.spyOn(document, 'addEventListener');
+  const { unmount } = mount(() => useSeconds(() => enabled('media')));
+  const ticks = () => listen.mock.calls.filter(([type]) => type === 'visibilitychange').length;
+  expect(ticks()).toBe(1);
+  for (let i = 0; i < 5; i++) broadcast(true);
+  expect(ticks()).toBe(1);
+  unmount();
 });

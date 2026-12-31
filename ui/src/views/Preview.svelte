@@ -74,15 +74,15 @@
     return area.y + (edge === 'top' && enabled('dock') && app.settings.dock.autohide ? MARGIN + metrics(iconSize, false).thickness : 0);
   });
 
-  function openHub(page: HubPage | null): void {
-    if (page) openPage(page);
+  function openHub(page: HubPage | null, tab?: string): void {
+    if (page) openPage(page, { tab });
     windows.openHub();
     flyout = null;
   }
   $effect(() => windows.watch());
   $effect(() => {
     const stops = [
-      on('hub:page', openHub),
+      on('hub:page', ({ page, tab }) => openHub(page, tab ?? undefined)),
       on('edit:mode', (value) => {
         editing = value;
         flyout = null;
@@ -142,13 +142,14 @@
     {/each}
   </div>
   <div class="layer dock-layer" bind:this={dock}>{#if enabled('dock')}<Dock {openHub} />{/if}</div>
+  {#if enabled('island')}
+    <div class="island" style:left="{area.x + (area.w - STAGE.w) / 2}px" style:top="{islandTop}px" style:width="{STAGE.w}px" style:height="{STAGE.h}px"><Island /></div>
+  {/if}
+  <!-- The panel has the focus, so it lies above the island. -->
   {#if flyout}
     <div class={['flyout', flyout.id]} bind:this={panel} style:inset="{area.y}px {width - area.x - area.w}px {height - area.y - area.h}px {area.x}px">
       {#key flyout}<Flyout panel={flyout.id} onclose={() => (flyout = null)} />{/key}
     </div>
-  {/if}
-  {#if enabled('island')}
-    <div class="island" style:left="{area.x + (area.w - STAGE.w) / 2}px" style:top="{islandTop}px" style:width="{STAGE.w}px" style:height="{STAGE.h}px"><Island /></div>
   {/if}
   <div class="layer"><Overlay /></div>
 </div>

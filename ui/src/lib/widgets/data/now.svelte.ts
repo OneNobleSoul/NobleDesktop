@@ -1,5 +1,6 @@
 // The time for all clocks. Ticks right after the start of a second or minute and never drifts,
 // because every tick reads the system clock again.
+import { untrack } from 'svelte';
 import { isPreview } from '../context';
 
 export interface Now { readonly ms: number }
@@ -28,11 +29,13 @@ function ticker(step: number): UseNow {
   const live: Now = { get ms() { return ms; } };
 
   return (active) => {
+    const on = $derived(!active || active());
     $effect(() => {
-      if (active && !active()) return;
+      if (!on) return;
       if (users++ === 0) {
         document.addEventListener('visibilitychange', visibility);
-        visibility();
+        // It reads the time it sets, and a tick must not start the ticker again.
+        untrack(visibility);
       }
       return () => {
         if (--users > 0) return;

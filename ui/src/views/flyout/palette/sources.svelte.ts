@@ -57,10 +57,10 @@ export class Sources {
     ...this.apps.map((a): PaletteItem => ({ id: `app:${a.id}`, kind: 'app', name: a.name, icon: { app: a.target }, run: () => call('app_launch', { target: a.target }) })),
     ...actions({ focus: this.focus, turbo: this.turbo, looks: this.looks }),
     ...this.looks.map((l): PaletteItem => ({
-      id: `look:${l.id}`, kind: 'look', name: local(l.name), detail: local(l.description), keywords: `design theme ${l.tags.join(' ')}`, icon: { look: l.appearance.palette },
+      id: `look:${l.id}`, kind: 'look', name: local(l.name), detail: local(l.description), icon: { look: l.appearance.palette }, changesLook: true,
       run: () => call('apply_look', { id: l.id, keep: [] }),
     })),
-    ...pages.map((p): PaletteItem => ({ id: `page:${p.id}`, kind: 'page', name: local(p.name), keywords: 'hub', icon: { glyph: p.icon }, run: () => call('open_hub', { page: p.id }) })),
+    ...pages.map((p): PaletteItem => ({ id: `page:${p.id}`, kind: 'page', name: local(p.name), keywords: p.id === 'looks' ? 'hub design theme thema' : 'hub', icon: { glyph: p.icon }, run: () => call('open_hub', { page: p.id }) })),
     ...toolbox.map((tool): PaletteItem => ({
       id: `tool:${tool.id}`, kind: 'tool', name: local(tool.name), keywords: `${tool.keywords} ${tool.prefixes.join(' ')}`, icon: { glyph: Wrench },
       run: () => {

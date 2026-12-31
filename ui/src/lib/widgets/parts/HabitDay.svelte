@@ -18,7 +18,7 @@
   const label = $derived(t(habit.goal > 1 ? 'count' : 'label', { title: habit.title, day: formatDate(day, { weekday: 'long', day: 'numeric', month: 'long' }), count, goal: habit.goal }));
 </script>
 
-<button type="button" class={{ done, today: iso === today }} style:--share={share} aria-label={label} title={label} aria-pressed={done} aria-current={iso === today ? 'date' : undefined} disabled={iso > today} {onclick}>
+<button type="button" class={{ started: count > 0, done, today: iso === today }} style:--share={share} aria-label={label} title={label} aria-pressed={done} aria-current={iso === today ? 'date' : undefined} disabled={iso > today} {onclick}>
   <i></i><span>{text}</span>
 </button>
 
@@ -29,6 +29,7 @@
   span { position: relative; }
   button:hover { background: rgb(var(--text-rgb) / 0.17); }
   .today { box-shadow: inset 0 0 0 2px var(--tone); color: var(--text); }
+  .started { color: var(--text); }
   .done { color: var(--on-tone); }
   .done i { opacity: 1; }
   button:active { scale: 0.93; }

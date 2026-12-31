@@ -10,7 +10,7 @@ const t = translator({ gone: ['„{name}“ wurde verschoben oder gelöscht.', '
 
 /** Short enough to feel instant, long enough to skip letters in the middle of a word. */
 const DEBOUNCE_MS = 35;
-const SHORTEST = 2;
+export const SHORTEST = 2;
 const LONGEST = 200;
 const SHOWN = 100;
 /** The index cannot leave out folders, so there have to be enough results behind them. */

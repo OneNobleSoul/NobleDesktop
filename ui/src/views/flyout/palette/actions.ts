@@ -53,6 +53,8 @@ const t = translator({
   note: ['Als Notiz merken', 'Save as a note'],
 });
 
+export const UNDO_LOOK = 'action:undo-look';
+
 export interface ActionState { focus: FocusState | null; turbo: TurboState | null; looks: Look[] }
 
 const action = (id: string, name: string, glyph: Component, run: PaletteItem['run'], extra: Partial<PaletteItem> = {}): PaletteItem => ({ id: `action:${id}`, kind: 'action', name, icon: { glyph }, run, ...extra });
@@ -88,8 +90,8 @@ export function actions({ focus, turbo, looks }: ActionState): PaletteItem[] {
   const next = nextLook(looks, settings.activeLook);
   return [
     ...(enabled('focus') ? focusActions(focus) : []),
-    ...(next ? [action('next-look', t('nextLook'), Shuffle, () => call('apply_look', { id: next.id, keep: [] }), { keywords: 'design theme thema wechseln switch', hotkey: settings.hotkeys.nextLook })] : []),
-    action('undo-look', t('undoLook'), Undo, () => call('undo_look'), { keywords: 'design theme zurück rückgängig back' }),
+    ...(next ? [action('next-look', t('nextLook'), Shuffle, () => call('apply_look', { id: next.id, keep: [] }), { keywords: 'wechseln switch', hotkey: settings.hotkeys.nextLook, changesLook: true })] : []),
+    action('undo-look', t('undoLook'), Undo, () => call('undo_look'), { keywords: 'zurück rückgängig back', changesLook: true }),
     action('turbo', t(turbo?.on ? 'turboOff' : 'turboOn'), Zap, () => call('turbo_set', { on: !turbo?.on }), { detail: t('turboDetail'), keywords: 'game mode spielmodus leistung performance' }),
     action('night-light', t(night ? 'nightOff' : 'nightOn'), Moon, () => patch({ nightLight: { enabled: !night } }), { keywords: 'nachtlicht blaufilter night light blue filter' }),
     ...(enabled('recorder') ? [action('record', t('record'), Video, () => call('open_recorder'), { keywords: 'aufnahme video screen capture recorder' })] : []),

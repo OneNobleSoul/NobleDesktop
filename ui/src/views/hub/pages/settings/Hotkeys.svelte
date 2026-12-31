@@ -6,7 +6,7 @@
   import IconButton from '$lib/components/IconButton.svelte';
   import { attempt } from '$lib/components/toast.svelte';
   import { call, on } from '$lib/ipc';
-  import { app, patch } from '$lib/state/app.svelte';
+  import { app, enabled, patch } from '$lib/state/app.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import type { HotkeyAction } from '$lib/types';
   import Keys from '../../parts/Keys.svelte';
@@ -15,7 +15,7 @@
 
   const t = translator({
     title: ['Überall erreichbar', 'Within reach everywhere'], hint: ['Diese Kürzel wirken in jedem Programm.', 'These hotkeys work in every program.'],
-    palette: ['Schnellsuche', 'Quick search'], paletteHint: ['Programme starten, rechnen, Looks wechseln', 'Start programs, calculate, change looks'],
+    palette: ['Schnellsuche', 'Quick search'], paletteHint: ['Programme starten, rechnen, Looks wechseln', 'Start programs, calculate, change looks'], paletteFiles: ['Programme und Dateien finden, rechnen, Looks wechseln', 'Find programs and files, calculate, change looks'],
     clipboard: ['Zwischenablage', 'Clipboard'], clipboardHint: ['Verlauf öffnen und einfügen', 'Open the history and paste'],
     shelf: ['Dateiablage', 'File shelf'], shelfHint: ['Ein- und ausblenden', 'Show and hide'],
     mixer: ['Lautstärkemixer', 'Volume mixer'], mixerHint: ['Lautstärke je Programm', 'Volume per program'],
@@ -32,6 +32,7 @@
     cancel: ['Esc bricht ab.', 'Esc cancels.'],
   });
 
+  const hint = (id: HotkeyAction) => t(id === 'palette' && enabled('files') ? 'paletteFiles' : `${id}Hint`);
   const actions: HotkeyAction[] = ['palette', 'clipboard', 'shelf', 'mixer', 'focus', 'nextLook', 'hideAll', 'quick', 'board'];
   const keys = $derived(app.settings.hotkeys);
   let recording = $state<HotkeyAction | null>(null);
@@ -83,7 +84,7 @@
   <div>
     {#each actions as id (id)}
       {const blocked = $derived(taken.includes(keys[id]))}
-      <Field label={t(id)} hint={recording === id ? message || t('cancel') : t(blocked ? 'taken' : `${id}Hint`)}>
+      <Field label={t(id)} hint={recording === id ? message || t('cancel') : blocked ? t('taken') : hint(id)}>
         {#if blocked}<TriangleAlert class="taken" aria-hidden="true" />{/if}
         <Button aria-label={t(blocked ? 'changeTaken' : 'change', { name: t(id) })} aria-pressed={recording === id} variant={recording === id ? 'primary' : 'ghost'} onclick={() => start(id)} onblur={() => (recording = null)}>
           {#if recording === id}{t('record')}{:else if keys[id]}<Keys keys={keys[id]} />{:else}{t('unset')}{/if}

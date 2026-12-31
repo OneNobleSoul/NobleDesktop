@@ -10,12 +10,12 @@
   import type { FileHit } from '$lib/types';
   import { step, type PanelProps } from '../panel';
   import ActionBar, { type Action } from './ActionBar.svelte';
-  import { saveActions } from './actions';
+  import { saveActions, UNDO_LOOK } from './actions';
   import Answer from './Answer.svelte';
   import { Copier } from './copy.svelte';
   import FileRow from './FileRow.svelte';
   import { FILTERS, isDouble, wordsOf, type FileFilter } from './files';
-  import { FileSearch } from './files.svelte';
+  import { FileSearch, SHORTEST } from './files.svelte';
   import Filters from './Filters.svelte';
   import { distinct, rank, suggest, type Hit, type ItemKind, type PaletteItem } from './items';
   import PaletteRow from './PaletteRow.svelte';
@@ -29,11 +29,14 @@
 
   const t = translator({
     search: ['Suchen, rechnen, umwandeln', 'Search, calculate, convert'],
+    searchFiles: ['Programme und Dateien suchen, rechnen', 'Find programs and files, calculate'],
     results: ['Ergebnisse', 'Results'],
     try: ['Zum Beispiel', 'For example'],
     copy: ['Kopieren', 'Copy'], open: ['Öffnen', 'Open'], reveal: ['Im Ordner zeigen', 'Show in folder'],
     copyPath: ['Pfad kopieren', 'Copy path'], copied: ['Kopiert', 'Copied'],
     shelve: ['Ablegen', 'Add to shelf'], shelveTitle: ['In die Ablage legen', 'Put it on the file shelf'], shelved: ['Ist abgelegt', 'On the shelf'],
+    active: ['Ist aktiv', 'Is active'], undo: ['Rückgängig', 'Undo'],
+    short: ['Noch ein Buchstabe', 'One more letter'],
     reading: ['Deine Dateien kommen gleich dazu. Die Ordner werden gerade eingelesen.', 'Your files will show up in a moment. The folders are being read right now.'],
   });
   const verb = translator({
@@ -62,6 +65,8 @@
   let list = $state<HTMLElement>();
   /** Path of the file that was put on the shelf last. */
   let shelved = $state('');
+  /** Entry that has just changed the look. */
+  let applied = $state<string | null>(null);
   const uses = readUses();
   const copier = new Copier();
   const sources = new Sources((chosen) => (tool = chosen));
@@ -85,6 +90,7 @@
 
   const searching = $derived(query.trim() !== '');
   const mixed = $derived(filter === 'all');
+  const reading = $derived(enabled('files') && files.index?.ready === false);
   const answer = $derived(mixed ? instant : null);
   const words = $derived(wordsOf(query));
   const hits = $derived.by((): Hit[] => {
@@ -125,13 +131,19 @@
     setTimeout(hide, 550);
   }
   async function run(item: PaletteItem): Promise<void> {
+    if (item.kind === 'look' && item.id === applied) return hide();
     countUse(item.id);
     const outcome = await attempt(async () => {
       const value = item.run();
       return value === 'stay' ? value : ((await value), 'done' as const);
     });
     // After an error the palette stays and shows it.
-    if (outcome === 'done') hide();
+    if (outcome !== 'done') return;
+    if (!item.changesLook || item.id === UNDO_LOOK) return hide();
+    applied = chosen = item.id;
+  }
+  async function undoLook(): Promise<void> {
+    if (await attempt(() => call('undo_look'))) applied = null;
   }
 
   /** After a file vanished from the list the one below is selected. */
@@ -154,7 +166,14 @@
     if (at < answers) return [{ keys: 'Enter', label: t('copy'), run: () => void copyAnswer(at) }];
     const row = rows[at - answers];
     if (!row) return [];
-    if ('hit' in row) return [{ keys: 'Enter', label: verb(row.hit.item.kind), run: () => void run(row.hit.item) }];
+    if ('hit' in row) {
+      const { item } = row.hit;
+      const active = item.id === applied;
+      return [
+        { keys: 'Enter', label: verb(item.kind), done: active && t('active'), run: () => void run(item) },
+        ...(active ? [{ keys: 'Ctrl+Z', label: t('undo'), run: () => void undoLook() }] : []),
+      ];
+    }
     const { file } = row;
     return [
       { keys: 'Enter', label: t('open'), run: () => void open(file) },
@@ -168,6 +187,9 @@
     // The files may still belong to the text before the last key, and they go before these rows.
     const mayMove = !row || 'file' in row || (chosen === null && (row.hit.weak || row.hit.item.kind === 'save'));
     if (at >= answers && mayMove) await files.settled();
+    // While the folders are being read, this can be the name of a file that is not known yet.
+    const next = rows[at - answers];
+    if (chosen === null && reading && next && 'hit' in next && next.hit.item.changesLook) return;
     (actions.find((a) => a.keys === keys) ?? (keys.endsWith('Enter') ? actions[0] : undefined))?.run();
   }
 
@@ -216,7 +238,7 @@
       bind:value={query}
       oninput={type}
       onkeydown={keys}
-      placeholder={t('search')}
+      placeholder={t(enabled('files') ? 'searchFiles' : 'search')}
       aria-label={t('search')}
       role="combobox"
       aria-expanded="true"
@@ -238,10 +260,10 @@
         {:else}<FileRow file={row.file} {words} searched={files.index?.folders ?? []} {...common} onrun={() => void open(row.file)} ondrag={() => void use(row.file, () => files.drag(row.file))} />{/if}
       {/each}
     </div>
-    {#if searching && !order.length && !answer}<p class="none" role="status">{none(filter)}</p>{/if}
-    {#if searching && enabled('files') && files.index?.ready === false}<p class="none" role="status">{t('reading')}</p>{/if}
+    {#if searching && !order.length && !answer}<p class="none" role="status">{mixed || query.trim().length >= SHORTEST ? none(filter) : t('short')}</p>{/if}
+    {#if searching && reading}<p class="none" role="status">{t('reading')}</p>{/if}
   </div>
-  {#if !searching}
+  {#if !searching && !applied}
     <footer>
       <span>{t('try')}</span>
       {#each EXAMPLES[locale.current] as text (text)}

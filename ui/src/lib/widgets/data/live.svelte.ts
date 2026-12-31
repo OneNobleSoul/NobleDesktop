@@ -58,8 +58,10 @@ export function source<T>({ initial, load, listen, sample }: SourceOptions<T>): 
 
   return (active) => {
     if (isPreview()) return { value: sample(), status: 'ready', error: '', reload: () => {} };
+    // Settings come as a new object with every save. Only another answer may stop or start the source.
+    const on = $derived(!active || active());
     $effect(() => {
-      if (active && !active()) return;
+      if (!on) return;
       if (users++ === 0) {
         stop = listen?.(set, reload);
         reload();

@@ -54,7 +54,7 @@
     }
   });
   const add = (title: string) => void attempt(() => store.save({ title }));
-  const edit = () => void attempt(() => call('open_hub', { page: 'focus' }));
+  const edit = () => void attempt(() => call('open_hub', { page: 'focus', tab: 'habits' }));
 </script>
 
 <div class="habits">
@@ -121,6 +121,8 @@
     .week { grid-template-columns: repeat(7, auto); gap: 4px; }
     .week > div { width: 26px; height: 26px; }
   }
+  /* The line for the first habit needs the room more than the title. */
+  @container (max-height: 105px) { .habits > :global(header) { display: none; } }
   @container (max-height: 150px) {
     .habits:has(ul) > :global(header) { display: none; }
     ul { gap: 6px; }

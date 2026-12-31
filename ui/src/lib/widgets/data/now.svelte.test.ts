@@ -49,3 +49,14 @@ it('recovers quickly after the computer slept', () => {
   expect(new Date(live.ms).getUTCHours()).toBe(14);
   unmount();
 });
+
+it('starts once, however often it ticks', () => {
+  const listen = vi.spyOn(document, 'addEventListener');
+  const { unmount } = mount(useSeconds);
+  for (let i = 0; i < 5; i++) {
+    vi.advanceTimersByTime(1000);
+    flushSync();
+  }
+  expect(listen.mock.calls.filter(([type]) => type === 'visibilitychange')).toHaveLength(1);
+  unmount();
+});

@@ -23,9 +23,14 @@
 </div>
 
 <style>
-  div { display: flex; flex-wrap: wrap; gap: 4px 26px; box-shadow: inset 0 -1px var(--line); }
+  div { display: flex; flex-wrap: wrap; gap: 4px 24px; box-shadow: inset 0 -1px var(--line); }
   button { position: relative; height: 40px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 15px; font-weight: 600; }
   button:hover { color: var(--text); }
   button[aria-selected='true'] { color: var(--text); }
   button[aria-selected='true']::after { content: ''; position: absolute; inset: auto 0 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent); }
+  /* The settings have eight tabs, and they should stay in one row in a small window. */
+  @container sheet (max-width: 860px) {
+    div { column-gap: 12px; }
+    button { font-size: 14px; }
+  }
 </style>

@@ -4,10 +4,11 @@
   import { attempt } from '$lib/components/toast.svelte';
   import { call } from '$lib/ipc';
   import { app, flushSettings, patch } from '$lib/state/app.svelte';
-  import { local, translator } from '$lib/state/i18n.svelte';
-  import type { Settings } from '$lib/types';
+  import { local, locale, translator } from '$lib/state/i18n.svelte';
+  import type { HotkeyAction, Settings } from '$lib/types';
   import MiniDesk from '../mini/MiniDesk.svelte';
   import { library, watchLooks } from '../pages/looks/library.svelte';
+  import { hotkeyParts } from '../pages/settings/hotkeys';
   import Choices from '../parts/Choices.svelte';
   import { open } from '../state/hub.svelte';
   import FirstLook from './FirstLook.svelte';
@@ -21,6 +22,7 @@
     lookText: ['Ein Look bringt Hintergrund, Farben, Widgets, Dock und Tier zusammen. Die ganze Galerie wartet danach.', 'A look brings wallpaper, colours, widgets, dock and animal together. The whole gallery waits afterwards.'],
     run: ['Was soll laufen?', 'What should run?'],
     runText: ['Die Taskleiste bleibt, wie sie ist. Dein Mauszeiger ändert sich nur, wenn du ihn hier eingeschaltet lässt.', 'The taskbar stays as it is. Your mouse pointer only changes if you leave it switched on here.'],
+    tour: ['Oben in der Mitte wohnt die Insel, fahr einfach mit der Maus hin. {quick} öffnet die Schnelleinstellungen, {palette} die Suche.', 'The island lives at the top in the middle, just move the mouse there. {quick} opens the quick settings, {palette} the search.'],
     back: ['Zurück', 'Back'], next: ['Weiter', 'Next'], done: ['Desktop einrichten', 'Set up desktop'],
     pick: ['Sprache', 'Language'], auto: ['Wie Windows', 'Same as Windows'], autoText: ['Folgt der Anzeigesprache deines PCs.', 'Follows the display language of your PC.'],
   });
@@ -36,6 +38,8 @@
     { value: 'de', label: 'Deutsch', text: 'Alle Texte auf Deutsch.' },
     { value: 'en', label: 'English', text: 'All texts in English.' },
   ]);
+
+  const keys = (action: HotkeyAction) => hotkeyParts(app.settings.hotkeys[action], locale.current).join('+');
 
   $effect(watchLooks);
 
@@ -77,6 +81,7 @@
         <div class="screen">{#key look.id}<MiniDesk appearance={look.appearance} live detailed respectModules={step === 2} />{/key}</div>
         <strong>{local(look.name)}</strong>
       {/if}
+      {#if step === 2}<p>{t('tour', { quick: keys('quick'), palette: keys('palette') })}</p>{/if}
     </div>
   </div>
 </div>

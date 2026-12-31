@@ -21,9 +21,9 @@
     lyrics: ['Songtexte', 'Lyrics'], lyricsHint: ['Die Insel zeigt die Zeile, die gerade gesungen wird.', 'The island shows the line that is being sung.'],
     load: ['Songtexte laden', 'Load lyrics'], loadHint: ['Schickt Titel, Interpret, Album und Länge der Lieder, die du hörst, an lrclib.net. Ausgeschaltet wird nichts gesendet.', 'Sends title, artist, album and length of the songs you play to lrclib.net. Switched off, nothing is sent.'],
     notifications: ['Benachrichtigungen von Windows', 'Notifications of Windows'], notificationsHint: ['Was andere Programme melden, erscheint auch in der Insel und in den Schnelleinstellungen. Es bleibt auf diesem PC.', 'What other programs report also shows up in the island and in quick settings. It stays on this PC.'],
-    read: ['Benachrichtigungen lesen', 'Read notifications'], readHint: ['Windows fragt dich beim Einschalten, ob NobleDesktop das darf.', 'Windows asks you whether NobleDesktop may do that.'],
+    read: ['Benachrichtigungen lesen', 'Read notifications'], readHint: ['Das geht nur, wenn Windows es NobleDesktop erlaubt.', 'This only works if Windows allows NobleDesktop to do it.'],
     denied: ['Windows gibt die Benachrichtigungen nicht frei. Öffne die Windows-Einstellungen und erlaube NobleDesktop dort den Zugriff.', 'Windows does not share the notifications. Open Windows settings and allow NobleDesktop access there.'],
-    unknown: ['Windows hat dich noch nicht gefragt, ob NobleDesktop die Benachrichtigungen lesen darf.', 'Windows has not asked you yet whether NobleDesktop may read the notifications.'],
+    unknown: ['NobleDesktop darf die Benachrichtigungen noch nicht lesen.', 'NobleDesktop may not read the notifications yet.'],
     unsupported: ['Diese Windows-Version gibt Benachrichtigungen nicht an andere Programme weiter.', 'This version of Windows does not share notifications with other programs.'],
     open: ['Windows-Einstellungen öffnen', 'Open Windows settings'], ask: ['Zugriff erlauben', 'Allow access'],
   });
@@ -33,6 +33,8 @@
 
   let access = $state<NotificationState['access']>();
   let asking = $state(false);
+  /** Windows has no question for some programs and stays undecided. Then its settings are the only way. */
+  let asked = $state(false);
   $effect(() => {
     if (enabled('notifications') && !asking) return live('notifications', () => call('notifications_state'), (state) => (access = state.access));
     access = undefined;
@@ -43,6 +45,7 @@
       // Nothing is read before the switch is saved.
       await flushSettings();
       await call('notifications_request');
+      asked = true;
     });
     asking = false;
   }
@@ -77,7 +80,7 @@
 
 <Section title={t('notifications')} hint={t('notificationsHint')} id="notifications">
   <Field label={t('read')} hint={t('readHint')}><Toggle checked={enabled('notifications')} label={t('read')} onchange={read} /></Field>
-  {#if access === 'denied'}
+  {#if access === 'denied' || (access === 'unknown' && asked)}
     <Note tone="warn">{t('denied')}{#snippet action()}<Button onclick={() => void attempt(() => call('open_windows_settings', { page: 'privacyNotifications' }))}>{t('open')}</Button>{/snippet}</Note>
   {:else if access === 'unknown'}
     <Note>{t('unknown')}{#snippet action()}<Button onclick={() => void request()}>{t('ask')}</Button>{/snippet}</Note>

@@ -9,7 +9,7 @@
 <div class="hint">
   {#if Icon}<span class="icon"><Icon /></span>{/if}
   <p>{text}</p>
-  {#if action}<button type="button" onclick={action.run}>{action.label}</button>{/if}
+  {#if action}<button type="button" title={action.label} onclick={action.run}>{#if Icon}<Icon aria-hidden="true" />{/if}<span>{action.label}</span></button>{/if}
   {@render children?.()}
 </div>
 
@@ -20,6 +20,7 @@
   button { margin-top: 2px; border: 0; border-radius: 9px; padding: 6px 14px; background: var(--accent); color: var(--on-accent); font-weight: 650; font-size: 13px; }
   button:hover { filter: brightness(1.08); }
   button:active { transform: scale(0.97); }
+  button :global(svg) { display: none; width: 18px; height: 18px; }
   @container (max-height: 130px) {
     .icon { display: none; }
     p { font-size: 13px; }
@@ -29,6 +30,13 @@
     .hint { padding: 0; }
     p:has(+ button) { display: none; }
     button { max-width: 100%; padding-inline: 10px; }
+  }
+  /* Too narrow for words: the icon becomes the button. */
+  @container (max-width: 115px) {
+    .hint { padding-inline: 0; }
+    button { max-width: none; padding-inline: 10px; }
+    .icon:has(~ button), p:has(+ button), button:has(> :global(svg)) span { display: none; }
+    button :global(svg) { display: block; }
   }
   /* Between a title and an input line there is less room. */
   @container (max-height: 215px) {

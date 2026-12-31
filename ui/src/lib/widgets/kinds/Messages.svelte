@@ -41,7 +41,7 @@
       {/each}
     </div>
   {:else}
-    <div class="empty"><Hint icon={MessageCircle} text={t('none')} action={{ label: t('setup'), run: () => void attempt(() => call('open_hub', { page: 'capture' })) }} /></div>
+    <div class="empty"><Hint icon={MessageCircle} text={t('none')} action={{ label: t('setup'), run: () => void attempt(() => call('open_hub', { page: 'capture', tab: 'messages' })) }} /></div>
   {/if}
 </ModuleGate>
 

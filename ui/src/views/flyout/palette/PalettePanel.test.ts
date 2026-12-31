@@ -15,9 +15,10 @@ vi.mock('$lib/ipc', async (original) => {
       await new Promise((done) => setTimeout(done, 20));
       return backend.files.filter((f) => f.name.includes(args.query!));
     }
-    if (!/^(file_|reveal_|items_save)/.test(name)) return real.call(name as 'files_state');
+    if (!/^(file_|reveal_|items_save|apply_look|undo_look)/.test(name)) return real.call(name as 'files_state');
     backend.sent.push([name, args]);
     if (backend.gone.has(args.path!)) throw new Error(`${args.path} does not exist`);
+    return {};
   };
   const items = (kind: CollectionName) => ({ ...real.items(kind), save: (item: unknown) => call('items_save', { kind, item } as object) });
   return { ...real, call, items };
@@ -47,6 +48,7 @@ const selected = () => document.querySelector('.selected strong')?.textContent;
 let panel: ReturnType<typeof mount>;
 beforeEach(async () => {
   vi.useFakeTimers();
+  localStorage.clear();
   Element.prototype.scrollIntoView ??= () => {};
   Element.prototype.scrollTo ??= (() => {}) as typeof Element.prototype.scrollTo;
   app.settings = defaultSettings();
@@ -131,4 +133,55 @@ it('never lets the web view print or save the page', async () => {
   expect((await press('s', { ctrlKey: true })).defaultPrevented).toBe(true);
   expect((await press('a', { ctrlKey: true })).defaultPrevented).toBe(false);
   expect(backend.sent).toEqual([]);
+});
+
+it('opens the file and leaves the look alone when both have the same name', async () => {
+  backend.files = [file('arena.png')];
+  await type('arena');
+  await press('Enter');
+  expect(backend.sent).toEqual([['file_open', { path: 'C:\\Docs\\arena.png' }]]);
+});
+
+it('applies a look, offers the way back and closes with the next Enter', async () => {
+  const keys = () => [...document.querySelectorAll('footer button')].map((b) => b.textContent);
+  await type('arena', 200);
+  await press('Enter');
+  expect(backend.sent).toEqual([['apply_look', { id: 'arena', keep: [] }]]);
+  expect(keys()).toEqual(['Is active', 'Ctrl ZUndo']);
+  expect(hide).not.toHaveBeenCalled();
+  await press('z', { ctrlKey: true });
+  expect(backend.sent.at(-1)?.[0]).toBe('undo_look');
+  expect(keys()).toEqual(['EnterApply']);
+  await press('Enter');
+  await press('Enter');
+  expect(backend.sent.map(([name]) => name)).toEqual(['apply_look', 'undo_look', 'apply_look']);
+  expect(hide).toHaveBeenCalledOnce();
+});
+
+it('asks for one more letter instead of claiming there is no match', async () => {
+  await type('qzx', 200);
+  await press('4', { ctrlKey: true, code: 'Digit4' });
+  await type('q', 200);
+  expect(document.querySelector('.none')?.textContent).toBe('One more letter');
+});
+
+it('offers the way back for the suggested next look as well', async () => {
+  await press('ArrowDown');
+  await press('Enter');
+  expect(backend.sent).toMatchObject([['apply_look', { keep: [] }]]);
+  await press('z', { ctrlKey: true });
+  expect(backend.sent.at(-1)?.[0]).toBe('undo_look');
+});
+
+it('does not take a file name for a look while the folders are being read', async () => {
+  await settle(200);
+  const emit = (window as unknown as { __noble: { emit: (event: string, payload: unknown) => void } }).__noble.emit;
+  emit('files', { ready: false, scanning: true, full: false, count: 0, scannedAt: 0, folders: [] });
+  await type('arena', 200);
+  await press('Enter');
+  expect(backend.sent).toEqual([]);
+  await press('ArrowDown');
+  await press('ArrowUp');
+  await press('Enter');
+  expect(backend.sent).toEqual([['apply_look', { id: 'arena', keep: [] }]]);
 });

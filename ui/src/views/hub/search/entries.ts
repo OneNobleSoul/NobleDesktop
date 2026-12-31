@@ -1,4 +1,6 @@
+import type { Locale } from '$lib/state/i18n.svelte';
 import type { HubPage, LocalText } from '$lib/types';
+import { widgetDefs } from '$lib/widgets/registry';
 import { moduleInfos } from '../pages/settings/modules';
 import { pages } from '../pages';
 
@@ -16,6 +18,8 @@ const e = (page: HubPage, target: string, de: string, en: string, wordsDe = '', 
   return { name: { de, en }, words: { de: wordsDe, en: wordsEn }, page, tab: tab || undefined, section: section || undefined };
 };
 
+const widgetNames = (language: Locale) => widgetDefs.map(({ name }) => (typeof name === 'string' ? name : name[language])).join(' ');
+
 /** `tab/section` or only `section`. A test checks that all of them exist. */
 const places: Entry[] = [
   e('looks', 'gallery/', 'Looks ansehen und anwenden', 'Browse and apply looks', 'Thema Design Vorlage Galerie', 'theme design preset gallery'),
@@ -31,7 +35,7 @@ const places: Entry[] = [
   e('surface', 'effects/effect', 'Regen, Schnee und andere Effekte', 'Rain, snow and other effects', 'Partikel Wind Blätter Stärke', 'particles wind leaves intensity'),
   e('surface', 'pointer/pointer', 'Mauszeiger und Größe', 'Pointer and size', 'Cursor Maus', 'cursor mouse'),
   e('widgets', 'placed', 'Widgets anordnen', 'Arrange widgets', 'verschieben bearbeiten Raster', 'move edit grid'),
-  e('widgets', 'add', 'Widget hinzufügen', 'Add a widget', 'Uhr Wetter Kalender System', 'clock weather calendar system'),
+  e('widgets', 'add', 'Widget hinzufügen', 'Add a widget', `${widgetNames('de')} Zitat`, widgetNames('en')),
   e('companion', 'animal', 'Tier aussuchen', 'Choose an animal', 'Katze Hund Fuchs Haustier', 'cat dog fox pet'),
   e('companion', 'character', 'Name, Verhalten und Größe des Begleiters', 'Name, behaviour and size of the companion', 'lebhaft ruhig', 'lively calm'),
   e('dock', 'place', 'Dock: Seite und Größe', 'Dock: side and size', 'unten links rechts Vergrößerung Lupe', 'bottom left right magnify'),
@@ -45,6 +49,8 @@ const places: Entry[] = [
   e('focus', 'night/nightlight', 'Nachtlicht', 'Night light', 'Blaulicht warm Abend Sonnenuntergang', 'blue light warm evening sunset'),
   e('notes', 'write/', 'Notizen schreiben', 'Write notes', 'Markdown Zettel Checkliste Bild', 'markdown checklist picture'),
   e('notes', 'week/', 'Woche planen', 'Plan the week', 'Kalender Wochenplan Termin Tag Status', 'calendar planner schedule day stage'),
+  e('board', '', 'Bilder sammeln und zeichnen', 'Collect pictures and draw', 'Moodboard Pinnwand Ideen Skizze malen', 'moodboard mood board ideas sketch'),
+  e('downloads', '', 'Videos und Musik herunterladen', 'Download videos and music', 'YouTube Link Ton speichern', 'YouTube link sound save'),
   e('capture', 'record/recorder', 'Bildschirm aufnehmen', 'Record the screen', 'Video Ton Mikrofon Ordner', 'video sound microphone folder'),
   e('downloads', 'download-settings', 'Ordner für Downloads', 'Folder for downloads', 'yt-dlp ffmpeg Video speichern Update', 'yt-dlp ffmpeg save video update'),
   e('capture', 'clipboard/clipboard', 'Verlauf der Zwischenablage', 'Clipboard history', 'kopieren einfügen leeren löschen', 'copy paste clear delete'),
@@ -62,8 +68,9 @@ const places: Entry[] = [
   e('settings', 'general/weather', 'Ort und Wetter', 'Place and weather', 'Stadt Celsius Fahrenheit', 'town city celsius fahrenheit'),
   e('settings', 'modules/modules', 'Funktionen ein- und ausschalten', 'Switch features on and off', 'Module deaktivieren', 'modules disable'),
   e('settings', 'keys/hotkeys', 'Tastenkürzel', 'Hotkeys', 'Shortcut Tastatur Strg', 'shortcut keyboard ctrl'),
+  e('settings', 'keys/hotkeys', 'Schnelleinstellungen', 'Quick settings', 'WLAN Bluetooth Helligkeit Ton ausschalten herunterfahren neu starten sperren Infobereich', 'wifi wi-fi bluetooth brightness sound power shut down restart lock tray'),
   e('settings', 'search/search-folders', 'Ordner der Dateisuche', 'Folders of the file search', 'Dateien finden Index einlesen Palette', 'find files index read palette'),
-  e('settings', 'island/island', 'Leiste am oberen Rand', 'Bar at the top edge', 'Insel Musik Anruf Maus oben', 'island music call mouse top'),
+  e('settings', 'island/island', 'Insel am oberen Rand', 'Island at the top edge', 'Leiste Musik Anruf Maus oben', 'bar music call mouse top'),
   e('settings', 'island/lyrics', 'Songtexte', 'Lyrics', 'Karaoke mitlesen Lied Text', 'karaoke words song text'),
   e('settings', 'island/notifications', 'Benachrichtigungen von Windows', 'Windows notifications', 'Meldungen Hinweise', 'messages alerts'),
   e('settings', 'performance/performance', 'Leistung und Akku', 'Performance and battery', 'fps pausieren sparen', 'fps pause save'),

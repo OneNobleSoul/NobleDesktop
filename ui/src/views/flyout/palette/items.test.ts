@@ -28,6 +28,22 @@ describe('rank', () => {
     expect(weak('ncht')).toContain('Nachtschicht');
     expect(weak('ncht', { 'look:Nachtschicht': 1 })).not.toContain('Nachtschicht');
   });
+  it('never puts a look before files, and only finds it by its name', () => {
+    const looks = [
+      item('look', 'Dünengold', { changesLook: true, detail: 'Weiche Dünen in der tiefen Sonne und Flächen aus mattem Gold.' }),
+      item('look', 'Dune Gold', { changesLook: true, detail: 'Soft dunes in low sun and surfaces of matte gold.' }),
+      item('look', 'Northern Lights', { changesLook: true, detail: 'Polar night with drifting bands of light above a quiet fjord.' }),
+    ];
+    const find = (query: string, uses = {}) => rank(looks, query, uses, 10);
+    for (const query of ['img', 'dog', 'band', 'plan', 'not']) expect(find(query)).toEqual([]);
+    expect(find('gold', { 'look:Dünengold': 9 }).map((h) => [h.item.name, h.weak])).toEqual([['Dune Gold', true], ['Dünengold', true]]);
+  });
+  it('trusts hidden text only where a word begins', () => {
+    const [night] = rank(list, 'blau', {}, 10);
+    expect([night?.item.name, night?.weak]).toEqual(['Nachtlicht einschalten', false]);
+    expect(rank(list, 'filter', {}, 10).map((h) => h.weak)).toEqual([true]);
+    expect(rank(list, 'nlf', {}, 10)).toEqual([]);
+  });
   it('prefers what is used often', () => {
     expect(names('nacht', { 'look:Nachtschicht': 3 })[0]).toBe('Nachtschicht');
   });

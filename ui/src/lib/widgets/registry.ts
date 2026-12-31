@@ -4,9 +4,10 @@ import { deviceWidgets } from './defs/device';
 import { dailyWidgets } from './defs/daily';
 import { timeWidgets } from './defs/time';
 
+/** In the order of the galleries. */
 export const WIDGET_KINDS = [
-  'clock', 'analogClock', 'calendar', 'weather', 'tasks', 'note', 'reminders', 'reading', 'focus', 'media', 'system',
-  'network', 'disks', 'mixer', 'clipboard', 'shelf', 'photo', 'countdown', 'worldClock', 'launcher', 'messages', 'moon', 'habits', 'water', 'board', 'quote',
+  'clock', 'analogClock', 'calendar', 'weather', 'tasks', 'note', 'habits', 'water', 'board', 'reminders', 'reading', 'focus', 'media', 'system',
+  'network', 'disks', 'mixer', 'clipboard', 'shelf', 'photo', 'countdown', 'worldClock', 'launcher', 'messages', 'moon', 'quote',
 ] as const;
 export type WidgetKind = (typeof WIDGET_KINDS)[number];
 

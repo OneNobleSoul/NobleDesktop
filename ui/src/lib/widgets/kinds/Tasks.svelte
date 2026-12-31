@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** Half typed tasks by widget. The panel of the island closes while someone looks something up. */
+  const drafts = $state<Record<string, string>>({});
+</script>
+
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
   import GripVertical from '@lucide/svelte/icons/grip-vertical';
@@ -44,7 +49,6 @@
     sortTasks(live.value).filter((x) => (flag(widget, 'done') || !x.done) && (!onlyToday || (x.due !== '' && x.due <= today && (!x.done || x.due === today)))),
   );
   const open = $derived(visible.filter((x) => !x.done));
-  let draft = $state('');
 
   const due = (task: Task): string => {
     const day = parseDay(task.due);
@@ -92,7 +96,7 @@
       {/each}
     </ul>
   {/if}
-  <AddLine bind:value={draft} label={t('add')} placeholder={t('add')} onadd={add} />
+  <AddLine bind:value={() => drafts[widget.id] ?? '', (text) => (drafts[widget.id] = text)} label={t('add')} placeholder={t('add')} onadd={add} />
 </div>
 
 <style>

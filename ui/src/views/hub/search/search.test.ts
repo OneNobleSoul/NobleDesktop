@@ -29,6 +29,15 @@ describe('find', () => {
     expect(names('tastenk')[0]).toBe('Tastenkürzel');
     expect(names('dark', 'en')[0]).toBe('Colours');
   });
+  it.each([
+    ['Schnelleinstellungen', ['schnelleinstellungen', 'wlan', 'bluetooth', 'helligkeit', 'herunterfahren']],
+    ['Videos und Musik herunterladen', ['herunterladen', 'video herunterladen']],
+    ['Bilder sammeln und zeichnen', ['moodboard', 'zeichnen', 'bilder sammeln']],
+    ['Widget hinzufügen', ['spruch', 'mondphase']],
+    ['Insel am oberen Rand', ['insel']],
+  ])('finds %s first', (name, queries) => {
+    for (const query of queries) expect(names(query)[0], query).toBe(name);
+  });
   it('understands the other language', () => {
     expect(names('taskbar')).toContain('Taskleiste ausblenden');
   });

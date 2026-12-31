@@ -87,7 +87,7 @@
   @container (min-aspect-ratio: 13/10) {
     .water { flex-direction: row; gap: max(14px, 5cqw); text-align: left; }
     .vessel { flex: 0 0 auto; height: 100%; max-width: 42%; }
-    .info { justify-items: start; }
+    .info { flex: 0 1 auto; min-width: 0; justify-items: start; }
     .count b { font-size: clamp(24px, 26cqh, 72px); }
     .count span { font-size: clamp(13px, 9cqh, 22px); }
   }
@@ -97,6 +97,8 @@
     .tools { position: absolute; right: calc(-32px - 8px); top: 50%; margin: -16px 0 0; opacity: 0; }
     .water:hover .tools, .water:focus-within .tools { opacity: 1; }
   }
+  /* The hint for the first glass can take two lines. */
+  @container (max-height: 169px) and (min-aspect-ratio: 13/10) { .litres { display: none; } }
   @container (max-height: 139px) and (min-aspect-ratio: 13/10) {
     .status, .litres { display: none; }
     .tools { margin-top: 6px; }
@@ -112,5 +114,9 @@
     .count b, .count span { display: block; }
     .tools { right: 50%; top: auto; bottom: -34px; margin: 0 -13px 0 0; }
   }
-  @container (max-width: 89px) { .count span { display: none; } }
+  @container (max-width: 89px) {
+    .water { padding-inline: 8px; }
+    .count span { display: none; }
+    .tools { gap: 4px; }
+  }
 </style>

@@ -65,8 +65,9 @@
         </div>
         {#if media.durationMs > 0}
           <div class="progress">
+            <!-- A handle that is back at its old place changes nothing, so there is no change event. -->
             <input type="range" min="0" max={media.durationMs} step="1000" value={position} style:--at="{(position / media.durationMs) * 100}%" aria-label={t('position')} aria-valuetext={t('at', { now: trackTime(position), all: trackTime(media.durationMs) })}
-              oninput={(e) => (held = e.currentTarget.valueAsNumber)} onchange={(e) => { held = undefined; seek(e.currentTarget.valueAsNumber); }} />
+              oninput={(e) => (held = e.currentTarget.valueAsNumber)} onchange={(e) => { held = undefined; seek(e.currentTarget.valueAsNumber); }} onlostpointercapture={() => (held = undefined)} />
             <span>{trackTime(position)}</span><span>{trackTime(media.durationMs)}</span>
           </div>
         {/if}
