@@ -97,6 +97,51 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     }
 }
 
+/// Content of a file that is not plain JSON, see [`read_with`].
+#[derive(Debug, PartialEq)]
+pub struct Loaded<T> {
+    pub value: Option<T>,
+    /// False when there was something that could not be read. Files it may have mentioned must not
+    /// be taken for unused then.
+    pub complete: bool,
+}
+
+/// Like [`read_json`] for files in another format. `decode` returns `None` for damaged content.
+/// Never fails, because it is meant for data the app can start without.
+pub fn read_with<T>(path: &Path, decode: impl Fn(&[u8]) -> Option<T>) -> Loaded<T> {
+    let mut complete = true;
+    for candidate in [path.to_owned(), with_suffix(path, "bak")] {
+        let bytes = match retry(|| fs::read(&candidate)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(_) => {
+                complete = false;
+                continue;
+            }
+        };
+        if let Some(value) = decode(&bytes) {
+            return Loaded {
+                value: Some(value),
+                complete,
+            };
+        }
+        complete = false;
+        if candidate == path {
+            let _ = fs::rename(path, with_suffix(path, "corrupt"));
+        }
+    }
+    Loaded { value: None, complete }
+}
+
+/// Brings the backup up to date after the user deleted something, because the previous version still
+/// contains it.
+pub fn renew_backup(path: &Path) {
+    let backup = with_suffix(path, "bak");
+    if fs::copy(path, &backup).is_err() {
+        let _ = fs::remove_file(backup);
+    }
+}
+
 fn parse_file<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -469,13 +514,15 @@ impl<T: Item> Collection<T> {
         Ok(next)
     }
 
-    /// Returns whether there was such an entry. Deleting twice is not an error.
+    /// Returns whether there was such an entry. Deleting twice is not an error. The entry
+    /// disappears from the backup too.
     pub fn delete(&mut self, id: &str) -> Result<bool> {
         let mut items = self.items.clone();
         items.retain(|item| item.id() != id);
         let found = items.len() < self.items.len();
         if found {
             self.commit(items)?;
+            renew_backup(&self.path);
         }
         Ok(found)
     }
@@ -547,6 +594,44 @@ mod tests {
         write_atomic(&path, b"3").unwrap();
         assert_eq!((read(&path).as_str(), read(&with_suffix(&path, "bak")).as_str()), ("3", "2"));
         assert!(!with_suffix(&path, "tmp").exists());
+    }
+
+    #[test]
+    fn other_formats_fall_back_to_the_previous_version() {
+        let decode = |bytes: &[u8]| std::str::from_utf8(bytes).ok()?.strip_prefix("v:").map(str::to_owned);
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("a.bin");
+        let nothing = Loaded {
+            value: None,
+            complete: true,
+        };
+        assert_eq!(read_with(&path, decode), nothing);
+        write_atomic(&path, b"v:1").unwrap();
+        write_atomic(&path, b"broken").unwrap();
+        let old = Loaded {
+            value: Some("1".to_owned()),
+            complete: false,
+        };
+        assert_eq!(read_with(&path, decode), old);
+        assert_eq!(read(&with_suffix(&path, "corrupt")), "broken");
+        write_atomic(&path, b"v:2").unwrap();
+        let new = Loaded {
+            value: Some("2".to_owned()),
+            complete: true,
+        };
+        assert_eq!(read_with(&path, decode), new);
+    }
+
+    #[test]
+    fn deleted_entries_leave_the_backup_too() {
+        let dir = tempdir().unwrap();
+        let mut notes = Collection::<Note>::open(dir.path(), "notes").unwrap();
+        let note = notes.save(json!({ "title": "geheim" }), NOW).unwrap();
+        notes.save(json!({ "title": "bleibt" }), NOW).unwrap();
+        notes.delete(&note.id).unwrap();
+        for file in fs::read_dir(dir.path()).unwrap() {
+            assert!(!read(&file.unwrap().path()).contains("geheim"));
+        }
     }
 
     #[test]

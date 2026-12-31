@@ -76,6 +76,16 @@ pub fn foreground() -> Option<Foreground> {
     imp::foreground()
 }
 
+/// The window in front, unless it is one of ours. Much cheaper than [`foreground`].
+pub fn foreground_of_others() -> Option<isize> {
+    imp::foreground_of_others()
+}
+
+/// True when this window has the focus, or a web view inside of it.
+pub fn is_foreground(hwnd: isize) -> bool {
+    imp::is_foreground(hwnd)
+}
+
 /// True when a game, a video or a browser in full screen mode fills the monitor.
 pub fn is_fullscreen(monitor: &Monitor) -> bool {
     imp::is_fullscreen(monitor)
@@ -250,7 +260,7 @@ fn ctrl_chord(key: u16, held: &[u16]) -> Vec<(u16, bool)> {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::{ex_style, process_id, window};
+pub(crate) use imp::{bring_to_front, ex_style, process_id, window};
 
 #[cfg(not(windows))]
 mod imp {
@@ -278,6 +288,14 @@ mod imp {
 
     pub fn foreground() -> Option<Foreground> {
         None
+    }
+
+    pub fn foreground_of_others() -> Option<isize> {
+        None
+    }
+
+    pub fn is_foreground(_: isize) -> bool {
+        false
     }
 
     pub fn is_fullscreen(_: &Monitor) -> bool {
@@ -419,6 +437,15 @@ mod imp {
             exe,
             pid,
         })
+    }
+
+    pub fn foreground_of_others() -> Option<isize> {
+        let window = focused_window();
+        (!window.is_invalid() && process_id(window) != std::process::id()).then_some(window.0 as isize)
+    }
+
+    pub fn is_foreground(hwnd: isize) -> bool {
+        hwnd != 0 && focused_window().0 as isize == hwnd
     }
 
     pub fn send_ctrl_w(hwnd: isize, expected_title: &str) -> Result<bool> {
@@ -575,7 +602,7 @@ mod imp {
 
     /// Brings a window to the front. Windows only grants this to the process that received the
     /// last input. An empty mouse event makes us that process without any visible effect.
-    fn bring_to_front(window: HWND) -> bool {
+    pub(crate) fn bring_to_front(window: HWND) -> bool {
         // SAFETY: the function accepts any handle.
         if unsafe { SetForegroundWindow(window) }.as_bool() && focused_window() == window {
             return true;
@@ -664,7 +691,7 @@ mod imp {
         WINDOW_EX_STYLE(unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32)
     }
 
-    fn class_name(window: HWND) -> String {
+    pub(crate) fn class_name(window: HWND) -> String {
         // Windows limits class names to 256 characters.
         let mut name = [0u16; 257];
         // SAFETY: the buffer is passed with its length.
@@ -725,8 +752,7 @@ mod imp {
         use crate::monitors;
         use std::process::{Child, Command};
         use windows::Win32::UI::WindowsAndMessaging::{
-            SetLayeredWindowAttributes, SetWindowPos, HWND_TOP, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_MAXIMIZE, WS_OVERLAPPEDWINDOW,
-            WS_POPUP,
+            SetLayeredWindowAttributes, SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
         };
 
         /// Another copy of the test program that only shows a window, see [`foreign_window`].
@@ -883,8 +909,9 @@ mod imp {
             let screen = monitors::list().remove(0);
             let raise = |window: &TestWindow| {
                 let keep_size = SWP_NOMOVE | SWP_NOSIZE;
+                // Topmost, because other programs may cover the screen of the test machine.
                 // SAFETY: the window exists.
-                unsafe { SetWindowPos(window.0, Some(HWND_TOP), 0, 0, 0, 0, keep_size) }.unwrap();
+                unsafe { SetWindowPos(window.0, Some(HWND_TOPMOST), 0, 0, 0, 0, keep_size) }.unwrap();
             };
             let back = TestWindow::new("NobleGeometry", "Back", Rect::new(100, 200, 500, 300), WS_POPUP);
             raise(&back);
@@ -896,7 +923,8 @@ mod imp {
                 .filter(|p| p.hwnd == back.id())
                 .map(|p| (p.x * screen.scale, p.w * screen.scale))
                 .collect();
-            assert_eq!(spans, [(100.0, 200.0), (400.0, 200.0)]);
+            let layers: Vec<_> = surfaces().iter().map(|s| testing::describe(HWND(s.hwnd as _))).collect();
+            assert_eq!(spans, [(100.0, 200.0), (400.0, 200.0)], "{layers:#?}");
             assert!(!is_fullscreen(&screen));
             assert!(!is_covered(&screen));
 
@@ -977,8 +1005,8 @@ pub(crate) mod testing {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, PeekMessageW, RegisterClassW, SetWindowTextW, ShowWindow, MSG,
-        PM_REMOVE, SW_SHOWNA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WNDCLASSW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetWindowRect, PeekMessageW, RegisterClassW, SetWindowTextW,
+        ShowWindow, MSG, PM_REMOVE, SW_SHOWNA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WNDCLASSW,
     };
 
     /// Focus, clipboard and window order exist once per desktop, so tests that depend on them
@@ -986,6 +1014,20 @@ pub(crate) mod testing {
     pub(crate) fn desktop_lock() -> MutexGuard<'static, ()> {
         static LOCK: Mutex<()> = Mutex::new(());
         LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tells in a failed test which window was in the way.
+    pub(crate) fn describe(window: HWND) -> String {
+        let mut rect = Default::default();
+        // SAFETY: the pointer is valid for the duration of the call.
+        let _ = unsafe { GetWindowRect(window, &mut rect) };
+        let process = super::process_name(super::imp::process_id(window)).unwrap_or_default();
+        format!(
+            "{:?} {} {process} {:#x} {rect:?}",
+            window.0,
+            super::imp::class_name(window),
+            super::imp::ex_style(window).0
+        )
     }
 
     /// A window that disappears at the end of the test.

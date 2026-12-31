@@ -175,7 +175,12 @@ mod imp {
 
     /// `domains` must be checked already.
     pub fn write_hosts(domains: &[String]) -> Result<()> {
-        update(&hosts_file()?, |text| hosts::apply_block(text, domains))?;
+        let path = hosts_file()?;
+        update(&path, |text| hosts::apply_block(text, domains))?;
+        if domains.is_empty() {
+            // The copy would tell which websites were blocked, and only an administrator could delete it.
+            let _ = std::fs::remove_file(path.with_file_name(BACKUP_NAME));
+        }
         flush_dns();
         Ok(())
     }

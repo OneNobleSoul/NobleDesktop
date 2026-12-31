@@ -37,6 +37,16 @@ pub fn active_rule(auto: &AutoLook, weekday: u8, minutes: u16) -> Option<&AutoLo
     auto.rules.iter().find(|rule| is_active(rule, weekday, minutes))
 }
 
+/// Names one run of an active rule by its content and the day the run began. The app applies a look
+/// once per run, so that a restart does not undo what the user changed since.
+pub fn run_key(rule: &AutoLookRule, today: time::Date, minutes: u16) -> String {
+    let wraps = parse_hhmm(&rule.from) >= parse_hhmm(&rule.to);
+    let started_yesterday = wraps && parse_hhmm(&rule.to).is_some_and(|to| minutes < to);
+    let start = if started_yesterday { today.previous_day() } else { Some(today) };
+    let day = start.unwrap_or(today).to_julian_day();
+    format!("{}/{}/{}/{day}", rule.id, rule.look_id, rule.from)
+}
+
 /// A window that wraps belongs to the day it starts on: `22:00`–`06:00` on Friday covers Saturday
 /// morning, but not Friday morning.
 fn is_active(rule: &AutoLookRule, weekday: u8, minutes: u16) -> bool {
@@ -158,6 +168,23 @@ mod tests {
 
         let sunday = auto(vec![rule("night", "22:00", "06:00", &[7])]);
         assert_eq!(active(&sunday, 1, "03:00").as_deref(), Some("night"), "the week wraps as well");
+    }
+
+    #[test]
+    fn a_run_keeps_its_name_over_midnight() {
+        let night = rule("night", "22:00", "06:00", &[]);
+        let day = time::Date::from_calendar_date(2026, time::Month::December, 31).unwrap();
+        let next = day.next_day().unwrap();
+        let evening = run_key(&night, day, 23 * 60);
+        assert_eq!(run_key(&night, next, 3 * 60), evening);
+        assert_ne!(run_key(&night, next, 23 * 60), evening);
+        let edited = AutoLookRule {
+            look_id: "other".into(),
+            ..night
+        };
+        assert_ne!(run_key(&edited, day, 23 * 60), evening);
+        let always = rule("a", "08:00", "08:00", &[]);
+        assert_eq!(run_key(&always, day, 9 * 60), run_key(&always, next, 7 * 60));
     }
 
     #[test]

@@ -43,6 +43,12 @@ pub fn appbar_unregister(hwnd: isize) {
     imp::appbar_unregister(hwnd);
 }
 
+/// Identifies the taskbar of the main monitor. Another value means that Explorer was restarted and
+/// forgot the reserved edges. 0 while there is no taskbar.
+pub fn id() -> isize {
+    imp::id()
+}
+
 /// The message a registered window receives when something about the app bars changed.
 /// `wParam` 1 asks to call [`appbar_register`] again. 0 outside of Windows.
 pub fn appbar_message() -> u32 {
@@ -110,6 +116,10 @@ mod imp {
     }
 
     pub fn appbar_unregister(_: isize) {}
+
+    pub fn id() -> isize {
+        0
+    }
 
     pub fn appbar_message() -> u32 {
         0
@@ -191,6 +201,10 @@ mod imp {
                 ..Default::default()
             },
         );
+    }
+
+    pub fn id() -> isize {
+        bars(PRIMARY).next().map_or(0, |bar| bar.0 as isize)
     }
 
     pub fn appbar_message() -> u32 {

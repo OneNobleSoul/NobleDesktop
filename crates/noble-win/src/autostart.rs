@@ -22,6 +22,11 @@ pub fn is_enabled() -> bool {
     imp::is_enabled()
 }
 
+/// True when the user switched the entry off in the task manager.
+pub fn is_blocked() -> bool {
+    imp::is_blocked()
+}
+
 #[cfg(windows)]
 mod imp {
     use crate::processes::quote_arg;
@@ -50,6 +55,10 @@ mod imp {
         CURRENT_USER.open(CURRENT_VERSION).is_ok_and(|root| is_enabled_in(&root))
     }
 
+    pub fn is_blocked() -> bool {
+        CURRENT_USER.open(CURRENT_VERSION).is_ok_and(|root| is_blocked_in(&root))
+    }
+
     fn open() -> Result<Key> {
         CURRENT_USER.create(CURRENT_VERSION).map_err(WinError::api("opening the registry"))
     }
@@ -72,11 +81,11 @@ mod imp {
             .open(RUN)
             .and_then(|key| key.get_string(NAME))
             .is_ok_and(|command| !command.is_empty());
-        exists && !is_blocked(root)
+        exists && !is_blocked_in(root)
     }
 
     /// The lowest bit of the first byte is set when the user switched the entry off.
-    fn is_blocked(root: &Key) -> bool {
+    fn is_blocked_in(root: &Key) -> bool {
         let state = root.open(APPROVED).and_then(|key| key.get_value(NAME));
         state.is_ok_and(|value| value.first().is_some_and(|flags| flags & 1 == 1))
     }
@@ -193,6 +202,10 @@ mod imp {
     }
 
     pub fn is_enabled() -> bool {
+        false
+    }
+
+    pub fn is_blocked() -> bool {
         false
     }
 }

@@ -50,6 +50,11 @@ pub fn write_text(text: &str) -> Result<()> {
     imp::write_text(text)
 }
 
+/// Copies a password. Neither our history nor the one of Windows or its cloud keeps it.
+pub fn write_secret(text: &str) -> Result<()> {
+    imp::write_secret(text)
+}
+
 /// Copies files like Explorer does, so they can be pasted into folders and mails.
 /// All paths have to be absolute and exist.
 pub fn write_files(paths: &[PathBuf]) -> Result<()> {
@@ -299,6 +304,10 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn write_secret(_: &str) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
     pub fn write_files(_: &[PathBuf]) -> Result<()> {
         Err(WinError::Unsupported)
     }
@@ -340,6 +349,7 @@ mod imp {
     const PRIVATE: [PCWSTR; 2] = [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")];
     /// Holds a number, 0 means "do not record this".
     const ALLOW_HISTORY: PCWSTR = w!("CanIncludeInClipboardHistory");
+    const ALLOW_CLOUD: PCWSTR = w!("CanUploadToCloudClipboard");
 
     #[derive(Debug)]
     pub struct ListenerThread {
@@ -548,14 +558,17 @@ mod imp {
 
     /// `None` when there is nothing for the history.
     fn read(window: HWND) -> Option<ClipContent> {
-        let clipboard = Clipboard::open(window).ok()?;
-        if clipboard.has(format(OWN)) || is_private(&clipboard) {
-            return None;
-        }
+        let clipboard = open_for_reading(window)?;
         // Office offers a picture of copied text, so the picture comes last.
-        read_files(&clipboard)
-            .or_else(|| read_text(&clipboard))
-            .or_else(|| read_image(&clipboard))
+        let content = read_files(&clipboard).or_else(|| read_text(&clipboard));
+        drop(clipboard);
+        content.or_else(|| read_image(window))
+    }
+
+    /// `None` when the content is ours or marked as private.
+    fn open_for_reading(window: HWND) -> Option<Clipboard> {
+        let clipboard = Clipboard::open(window).ok()?;
+        (!clipboard.has(format(OWN)) && !is_private(&clipboard)).then_some(clipboard)
     }
 
     fn is_private(clipboard: &Clipboard) -> bool {
@@ -591,18 +604,24 @@ mod imp {
         (copied > 0).then(|| String::from_utf16_lossy(&path[..copied]))
     }
 
-    fn read_image(clipboard: &Clipboard) -> Option<ClipContent> {
-        let limit = 5 * MAX_PIXELS as usize;
-        if let Some(mut png) = clipboard.has(format(PNG)).then(|| clipboard.bytes(format(PNG), limit)).flatten() {
+    /// Only copies the picture while the clipboard is open. Decoding a big one takes a while, and
+    /// no other program could paste in the meantime.
+    fn read_image(window: HWND) -> Option<ClipContent> {
+        let copy = |format: u32| {
+            let clipboard = open_for_reading(window)?;
+            clipboard
+                .has(format)
+                .then(|| clipboard.bytes(format, 5 * MAX_PIXELS as usize))
+                .flatten()
+        };
+        if let Some(mut png) = copy(format(PNG)) {
             if let Some((width, height, len)) = measure_png(&png) {
                 png.truncate(len);
                 return Some(ClipContent::Image { png, width, height });
             }
         }
         // Windows converts between all bitmap formats, but the original has the better alpha channel.
-        let image = [CF_DIBV5, CF_DIB]
-            .into_iter()
-            .find_map(|f| decode_dib(&clipboard.bytes(u32::from(f.0), limit)?))?;
+        let image = [CF_DIBV5, CF_DIB].into_iter().find_map(|f| decode_dib(&copy(u32::from(f.0))?))?;
         let png = encode_png(&image).ok()?;
         Some(ClipContent::Image {
             png,
@@ -613,6 +632,16 @@ mod imp {
 
     pub fn write_text(text: &str) -> Result<()> {
         write(&[(u32::from(CF_UNICODETEXT.0), &encode_text(text))])
+    }
+
+    pub fn write_secret(text: &str) -> Result<()> {
+        const NO: [u8; 4] = [0; 4];
+        write(&[
+            (format(PRIVATE[0]), &NO),
+            (format(ALLOW_HISTORY), &NO),
+            (format(ALLOW_CLOUD), &NO),
+            (u32::from(CF_UNICODETEXT.0), &encode_text(text)),
+        ])
     }
 
     pub fn write_files(paths: &[PathBuf]) -> Result<()> {
@@ -776,6 +805,7 @@ mod imp {
             let (_listener, events) = listen();
             let png = encode_png(&sample()).unwrap();
             assert_ignored(&events, || write_text("own").unwrap());
+            assert_ignored(&events, || write_secret("aB3$kL9!mQ2x").unwrap());
             assert_ignored(&events, || super::super::write_png(&png).unwrap());
             assert_ignored(&events, || super::super::write_files(&[std::env::current_exe().unwrap()]).unwrap());
         }
@@ -784,7 +814,16 @@ mod imp {
         fn written_content_can_be_read_by_other_programs() {
             let _desktop = desktop_lock();
             write_text("Zeile 1\r\nZeile 2").unwrap();
-            with_open_clipboard(|c| assert_eq!(read_text(c), Some(ClipContent::Text("Zeile 1\r\nZeile 2".into()))));
+            with_open_clipboard(|c| {
+                assert_eq!(read_text(c), Some(ClipContent::Text("Zeile 1\r\nZeile 2".into())));
+                assert!(!is_private(c));
+            });
+
+            write_secret("geheim").unwrap();
+            with_open_clipboard(|c| {
+                assert_eq!(read_text(c), Some(ClipContent::Text("geheim".into())), "it can still be pasted");
+                assert!(is_private(c), "clipboard managers leave it alone");
+            });
 
             let exe = std::env::current_exe().unwrap();
             super::super::write_files(std::slice::from_ref(&exe)).unwrap();
@@ -796,7 +835,7 @@ mod imp {
             let png = encode_png(&sample()).unwrap();
             super::super::write_png(&png).unwrap();
             with_open_clipboard(|c| {
-                assert_eq!(read_image(c), Some(ClipContent::Image { png, width: 2, height: 2 }));
+                assert_eq!(c.bytes(format(PNG), usize::MAX), Some(png));
                 let bitmap = c.bytes(CF_DIBV5.0.into(), usize::MAX).unwrap();
                 assert_eq!(decode_dib(&bitmap), Some(sample()));
             });

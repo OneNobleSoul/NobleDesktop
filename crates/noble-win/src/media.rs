@@ -31,8 +31,11 @@ pub enum MediaAction {
 
 /// What is playing now. Nothing playing gives an empty state, not an error.
 /// Waits for the player and can take a moment, so call it from a background thread.
-pub fn state() -> Result<MediaState> {
-    imp::state()
+///
+/// `known` is an earlier state. Its cover is used again for the same track, because reading
+/// one can move megabytes.
+pub fn state(known: Option<&MediaState>) -> Result<MediaState> {
+    imp::state(known)
 }
 
 /// Sends a media key to the current player.
@@ -111,10 +114,10 @@ mod imp {
     const TIMEOUT: Duration = Duration::from_secs(2);
     const MAX_ART_BYTES: u64 = 2 * 1024 * 1024;
 
-    pub fn state() -> Result<MediaState> {
+    pub fn state(known: Option<&MediaState>) -> Result<MediaState> {
         let _com = ComGuard::new(COINIT_MULTITHREADED)?;
         match current_player()? {
-            Some(player) => describe(&player).map_err(WinError::api("reading the media player")),
+            Some(player) => describe(&player, known).map_err(WinError::api("reading the media player")),
             None => Ok(MediaState::default()),
         }
     }
@@ -146,7 +149,7 @@ mod imp {
         }
     }
 
-    fn describe(player: &Player) -> windows::core::Result<MediaState> {
+    fn describe(player: &Player, known: Option<&MediaState>) -> windows::core::Result<MediaState> {
         let properties = wait(player.TryGetMediaPropertiesAsync()?)?;
         let playback = player.GetPlaybackInfo()?;
         let playing = playback.PlaybackStatus()? == Status::Playing;
@@ -154,7 +157,7 @@ mod imp {
         let rate = playback.PlaybackRate().and_then(|rate| rate.Value()).unwrap_or(1.0);
         let (position_ms, duration_ms) = timeline(player, if playing { rate } else { 0.0 }).unwrap_or_default().at(now());
         let text = |value: windows::core::Result<HSTRING>| value.map(|text| display_text(&text.to_string())).unwrap_or_default();
-        Ok(MediaState {
+        let mut state = MediaState {
             available: true,
             title: text(properties.Title()),
             artist: text(properties.Artist()),
@@ -166,8 +169,14 @@ mod imp {
             playing,
             position_ms,
             duration_ms,
-            art: read_art(&properties).unwrap_or_default(),
-        })
+            art: String::new(),
+        };
+        let track = |s: &MediaState| (s.title.clone(), s.artist.clone(), s.album.clone(), s.app.clone());
+        state.art = match known.filter(|k| !k.art.is_empty() && track(k) == track(&state)) {
+            Some(known) => known.art.clone(),
+            None => read_art(&properties).unwrap_or_default(),
+        };
+        Ok(state)
     }
 
     fn timeline(player: &Player, rate: f64) -> windows::core::Result<Timeline> {
@@ -243,7 +252,7 @@ mod imp {
     use super::{MediaAction, MediaState};
     use crate::{Result, WinError};
 
-    pub fn state() -> Result<MediaState> {
+    pub fn state(_: Option<&MediaState>) -> Result<MediaState> {
         Ok(MediaState::default())
     }
 
@@ -352,7 +361,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn state_works_without_a_player() {
-        let state = state().unwrap();
+        let state = state(None).unwrap();
         assert!(state.available || state == MediaState::default());
     }
 }

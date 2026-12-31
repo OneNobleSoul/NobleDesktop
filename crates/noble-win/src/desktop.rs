@@ -64,6 +64,30 @@ pub fn make_overlay_window(hwnd: isize, area: &Rect) -> Result<()> {
     imp::make_overlay_window(hwnd, area)
 }
 
+/// Marks a window as part of the desktop: not in Alt+Tab and without a taskbar button. In
+/// contrast to the layers above it can take the focus.
+pub fn make_panel(hwnd: isize) -> Result<()> {
+    imp::make_panel(hwnd)
+}
+
+/// Shows or hides a window without focus and without touching anything else. The window
+/// library writes its own idea of all styles whenever it shows a window, which would undo
+/// everything the functions above have set.
+pub fn set_visible(hwnd: isize, on: bool) -> Result<()> {
+    imp::set_visible(hwnd, on)
+}
+
+/// Gives the keyboard focus to one of our windows.
+pub fn focus(hwnd: isize) -> Result<()> {
+    imp::focus(hwnd)
+}
+
+/// Inner area of a window on the screen in physical pixels and its scale. Does not wait for
+/// the thread of the window, so it is cheap enough to follow the mouse.
+pub fn client_area(hwnd: isize) -> Option<(Rect, f64)> {
+    imp::client_area(hwnd)
+}
+
 /// Decides whether the mouse reaches the window or what is behind it.
 pub fn set_click_through(hwnd: isize, on: bool) -> Result<()> {
     imp::set_click_through(hwnd, on)
@@ -108,6 +132,22 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn make_panel(_: isize) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn set_visible(_: isize, _: bool) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn focus(_: isize) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn client_area(_: isize) -> Option<(Rect, f64)> {
+        None
+    }
+
     pub fn set_click_through(_: isize, _: bool) -> Result<()> {
         Err(WinError::Unsupported)
     }
@@ -120,22 +160,23 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::{Rect, Result};
-    use crate::appwindows::{ex_style, process_id, window};
+    use crate::appwindows::{bring_to_front, ex_style, process_id, window};
     use crate::WinError;
     use std::iter::successors;
     use std::thread::sleep;
     use std::time::Duration;
     use windows::core::{w, Error, PCWSTR};
-    use windows::Win32::Foundation::{SetLastError, COLORREF, ERROR_SUCCESS, HWND, LPARAM, POINT, WPARAM};
+    use windows::Win32::Foundation::{SetLastError, COLORREF, ERROR_SUCCESS, HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::MapWindowPoints;
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, FindWindowW, GetAncestor, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, RegisterWindowMessageW,
-        SendMessageTimeoutW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW,
+        FindWindowExW, FindWindowW, GetAncestor, GetClientRect, GetWindow, GetWindowLongPtrW, RegisterWindowMessageW, SendMessageTimeoutW,
+        SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync, SystemParametersInfoW,
         GA_PARENT, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, GW_OWNER, HWND_BOTTOM, HWND_TOP, HWND_TOPMOST,
         LWA_ALPHA, SET_WINDOW_POS_FLAGS, SMTO_ABORTIFHUNG, SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_SHOWWINDOW, SW_HIDE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION,
-        WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-        WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+        SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE,
+        WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+        WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
     };
 
     const PROGMAN: PCWSTR = w!("Progman");
@@ -143,6 +184,9 @@ mod imp {
     const ICONS: PCWSTR = w!("SHELLDLL_DefView");
     const SPLIT_DESKTOP: u32 = 0x052C;
     const SHOW_IN_PLACE: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_SHOWWINDOW.0 | SWP_FRAMECHANGED.0);
+    /// Only layered windows pass clicks on to other processes. Such a window gets no opacity,
+    /// because the web view draws past the surface the opacity belongs to.
+    const CLICK_THROUGH: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0);
     const ONLY_ORDER: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_NOMOVE.0 | SWP_NOSIZE.0);
 
     /// Where the desktop icons live and what belongs behind them.
@@ -213,24 +257,48 @@ mod imp {
 
     pub fn make_overlay_window(hwnd: isize, area: &Rect) -> Result<()> {
         let window = window(hwnd)?;
-        make_layered(window)?;
-        change_ex_style(window, |style| helper_style(style) | WS_EX_TRANSPARENT)?;
+        change_ex_style(window, |style| helper_style(style) | CLICK_THROUGH)?;
         set_position(window, HWND_TOPMOST, area, SHOW_IN_PLACE)
     }
 
-    pub fn set_click_through(hwnd: isize, on: bool) -> Result<()> {
-        let window = window(hwnd)?;
-        if on {
-            // Only layered windows pass clicks on to other processes.
-            make_layered(window)?;
+    pub fn make_panel(hwnd: isize) -> Result<()> {
+        change_ex_style(window(hwnd)?, |style| (style & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW)
+    }
+
+    pub fn set_visible(hwnd: isize, on: bool) -> Result<()> {
+        // The result only tells whether the window was visible before.
+        // SAFETY: the function accepts any handle. It posts the change to the thread of the window.
+        let _ = unsafe { ShowWindowAsync(window(hwnd)?, if on { SW_SHOWNA } else { SW_HIDE }) };
+        Ok(())
+    }
+
+    pub fn focus(hwnd: isize) -> Result<()> {
+        if bring_to_front(window(hwnd)?) {
+            Ok(())
+        } else {
+            Err(WinError::Invalid("Windows did not allow the focus change".into()))
         }
-        change_ex_style(window, |style| {
-            if on {
-                style | WS_EX_TRANSPARENT
-            } else {
-                style & !WS_EX_TRANSPARENT
-            }
-        })
+    }
+
+    pub fn client_area(hwnd: isize) -> Option<(Rect, f64)> {
+        let window = window(hwnd).ok()?;
+        let mut client = RECT::default();
+        // SAFETY: the pointer is valid for the duration of the call.
+        unsafe { GetClientRect(window, &mut client) }.ok()?;
+        let mut origin = [POINT::default()];
+        // SAFETY: the slice is valid for the duration of the call.
+        unsafe { MapWindowPoints(Some(window), None, &mut origin) };
+        // SAFETY: the function accepts any handle and returns 0 for a stale one.
+        let dpi = unsafe { GetDpiForWindow(window) };
+        let area = Rect::new(origin[0].x, origin[0].y, client.right, client.bottom);
+        (dpi > 0).then(|| (area, f64::from(dpi) / 96.0))
+    }
+
+    pub fn set_click_through(hwnd: isize, on: bool) -> Result<()> {
+        change_ex_style(
+            window(hwnd)?,
+            |style| if on { style | CLICK_THROUGH } else { style & !CLICK_THROUGH },
+        )
     }
 
     pub fn taskbar_created_message() -> u32 {
@@ -302,14 +370,15 @@ mod imp {
     fn place_behind_icons(window: HWND, desktop: Desktop, area: &Rect) -> Result<()> {
         change_ex_style(window, helper_style)?;
         let parent = desktop.wallpaper_parent();
+        // The styles are set every time, because the window library can overwrite them.
+        if matches!(desktop, Desktop::Raised { .. }) {
+            // The raised desktop only draws layered children.
+            make_opaque_layer(window)?;
+        }
+        // Windows expects the child style before the parent changes.
+        let frame = WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+        change_style(window, |style| (style & !frame) | WS_CHILD)?;
         if parent_of(window) != parent {
-            if matches!(desktop, Desktop::Raised { .. }) {
-                // The raised desktop only draws layered children.
-                make_layered(window)?;
-            }
-            // Windows expects the child style before the parent changes.
-            let frame = WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
-            change_style(window, |style| (style & !frame) | WS_CHILD)?;
             // SAFETY: both handles were checked. The result is not reliable for windows that had no parent.
             let result = unsafe { SetParent(window, Some(parent)) };
             if parent_of(window) != parent {
@@ -336,12 +405,15 @@ mod imp {
     }
 
     fn is_behind_icons(window: HWND, desktop: Desktop) -> bool {
-        if parent_of(window) != desktop.wallpaper_parent() {
+        if parent_of(window) != desktop.wallpaper_parent() || !style(window).contains(WS_CHILD) {
             return false;
         }
         let Desktop::Raised { progman, icons } = desktop else {
             return true;
         };
+        if !ex_style(window).contains(WS_EX_LAYERED) {
+            return false;
+        }
         let layers = children(progman);
         let position = |layer: HWND| layers.iter().position(|w| *w == layer);
         let ours = position(window);
@@ -383,13 +455,10 @@ mod imp {
         (style & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
     }
 
-    /// A layered window stays invisible until it has an opacity, so both belong together.
-    fn make_layered(window: HWND) -> Result<()> {
+    /// A layered child stays invisible until it has an opacity, so both belong together.
+    /// Windows gives no error when asked for an opacity that was never set, so it is always set.
+    fn make_opaque_layer(window: HWND) -> Result<()> {
         change_ex_style(window, |style| style | WS_EX_LAYERED)?;
-        // SAFETY: the function accepts any handle, the results are not needed.
-        if unsafe { GetLayeredWindowAttributes(window, None, None, None) }.is_ok() {
-            return Ok(());
-        }
         // SAFETY: the function accepts any handle.
         unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA) }.map_err(WinError::api("SetLayeredWindowAttributes"))
     }
@@ -443,12 +512,12 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::appwindows::testing::{desktop_lock, pump, TestWindow};
+        use crate::appwindows::testing::{describe, desktop_lock, pump, TestWindow};
         use std::cell::Cell;
         use windows::Win32::Foundation::LRESULT;
         use windows::Win32::UI::WindowsAndMessaging::{
-            CallWindowProcW, DestroyWindow, GetWindowRect, IsWindow, IsWindowVisible, WindowFromPoint, GWLP_WNDPROC, WNDPROC,
-            WS_CLIPCHILDREN, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
+            CallWindowProcW, DestroyWindow, GetForegroundWindow, GetLayeredWindowAttributes, GetWindowRect, IsWindow, IsWindowVisible,
+            WindowFromPoint, GWLP_WNDPROC, GW_HWNDPREV, WNDPROC, WS_CLIPCHILDREN, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
         };
 
         const MONITOR: Rect = Rect::new(100, 50, 640, 480);
@@ -541,6 +610,13 @@ mod imp {
             rect.into()
         }
 
+        fn opacity(window: HWND) -> u8 {
+            let mut alpha = 0;
+            // SAFETY: the pointer is valid for the duration of the call.
+            unsafe { GetLayeredWindowAttributes(window, None, Some(&mut alpha), None) }.unwrap();
+            alpha
+        }
+
         fn visible(window: HWND) -> bool {
             // SAFETY: the function accepts any handle.
             unsafe { IsWindowVisible(window) }.as_bool()
@@ -608,10 +684,20 @@ mod imp {
                 assert!(is_behind_icons(window.0, desktop));
                 assert!(style(window.0).contains(WS_CHILD));
                 assert!(ex_style(window.0).contains(WS_EX_LAYERED));
-                let mut alpha = 0;
-                // SAFETY: the pointer is valid for the duration of the call.
-                unsafe { GetLayeredWindowAttributes(window.0, None, Some(&mut alpha), None) }.unwrap();
-                assert_eq!(alpha, 255);
+                assert_eq!(opacity(window.0), 255);
+            }
+
+            // The window library writes its own styles over ours when it shows a window.
+            for lost in [WS_EX_LAYERED.0, 0] {
+                if lost == 0 {
+                    change_style(first.0, |style| (style & !WS_CHILD) | WS_POPUP).unwrap();
+                } else {
+                    change_ex_style(first.0, |style| style & !WINDOW_EX_STYLE(lost)).unwrap();
+                }
+                assert!(!is_behind_icons(first.0, desktop));
+                place_behind_icons(first.0, desktop, &MONITOR).unwrap();
+                assert!(is_behind_icons(first.0, desktop));
+                assert_eq!(opacity(first.0), 255);
             }
 
             // A changed Windows wallpaper leaves the static window in front of ours.
@@ -695,7 +781,8 @@ mod imp {
         fn overlay_lets_clicks_through_until_told_otherwise() {
             let _desktop = desktop_lock();
             let app = TestWindow::new("NobleApp", "App", MONITOR, WS_POPUP);
-            set_position(app.0, HWND_TOP, &MONITOR, SWP_NOACTIVATE).unwrap();
+            // Other programs may cover the screen of the test machine.
+            set_position(app.0, HWND_TOPMOST, &MONITOR, SWP_NOACTIVATE).unwrap();
             let overlay = wallpaper();
             make_overlay_window(overlay.id(), &MONITOR).unwrap();
             pump();
@@ -705,11 +792,66 @@ mod imp {
 
             // SAFETY: takes a plain point.
             let hit = || unsafe { WindowFromPoint(POINT { x: 300, y: 300 }) };
-            assert_eq!(hit(), app.0);
+            assert_eq!(hit(), app.0, "in front: {}", describe(hit()));
             set_click_through(overlay.id(), false).unwrap();
-            assert_eq!(hit(), overlay.0);
+            assert_eq!(hit(), overlay.0, "in front: {}", describe(hit()));
             set_click_through(overlay.id(), true).unwrap();
-            assert_eq!(hit(), app.0);
+            assert_eq!(hit(), app.0, "in front: {}", describe(hit()));
+        }
+
+        #[test]
+        fn hiding_and_showing_keeps_all_styles() {
+            let _desktop = desktop_lock();
+            let overlay = wallpaper();
+            make_overlay_window(overlay.id(), &MONITOR).unwrap();
+            let before = (style(overlay.0), ex_style(overlay.0));
+            set_visible(overlay.id(), false).unwrap();
+            pump();
+            assert!(!visible(overlay.0));
+            set_visible(overlay.id(), true).unwrap();
+            pump();
+            assert!(visible(overlay.0));
+            assert_eq!((style(overlay.0), ex_style(overlay.0)), before);
+        }
+
+        #[test]
+        fn client_area_is_measured_on_the_screen() {
+            let _desktop = desktop_lock();
+            let window = TestWindow::new("NobleArea", "Area", MONITOR, WS_POPUP);
+            let (area, scale) = client_area(window.id()).unwrap();
+            assert_eq!(area, MONITOR);
+            assert!(scale >= 1.0);
+            assert_eq!(client_area(0), None);
+        }
+
+        #[test]
+        fn desk_window_can_type_without_leaving_the_bottom() {
+            let _desktop = desktop_lock();
+            let app = TestWindow::new("NobleApp", "App", MONITOR, WS_POPUP);
+            let desk = wallpaper();
+            make_desk_window_of(desk.0, None, &MONITOR).unwrap();
+            focus(desk.id()).unwrap();
+            // The first message after the focus change may raise the window once more.
+            for _ in 0..2 {
+                make_desk_window_of(desk.0, None, &MONITOR).unwrap();
+                pump();
+            }
+            // SAFETY: no arguments.
+            assert_eq!(unsafe { GetForegroundWindow() }, desk.0);
+            assert!(is_above(app.0, desk.0), "above the desk: {:?}", {
+                let above = successors(Some(desk.0), |w| unsafe { GetWindow(*w, GW_HWNDPREV) }.ok());
+                above.map(describe).collect::<Vec<_>>()
+            });
+        }
+
+        #[test]
+        fn panels_can_take_the_focus_but_are_not_in_alt_tab() {
+            let _desktop = desktop_lock();
+            let panel = wallpaper();
+            change_ex_style(panel.0, |style| style | WS_EX_APPWINDOW).unwrap();
+            make_panel(panel.id()).unwrap();
+            let style = ex_style(panel.0);
+            assert!(style.contains(WS_EX_TOOLWINDOW) && !style.contains(WS_EX_APPWINDOW) && !style.contains(WS_EX_NOACTIVATE));
         }
 
         #[test]
@@ -735,6 +877,8 @@ mod imp {
                 assert!(make_desk_window(hwnd, &MONITOR).is_err());
                 assert!(make_overlay_window(hwnd, &MONITOR).is_err());
                 assert!(set_click_through(hwnd, true).is_err());
+                assert!(set_visible(hwnd, true).is_err());
+                assert!(make_panel(hwnd).is_err());
             }
         }
 

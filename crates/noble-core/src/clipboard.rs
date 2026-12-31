@@ -374,16 +374,23 @@ fn is_jwt(word: &str) -> bool {
     is_object() && is_object() && parts.next().is_some_and(|signature| signature.len() > 10)
 }
 
-/// Whether the text is one token of 20 to 200 characters without a recognisable structure.
+/// Whether the text is one token of 12 to 200 characters without a recognisable structure.
 ///
 /// Names, dates and versions consist of runs of the same kind of character: `Screenshot`, `2026`.
-/// In random text the kind changes about every second character.
+/// In random text the kind changes about every second character. Short text gives less to judge by,
+/// so it also needs a special character and three kinds in all, as most generated passwords have.
 fn is_random_token(token: &str) -> bool {
     let length = token.chars().count();
-    if !(20..=200).contains(&length) || token.contains(char::is_whitespace) || has_known_form(token) {
+    if !(12..=200).contains(&length) || token.contains(char::is_whitespace) || has_known_form(token) {
         return false;
     }
-    entropy(token) >= 3.0 && kind_changes(token) >= 0.28
+    let short = length < 20;
+    let is_mixed = || {
+        let kinds: Vec<Kind> = token.chars().map(Kind::of).collect();
+        let used = [Kind::Upper, Kind::Lower, Kind::Digit];
+        kinds.contains(&Kind::Symbol) && used.iter().filter(|kind| kinds.contains(kind)).count() >= 2
+    };
+    entropy(token) >= 3.0 && kind_changes(token) >= if short { 0.4 } else { 0.28 } && (!short || is_mixed())
 }
 
 /// Forms that look random but are no secret.
@@ -429,32 +436,35 @@ fn entropy(text: &str) -> f64 {
         .sum()
 }
 
+#[derive(PartialEq, Clone, Copy)]
+enum Kind {
+    Upper,
+    Lower,
+    Digit,
+    Symbol,
+    Separator,
+}
+
+impl Kind {
+    fn of(c: char) -> Self {
+        match c {
+            '-' | '_' | '.' | '/' | '\\' | ':' | ',' | '@' | '+' | '=' | '~' => Self::Separator,
+            c if c.is_uppercase() => Self::Upper,
+            c if c.is_alphabetic() => Self::Lower,
+            c if c.is_numeric() => Self::Digit,
+            _ => Self::Symbol,
+        }
+    }
+}
+
 /// Share of characters whose kind differs from the one before. Separators do not count, and neither
 /// does the step from a capital to a small letter that starts most words.
 fn kind_changes(text: &str) -> f64 {
-    #[derive(PartialEq, Clone, Copy)]
-    enum Kind {
-        Upper,
-        Lower,
-        Digit,
-        Symbol,
-        Separator,
-    }
-    use Kind::*;
-    let kinds: Vec<Kind> = text
-        .chars()
-        .map(|c| match c {
-            '-' | '_' | '.' | '/' | '\\' | ':' | ',' | '@' | '+' | '=' | '~' => Separator,
-            c if c.is_uppercase() => Upper,
-            c if c.is_alphabetic() => Lower,
-            c if c.is_numeric() => Digit,
-            _ => Symbol,
-        })
-        .collect();
-    let counted = kinds.iter().filter(|kind| **kind != Separator).count();
+    let kinds: Vec<Kind> = text.chars().map(Kind::of).collect();
+    let counted = kinds.iter().filter(|kind| **kind != Kind::Separator).count();
     let changes = kinds
         .windows(2)
-        .filter(|pair| pair[0] != pair[1] && !pair.contains(&Separator) && **pair != [Upper, Lower])
+        .filter(|pair| pair[0] != pair[1] && !pair.contains(&Kind::Separator) && **pair != [Kind::Upper, Kind::Lower])
         .count();
     changes as f64 / counted.max(1) as f64
 }
@@ -735,6 +745,8 @@ mod tests {
             "9f8b3c1d7e2a4f6b0c5d8e1f3a7b9c2d",
             "wJalrXUtnFEMI/K7MDENG/bPxRfiCYzT3v9Q0aL1",
             "VK7JG-NPHTM-C97JM-9MPGT-3V66T",
+            "aB3$kL9!mQ2x",
+            "T7r!w9Kp2&xQ4z",
         ] {
             assert!(!is_recorded(token), "{token}");
             assert!(!is_recorded(&format!("{token}\r\n")), "{token} with a line break");
@@ -764,6 +776,17 @@ mod tests {
     fn ordinary_long_words_are_no_secrets() {
         for t in [
             "Donaudampfschifffahrtsgesellschaftskapitän",
+            "NobleDesktop_0.1.0_x64",
+            "q7Zt4Lw9Xb2V",
+            "Windows11Pro24H2",
+            "iPhone15ProMax256GB",
+            "RTX4070TiSuper",
+            "2x16GB-DDR5-6000",
+            "A4-210x297mm",
+            "01.02.2027,14:30Uhr",
+            "+49 170 1234567",
+            "getUser2ById(3)",
+            "$1.299,00/Monat",
             "getElementsByTagNameNS",
             "MyClass2WithVeryLongName",
             "sk-loading-indicator-container-wrapper",

@@ -13,6 +13,7 @@ pub mod elevated;
 pub mod error;
 pub mod folders;
 pub mod input;
+pub mod instance;
 pub mod media;
 pub mod monitors;
 pub mod power;
