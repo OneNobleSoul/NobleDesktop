@@ -69,7 +69,7 @@ function Shot([string] $name) {
   $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
   $graphics = [System.Drawing.Graphics]::FromImage($image)
   $graphics.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-  $image.Save("$PWD/$Out/$name.png")
+  $image.Save("$PWD/$Out/$name.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
   $graphics.Dispose(); $image.Dispose()
 }
 function App { Get-Process nobledesktop -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1 }
@@ -84,10 +84,19 @@ Check 'installed' (Test-Path $exe)
 
 # The first start as Windows does it: only the desktop, no window in front.
 Start-Process $exe '--autostart'
-Start-Sleep 25
+Start-Sleep 20
 $app = App
 Check 'app is running' ($null -ne $app)
+# The runner has a console in front. This also shows whether the desktop survives "show desktop".
+$shell = New-Object -ComObject Shell.Application
+$shell.MinimizeAll()
+Start-Sleep 6
 Shot '1-desktop'
+$shell.ToggleDesktop()
+Start-Sleep 4
+Shot '1-win-d'
+$shell.ToggleDesktop()
+Start-Sleep 2
 if ($app) {
   $windows = [Win]::Of($app.Id)
   $windows | ForEach-Object { Say "  $_" }
@@ -126,9 +135,19 @@ Start-Process $Setup '/S' -Wait
 Check 'an update ends the running app' ($null -eq (App))
 Check 'an update keeps the taskbar' ([Win]::TaskbarVisible())
 
+# As if the introduction was done, so the pages open.
+$file = "$env:APPDATA\NobleDesktop\settings.json"
+$settings = Get-Content $file -Raw | ConvertFrom-Json -AsHashtable
+$settings.onboarded = $true
+$settings | ConvertTo-Json -Depth 20 | Set-Content $file
 Start-Process $exe '--autostart'
 Start-Sleep 12
 Check 'starts after the update' ($null -ne (App))
+foreach ($page in 'looks', 'cleanup', 'disk', 'apps', 'settings') {
+  Start-Process $exe "--hub $page" -Wait
+  Start-Sleep 7
+  Shot "6-$page"
+}
 Start-Process "$env:LOCALAPPDATA\NobleDesktop\uninstall.exe" '/S' -Wait
 Start-Sleep 12
 Check 'uninstalling ends the running app' ($null -eq (App))
