@@ -1,29 +1,31 @@
 //! Search for files by name.
 
-use std::path::PathBuf;
-
 use noble_core::files::{FileHit, FileIndexState, FileKind};
-use tauri::AppHandle;
 
-use crate::error::{AppError, Result};
+use super::blocking;
+use crate::error::Result;
+use crate::files;
+
+/// More results than anybody scrolls through.
+const MAX_HITS: usize = 500;
 
 #[tauri::command]
-pub async fn files_search(_app: AppHandle, query: String, kind: Option<FileKind>, limit: usize) -> Result<Vec<FileHit>> {
-    let _ = (query, kind, limit);
-    Err(AppError::msg("not ready"))
+pub async fn files_search(query: String, kind: Option<FileKind>, limit: usize) -> Result<Vec<FileHit>> {
+    blocking(move || Ok(files::search(&query, kind, limit.min(MAX_HITS)))).await
 }
 
 #[tauri::command]
-pub async fn files_state(_app: AppHandle) -> Result<FileIndexState> {
-    Err(AppError::msg("not ready"))
+pub async fn files_state() -> Result<FileIndexState> {
+    Ok(files::state())
 }
 
 #[tauri::command]
-pub async fn files_rescan(_app: AppHandle) -> Result<()> {
-    Err(AppError::msg("not ready"))
+pub async fn files_rescan() -> Result<()> {
+    files::rescan();
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn file_open(path: PathBuf) -> Result<()> {
-    Err(AppError::msg(format!("not ready: {}", path.display())))
+pub async fn file_open(path: String) -> Result<()> {
+    blocking(move || Ok(noble_win::apps::open_file(&path)?)).await
 }

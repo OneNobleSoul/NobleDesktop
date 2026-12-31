@@ -3,46 +3,46 @@
 use noble_core::downloads::{Download, DownloadInfo, DownloadQuality, DownloadTools};
 use tauri::AppHandle;
 
-use crate::error::{AppError, Result};
-
-fn not_ready<T>() -> Result<T> {
-    Err(AppError::msg("not ready"))
-}
+use super::blocking;
+use crate::downloads;
+use crate::error::Result;
 
 #[tauri::command]
 pub async fn dl_tools() -> Result<DownloadTools> {
-    not_ready()
+    blocking(downloads::tools).await
 }
 
 #[tauri::command]
 pub async fn dl_install() -> Result<()> {
-    not_ready()
+    blocking(downloads::install).await
 }
 
 #[tauri::command]
-pub async fn dl_probe(url: String) -> Result<DownloadInfo> {
-    let _ = url;
-    not_ready()
+pub async fn dl_probe(app: AppHandle, url: String) -> Result<DownloadInfo> {
+    blocking(move || downloads::look_at(&app, &url)).await
 }
 
 #[tauri::command]
-pub async fn dl_start(_app: AppHandle, info: DownloadInfo, quality: DownloadQuality) -> Result<Download> {
-    let _ = (info, quality);
-    not_ready()
+pub async fn dl_start(app: AppHandle, info: DownloadInfo, quality: DownloadQuality) -> Result<Download> {
+    blocking(move || downloads::add(&app, info, quality)).await
 }
 
 #[tauri::command]
-pub async fn dl_cancel(_app: AppHandle, id: String) -> Result<()> {
-    let _ = id;
-    not_ready()
+pub async fn dl_cancel(app: AppHandle, id: String) -> Result<()> {
+    blocking(move || {
+        downloads::stop(&app, Some(&id));
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn dl_list(_app: AppHandle) -> Result<Vec<Download>> {
-    not_ready()
+pub async fn dl_list() -> Result<Vec<Download>> {
+    Ok(downloads::list())
 }
 
 #[tauri::command]
-pub async fn dl_clear(_app: AppHandle) -> Result<()> {
-    not_ready()
+pub async fn dl_clear(app: AppHandle) -> Result<()> {
+    downloads::clear(&app);
+    Ok(())
 }

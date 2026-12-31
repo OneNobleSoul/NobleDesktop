@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use super::{blocking, data_url};
 use crate::error::Result;
 use crate::state::{lock, AppState, HitRect};
-use crate::{dock, tray, windows};
+use crate::{dock, island, tray, windows};
 
 #[tauri::command]
 pub async fn windows_list() -> Result<Vec<AppWindow>> {
@@ -56,7 +56,13 @@ pub async fn app_icon(target: String) -> Result<String> {
 
 #[tauri::command]
 pub async fn set_hit_regions(window: WebviewWindow, state: State<'_, AppState>, regions: Vec<HitRect>) -> Result<()> {
-    lock(&state.hits).entry(window.label().to_owned()).or_default().regions = regions;
+    let before = std::mem::replace(
+        &mut lock(&state.hits).entry(window.label().to_owned()).or_default().regions,
+        regions.clone(),
+    );
+    if window.label() == windows::ISLAND && island::is_open(&before) && !island::is_open(&regions) {
+        windows::return_focus(window.app_handle());
+    }
     if window.label() == "overlay-0" {
         // The companion reports its place when it is ready.
         lock(&state.runtime).can_speak = true;
@@ -64,11 +70,13 @@ pub async fn set_hit_regions(window: WebviewWindow, state: State<'_, AppState>, 
     Ok(())
 }
 
-/// A widget wants to be typed into. Clicks alone do not give the focus to the desk.
+/// Something wants to be typed into. Clicks alone do not give the focus to desk and island.
 #[tauri::command]
 pub async fn focus_window(window: WebviewWindow) -> Result<()> {
     if window.label().starts_with("desk-") {
         windows::focus_desk(window.app_handle(), window.label());
+    } else if window.label() == windows::ISLAND {
+        windows::focus_island(window.app_handle());
     }
     Ok(())
 }

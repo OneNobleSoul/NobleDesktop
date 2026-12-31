@@ -29,6 +29,8 @@ fn mime(path: &Path) -> Option<&'static str> {
         "avif" => "image/avif",
         "gif" => "image/gif",
         "bmp" => "image/bmp",
+        // Only ever shown as a picture, and no script runs in there.
+        "svg" => "image/svg+xml",
         "mp4" => "video/mp4",
         "webm" => "video/webm",
         "mkv" => "video/x-matroska",
@@ -58,7 +60,7 @@ pub fn publish(state: &AppState, path: PathBuf) -> String {
 
 pub fn serve<R: Runtime>(context: UriSchemeContext<'_, R>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
     let id = request.uri().path().trim_start_matches('/').to_owned();
-    let path = if messages::is_message_window(context.webview_label()) {
+    let path = if messages::is_remote_window(context.webview_label()) {
         None
     } else {
         let state = context.app_handle().state::<AppState>();

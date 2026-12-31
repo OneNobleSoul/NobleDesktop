@@ -19,6 +19,7 @@ use crate::worker;
 
 pub const HUB: &str = "hub";
 pub const DOCK: &str = "dock";
+pub const ISLAND: &str = "island";
 pub const FLYOUT: &str = "flyout";
 pub const RECORDER: &str = "recorder";
 
@@ -94,6 +95,28 @@ pub fn focus_desk(app: &AppHandle, label: &str) {
     });
 }
 
+/// Lets the user type into the island.
+pub fn focus_island(app: &AppHandle) {
+    worker::queue(app, |app| {
+        let Some(window) = app.get_webview_window(ISLAND) else { return };
+        if let Err(error) = focus(&window) {
+            log!("focus island: {error}");
+        }
+    });
+}
+
+/// The app the user worked in before gets the keyboard back once the island has closed.
+pub fn return_focus(app: &AppHandle) {
+    worker::queue(app, |app| {
+        let has_focus = app.get_webview_window(ISLAND).is_some_and(|window| is_focused(&window));
+        let before = lock(&app.state::<AppState>().runtime).paste_target;
+        if has_focus && before != 0 {
+            // That window may be closed by now, and then there is nothing to return to.
+            let _ = noble_win::appwindows::activate(before);
+        }
+    });
+}
+
 /// Layer windows a desktop with these settings needs.
 fn wanted(settings: &Settings, monitors: usize, hidden: bool) -> BTreeSet<String> {
     let mut labels = BTreeSet::new();
@@ -115,14 +138,16 @@ fn wanted(settings: &Settings, monitors: usize, hidden: bool) -> BTreeSet<String
             labels.insert(format!("overlay-{index}"));
         }
     }
-    if enabled(settings, ModuleId::Dock) && monitors > 0 {
-        labels.insert(DOCK.into());
+    for (module, label) in [(ModuleId::Dock, DOCK), (ModuleId::Island, ISLAND)] {
+        if enabled(settings, module) && monitors > 0 {
+            labels.insert(label.into());
+        }
     }
     labels
 }
 
 fn is_layer(label: &str) -> bool {
-    label == DOCK || ["wallpaper-", "desk-", "overlay-"].iter().any(|prefix| label.starts_with(prefix))
+    [DOCK, ISLAND].contains(&label) || ["wallpaper-", "desk-", "overlay-"].iter().any(|prefix| label.starts_with(prefix))
 }
 
 pub fn monitor_index(label: &str) -> Option<usize> {
@@ -245,6 +270,8 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
         // Not on Windows: good enough for development.
         let area = if label.starts_with("desk-") {
             monitor.work_area()
+        } else if label == ISLAND {
+            island_rect(&window.state::<AppState>().settings(), monitor)
         } else {
             monitor.bounds()
         };
@@ -263,6 +290,8 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
             noble_win::desktop::make_desk_window(hwnd, &monitor.work_area())?;
         } else if label.starts_with("overlay-") {
             noble_win::desktop::make_overlay_window(hwnd, &monitor.bounds())?;
+        } else if label == ISLAND {
+            noble_win::desktop::make_overlay_window(hwnd, &island_rect(&window.state::<AppState>().settings(), monitor))?;
         } else {
             noble_win::desktop::make_panel(hwnd)?;
         }
@@ -293,6 +322,30 @@ pub fn dock_rect(edge: DockEdge, width: f64, height: f64, monitor: &Monitor, are
     }
 }
 
+/// Size of the island window in CSS pixels: the open panel with room for its shadow and messages.
+const ISLAND_SIZE: (f64, f64) = (600.0, 440.0);
+
+/// Space above the island in CSS pixels. A dock that stays visible has reserved its edge and is
+/// no part of the work area. One that hides itself has not, so the island leaves it the room.
+pub fn island_offset(settings: &Settings) -> f64 {
+    /// Padding of the dock and its gap to the edge.
+    const DOCK_FRAME: f64 = 32.0;
+    let dock = &settings.appearance.dock;
+    if enabled(settings, ModuleId::Dock) && settings.dock.autohide && dock.edge == DockEdge::Top {
+        f64::from(dock.icon_size) + DOCK_FRAME
+    } else {
+        0.0
+    }
+}
+
+fn island_rect(settings: &Settings, monitor: &Monitor) -> Rect {
+    let mut area = monitor.work_area();
+    let offset = (island_offset(settings) * monitor.scale).round() as i32;
+    area.y += offset;
+    area.h -= offset;
+    dock_rect(DockEdge::Top, ISLAND_SIZE.0, ISLAND_SIZE.1, monitor, area)
+}
+
 /// Moves first: on a monitor with another scale the toolkit adapts the size by itself.
 pub fn set_rect(window: &WebviewWindow, rect: Rect) -> Result<()> {
     let position = tauri::PhysicalPosition::new(rect.x, rect.y);
@@ -311,6 +364,8 @@ pub fn open_hub(app: &AppHandle, page: Option<String>) {
                 // Only known page names get this far, see `commands::shell::open_hub`.
                 let query = page.map_or("view=hub".to_owned(), |page| format!("view=hub&page={page}"));
                 builder(app, HUB, &query)
+                    // For the button that pastes a link.
+                    .enable_clipboard_access()
                     .inner_size(1180.0, 760.0)
                     .min_inner_size(960.0, 640.0)
                     .center()
@@ -465,7 +520,8 @@ mod tests {
     fn layers_follow_the_modules() {
         let mut settings = Settings::default();
         let all = wanted(&settings, 2, false);
-        assert_eq!(all.len(), 7);
+        assert_eq!(all.len(), 8);
+        assert!(!wanted(&settings, 0, false).contains(ISLAND), "no monitor, no island");
         assert!(wanted(&settings, 2, true).is_empty());
         settings.modules.insert(ModuleId::Effects, false);
         let less = wanted(&settings, 2, false);
@@ -480,6 +536,29 @@ mod tests {
         );
         settings.modules.insert(ModuleId::Reminders, false);
         assert!(!wanted(&settings, 2, false).contains("overlay-0"));
+        settings.modules.insert(ModuleId::Island, false);
+        assert!(!wanted(&settings, 2, false).contains(ISLAND));
+    }
+
+    #[test]
+    fn the_island_hangs_below_a_dock_at_the_top() {
+        let m = monitor(1.5);
+        let mut settings = Settings::default();
+        settings.appearance.dock.icon_size = 48;
+        let free = island_rect(&settings, &m);
+        assert_eq!((free.x, free.y, free.w, free.h), (510, 0, 900, 660));
+
+        settings.appearance.dock.edge = DockEdge::Top;
+        settings.dock.autohide = true;
+        assert_eq!(island_rect(&settings, &m).y, 120);
+        settings.dock.autohide = false;
+        assert_eq!(island_rect(&settings, &m).y, 0, "a visible dock is no part of the work area");
+        settings.dock.autohide = true;
+        settings.modules.insert(ModuleId::Dock, false);
+        assert_eq!(island_rect(&settings, &m).y, 0);
+
+        let tiny = Monitor { work_height: 300, ..m };
+        assert_eq!(island_rect(&settings, &tiny).h, 300, "never larger than the screen");
     }
 
     #[test]
@@ -500,6 +579,6 @@ mod tests {
     fn labels_carry_the_monitor() {
         assert_eq!(monitor_index("desk-3"), Some(3));
         assert_eq!(monitor_index("dock"), None);
-        assert!(is_layer("overlay-0") && is_layer("dock") && !is_layer("hub") && !is_layer("message-whatsapp"));
+        assert!(is_layer("overlay-0") && is_layer("dock") && is_layer("island") && !is_layer("hub") && !is_layer("message-whatsapp"));
     }
 }

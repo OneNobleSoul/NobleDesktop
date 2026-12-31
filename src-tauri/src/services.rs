@@ -19,8 +19,8 @@ use crate::error::Result;
 use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, now_local, now_ms, now_wall, AppState, HitRect};
-use crate::windows::{self, enabled, handle, monitor_index, FLYOUT, HUB};
-use crate::{actions, messages, sync, worker};
+use crate::windows::{self, enabled, handle, monitor_index, FLYOUT, HUB, ISLAND};
+use crate::{actions, island, messages, sync, worker};
 
 /// Runs `step` until the app ends. `step` returns the pause before the next run.
 pub fn every(app: &AppHandle, name: &str, mut step: impl FnMut(&AppHandle) -> Duration + Send + 'static) {
@@ -51,7 +51,7 @@ pub fn start(app: &AppHandle) {
     let mut meters = Meters::default();
     every(app, "meters", move |app| meters.step(app));
     clipboard(app);
-    crate::island::start(app);
+    island::start(app);
     crate::quick::start(app);
     crate::files::start(app);
     crate::boards::start(app);
@@ -73,6 +73,8 @@ struct PointerEvent {
 struct Pointer {
     last: (i32, i32),
     still: u32,
+    /// The island was told that the pointer is there.
+    on_island: bool,
     /// Window handles. Asking for them takes a detour over the main thread.
     handles: HashMap<String, isize>,
 }
@@ -85,7 +87,7 @@ impl Pointer {
             .into_iter()
             .filter(|(label, _)| {
                 ["desk-", "overlay-", "wallpaper-"].iter().any(|p| label.starts_with(p))
-                    || [windows::DOCK, windows::FLYOUT, windows::RECORDER].contains(&label.as_str())
+                    || [windows::DOCK, ISLAND, windows::FLYOUT, windows::RECORDER].contains(&label.as_str())
             })
             .collect();
         self.handles.retain(|label, _| layers.iter().any(|(l, _)| l == label));
@@ -111,6 +113,9 @@ impl Pointer {
             if !label.starts_with("wallpaper-") {
                 update_click_through(&state, &label, hwnd, x, y);
             }
+            if label == ISLAND && self.reaches_island(&state, hwnd, moved, (x, y), f64::from(area.w) / scale) {
+                let _ = app.emit_to(ISLAND, "pointer", PointerEvent { x, y, idle_ms: 0 });
+            }
             let near = x >= -64.0 && y >= -64.0 && x <= f64::from(area.w) / scale + 64.0 && y <= f64::from(area.h) / scale + 64.0;
             let follows = label.starts_with("overlay-") || label.starts_with("wallpaper-");
             if tell && near && follows {
@@ -127,6 +132,20 @@ impl Pointer {
         }
         // 30 Hz while the mouse moves, slower when it rests.
         Duration::from_millis(if self.still < 60 { 33 } else { 66 })
+    }
+
+    /// True when the island has to know where the pointer is: while it moves on the island and
+    /// once when it left. Not during a drag, which must neither open nor close anything.
+    fn reaches_island(&mut self, state: &AppState, hwnd: isize, moved: bool, (x, y): (f64, f64), width: f64) -> bool {
+        let on_island = island::is_edge(x, y, width) || lock(&state.hits).get(ISLAND).is_some_and(|hit| inside(&hit.regions, x, y));
+        if !(moved && on_island || on_island != self.on_island)
+            || noble_win::desktop::is_button_down()
+            || !noble_win::desktop::is_visible(hwnd)
+        {
+            return false;
+        }
+        self.on_island = on_island;
+        true
     }
 }
 
@@ -235,14 +254,18 @@ impl Desktop {
             self.told = Some(Instant::now());
         }
         for (label, window) in app.webview_windows() {
-            if messages::is_message_window(&label) {
+            if messages::is_remote_window(&label) {
                 continue;
             }
             // Hub and panels are not bound to a monitor.
-            let index = if label == windows::DOCK { Some(0) } else { monitor_index(&label) };
+            let index = if [windows::DOCK, ISLAND].contains(&label.as_str()) {
+                Some(0)
+            } else {
+                monitor_index(&label)
+            };
             let at = |list: &[bool]| index.and_then(|i| list.get(i)).copied().unwrap_or(false);
             let (full, was_full) = (at(&fullscreen), at(&self.fullscreen));
-            let on_top = label == windows::DOCK || label.starts_with("overlay-");
+            let on_top = [windows::DOCK, ISLAND].contains(&label.as_str()) || label.starts_with("overlay-");
             // Hidden on every check, because a change of the resolution shows them again.
             if on_top && (full || was_full) {
                 // A window above a game would cost it the direct path to the screen.
@@ -251,7 +274,8 @@ impl Desktop {
             let covered = !on_top
                 && settings.performance.pause_when_covered
                 && index.and_then(|i| monitors.get(i)).is_some_and(noble_win::appwindows::is_covered);
-            let paused = saving || covered || (turbo && settings.turbo.pause_visuals) || (full && settings.performance.pause_on_fullscreen);
+            let hidden = full && (on_top || settings.performance.pause_on_fullscreen);
+            let paused = saving || covered || hidden || (turbo && settings.turbo.pause_visuals);
             if self.paused.insert(label.clone(), paused) != Some(paused) || again {
                 let _ = app.emit_to(label.as_str(), "visuals:paused", paused);
             }
@@ -267,7 +291,8 @@ impl Desktop {
 
     /// Notices new monitors, a restarted Explorer and a taskbar that came back on its own.
     fn health(&mut self, app: &AppHandle, settings: &Settings) {
-        let hash = hash_json(&windows::monitors(app));
+        // The island moves when a dock at the top edge starts to hide itself or gets larger icons.
+        let hash = hash_json(&(windows::monitors(app), windows::island_offset(settings)));
         let monitors_changed = std::mem::replace(&mut self.monitors_hash, hash) != hash;
         let detached = cfg!(windows)
             && app.webview_windows().iter().any(|(label, window)| {
@@ -295,6 +320,7 @@ impl Desktop {
         if settings.dock.hide_taskbar
             && enabled(settings, ModuleId::Dock)
             && self.ticks.is_multiple_of(20)
+            && !crate::quick::is_peeking()
             && noble_win::taskbar::is_visible()
         {
             worker::queue(app, sync::apply_taskbar);
@@ -516,14 +542,13 @@ fn reminders(app: &AppHandle) -> Result<()> {
     let _ = app.emit("items", crate::commands::items::Changed { kind: "reminders" });
     for reminder in due {
         notify(app, "NobleDesktop", &reminder.text, true);
-        let _ = app.emit_to(
-            "overlay-0",
-            "reminder:due",
-            DueReminder {
-                id: reminder.id,
-                text: reminder.text,
-            },
-        );
+        let due = DueReminder {
+            id: reminder.id,
+            text: reminder.text,
+        };
+        for window in ["overlay-0", ISLAND] {
+            let _ = app.emit_to(window, "reminder:due", &due);
+        }
     }
     Ok(())
 }
@@ -599,7 +624,9 @@ impl Meters {
         if self.ticks.is_multiple_of(2) && (hub || shows(&["system", "network", "disks"])) {
             let _ = app.emit("stats", self.sampler.sample());
         }
-        if enabled(&settings, ModuleId::Mixer) && (visible(FLYOUT) || shows(&["mixer"])) {
+        let panel = [ModuleId::Mixer, ModuleId::Quick].into_iter().any(|m| enabled(&settings, m)) && visible(FLYOUT);
+        let mixer = panel || (enabled(&settings, ModuleId::Mixer) && shows(&["mixer"]));
+        if mixer || island::needs_audio(app, &settings) {
             if let Ok(audio) = noble_win::audio::state() {
                 let hash = hash_json(&audio);
                 if hash != self.audio_hash {

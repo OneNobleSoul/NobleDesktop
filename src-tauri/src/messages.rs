@@ -1,28 +1,48 @@
 //! Windows for WhatsApp, Telegram and other web messengers.
 //!
 //! They load remote pages, so they are kept apart from the app: an own browser profile,
-//! no capability and therefore no access to any command.
+//! no capability and therefore no access to any command. The window for web pages in `web.rs`
+//! is built the same way.
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use noble_core::model::{MessageService, ModuleId};
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
-use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindow, WindowEvent};
 
 use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::state::{lock, AppState, Unread};
+use crate::web::WEB;
 use crate::windows::enabled;
 use crate::worker;
 
 const PREFIX: &str = "message-";
 
 /// Unlike in our own windows, the protection of Windows against dangerous pages stays on here.
-const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=no-user-gesture-required";
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
 
-pub fn is_message_window(label: &str) -> bool {
-    label.starts_with(PREFIX)
+/// True for windows with remote pages. They get nothing from the app, neither events nor files.
+pub fn is_remote_window(label: &str) -> bool {
+    label.starts_with(PREFIX) || label == WEB
+}
+
+/// Base of a window with a remote page.
+pub fn remote_window<'a>(app: &'a AppHandle, label: &str, url: Url, profile: PathBuf) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .min_inner_size(420.0, 480.0)
+        .center()
+        .additional_browser_args(BROWSER_ARGS)
+        .data_directory(profile)
+        // The page brings its own drop area for files.
+        .disable_drag_drop_handler()
+}
+
+pub fn bring_to_front(window: &WebviewWindow) -> tauri::Result<()> {
+    window.show()?;
+    window.unminimize()?;
+    window.set_focus()
 }
 
 /// Closes windows of removed services and opens known ones in the background, so that
@@ -128,11 +148,7 @@ pub fn open(app: &AppHandle, id: &str) -> Result<()> {
         .ok_or_else(|| AppError::msg("unknown message service"))?;
     worker::queue(app, move |app| {
         let result = match app.get_webview_window(&label(&service.id)) {
-            Some(window) => window
-                .show()
-                .and_then(|()| window.unminimize())
-                .and_then(|()| window.set_focus())
-                .map_err(AppError::from),
+            Some(window) => bring_to_front(&window).map_err(AppError::from),
             None => create(app, &service, true),
         };
         if let Err(error) = result {
@@ -152,17 +168,14 @@ fn create(app: &AppHandle, service: &MessageService, visible: bool) -> Result<()
     }
     let home = url.clone();
     let id = service.id.clone();
-    let window = WebviewWindowBuilder::new(app, label(&service.id), WebviewUrl::External(url))
+    let profile = app.state::<AppState>().paths.message_profile(&service.id);
+    let window = remote_window(app, &label(&service.id), url, profile)
         .title(&service.name)
         .inner_size(1000.0, 720.0)
-        .min_inner_size(420.0, 480.0)
-        .center()
         .visible(visible)
         .focused(visible)
-        .additional_browser_args(BROWSER_ARGS)
-        .data_directory(app.state::<AppState>().paths.message_profile(&service.id))
-        // The page brings its own drop area for files.
-        .disable_drag_drop_handler()
+        // Otherwise a new message could not make a sound.
+        .additional_browser_args(&format!("{BROWSER_ARGS} --autoplay-policy=no-user-gesture-required"))
         .on_navigation(move |target| {
             let stay = same_service(&home, target);
             if !stay {
