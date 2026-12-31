@@ -11,6 +11,7 @@
   import { MARGIN, metrics } from './dock/layout';
   import Flyout from './flyout/Flyout.svelte';
   import { open as openPage } from './hub/state/hub.svelte';
+  import { STAGE } from './island/geometry';
   import Island from './island/Island.svelte';
   import Overlay from './overlay/Overlay.svelte';
   import BrowserContent from './preview/BrowserContent.svelte';
@@ -63,6 +64,14 @@
     (window as unknown as { __noble?: { emit: (event: E, payload: Events[E]) => void } }).__noble?.emit(event, payload);
   $effect(() => {
     emit('platforms', platforms(frames.toSorted((a, b) => b.z - a.z)));
+  });
+  /** A window dragged to the top edge has its title bar where the island is. */
+  const covered = $derived(frames.some(({ rect: r }) => r.y <= area.y && Math.abs(r.x + r.w / 2 - area.x - area.w / 2) < r.w / 2 + 180));
+  $effect(() => emit('island:quiet', covered));
+  /** A dock that hides itself at the top edge keeps its room, see `island_offset` in windows.rs. */
+  const islandTop = $derived.by(() => {
+    const { edge, iconSize } = app.settings.appearance.dock;
+    return area.y + (edge === 'top' && enabled('dock') && app.settings.dock.autohide ? MARGIN + metrics(iconSize, false).thickness : 0);
   });
 
   function openHub(page: HubPage | null): void {
@@ -138,7 +147,9 @@
       {#key flyout}<Flyout panel={flyout.id} onclose={() => (flyout = null)} />{/key}
     </div>
   {/if}
-  {#if enabled('island')}<div class="layer"><Island /></div>{/if}
+  {#if enabled('island')}
+    <div class="island" style:left="{area.x + (area.w - STAGE.w) / 2}px" style:top="{islandTop}px" style:width="{STAGE.w}px" style:height="{STAGE.h}px"><Island /></div>
+  {/if}
   <div class="layer"><Overlay /></div>
 </div>
 
@@ -152,7 +163,8 @@
   .editing > :is(.windows, .dock-layer) { opacity: 0; visibility: hidden; }
   .windows, .dock-layer { transition: opacity 0.2s, visibility 0.2s; }
   /* The overlay shows messages for all views. */
-  .desk :global(> .stack), .windows :global(.stack) { display: none; }
+  .desk :global(> .stack), .windows :global(.stack), .island :global(.toasts) { display: none; }
+  .island { position: absolute; isolation: isolate; pointer-events: none; }
   .shortcuts { position: absolute; pointer-events: auto; }
   .flyout { position: absolute; pointer-events: none; }
   .palette { margin-top: 14vh; }
