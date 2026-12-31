@@ -75,9 +75,9 @@
 
   .dials { position: absolute; inset: 0; padding: var(--pad); display: flex; justify-content: space-around; gap: 14px; }
   figure { flex: 1 1 0; min-width: 0; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-  figure > div { flex: 1; min-height: 0; width: 100%; display: grid; grid-template-rows: minmax(0, 1fr); }
+  figure > div { flex: 1; min-height: 0; width: 100%; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
   .night { --surface-rgb: var(--bg-rgb); }
-  figcaption { display: grid; text-align: center; line-height: 1.25; max-width: 100%; }
+  figcaption { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); text-align: center; line-height: 1.25; max-width: 100%; }
   figcaption b, figcaption span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   figcaption span { font-size: 12px; color: var(--muted); }
   @container (max-height: 130px) { .where span, figcaption span { display: none; } }

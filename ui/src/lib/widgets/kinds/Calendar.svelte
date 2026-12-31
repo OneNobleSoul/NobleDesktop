@@ -98,7 +98,7 @@
   .names { font-size: 12px; color: var(--muted); padding-bottom: 2px; }
   .day { position: relative; isolation: isolate; display: grid; place-items: center; width: 100%; height: 100%; max-height: 40px; font-weight: 550; }
   .weekend { color: var(--muted); }
-  .out { opacity: 0.28; font-weight: 400; }
+  .out { opacity: 0.45; font-weight: 400; }
   .now { color: var(--on-accent); font-weight: 750; }
   .now::before { content: ''; position: absolute; z-index: -1; height: min(100%, 36px); aspect-ratio: 1; border-radius: 50%; background: var(--accent); }
   .marked::after { content: ''; position: absolute; bottom: 9%; width: 4px; height: 4px; border-radius: 2px; background: var(--accent2); }
