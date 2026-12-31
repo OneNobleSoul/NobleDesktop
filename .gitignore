@@ -1,0 +1,13 @@
+target/
+node_modules/
+dist/
+ui/dist/
+src-tauri/gen/
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+test-results/
+playwright-report/
+ui/.shots/

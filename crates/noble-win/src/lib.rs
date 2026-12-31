@@ -1,0 +1,26 @@
+//! Win32 and WinRT integration of NobleDesktop. Every function exists on all platforms;
+//! outside of Windows it reports `WinError::Unsupported` or a neutral value.
+
+pub mod apps;
+pub mod appwindows;
+pub mod audio;
+pub mod autostart;
+pub mod clipboard;
+pub mod cursors;
+pub mod desktop;
+pub mod display;
+pub mod elevated;
+pub mod error;
+pub mod folders;
+pub mod input;
+pub mod media;
+pub mod monitors;
+pub mod power;
+pub mod processes;
+pub mod recycle;
+pub mod secret;
+pub mod stats;
+pub mod taskbar;
+pub mod uninstall;
+
+pub use error::{Result, WinError};

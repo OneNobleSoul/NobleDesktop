@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "nordlicht",
+  "name": { "de": "Nordlicht", "en": "Northern Lights" },
+  "description": { "de": "Polarnacht mit wandernden Lichtbändern.", "en": "Polar night with drifting bands of light." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "calm"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "aurora", "seed": 7 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.04, "y": 0.07, "w": 320, "h": 150, "config": {} }
+    ]
+  }
+}

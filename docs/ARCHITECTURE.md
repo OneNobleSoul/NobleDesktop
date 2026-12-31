@@ -1,0 +1,46 @@
+# Architecture
+
+> **Hinweis / Notice:** Dieses Dokument wurde mit KI (Claude) erstellt und wird noch überarbeitet.
+> This document was generated with AI (Claude) and is still being revised.
+
+NobleDesktop is a Tauri 2 app: a Rust backend and one Svelte 5 bundle that serves every window.
+
+```
+crates/noble-core   platform independent logic, tested on any system
+crates/noble-win    Win32/WinRT calls, plus stubs so everything compiles elsewhere
+src-tauri           app shell: windows, commands, tray, hotkeys, command line
+ui                  Svelte UI. `?view=` selects the window
+looks               built-in looks as JSON, embedded at build time
+```
+
+## Rules
+
+1. The backend owns the state. The UI changes settings only through `patch()` in
+   `ui/src/lib/state/app.svelte.ts` and gets the result back as `settings` event.
+2. `ui/src/lib/ipc.ts` is the contract. A new command needs an entry there, a handler in
+   `mock.ts`, a handler in `src-tauri/src/commands` and its name in `src-tauri/build.rs`.
+3. `crates/noble-core/src/model.rs` and `ui/src/lib/types.ts` mirror each other.
+4. Before NobleDesktop changes something in Windows it records the old value in the
+   restore journal. `restore_all` and the uninstaller put it back.
+5. Nothing leaves the PC except: weather requests to Open-Meteo (off by default), message
+   services the user opens, and links the user clicks. No telemetry, no account.
+6. No third-party artwork. Wallpapers are shaders, companions and cursors are drawn in code.
+7. Colours come from the CSS variables in `theme.ts`, texts from `translator()` in German and English.
+
+## Windows
+
+| Label | View | Layer |
+| --- | --- | --- |
+| `hub` | hub | normal window with own title bar |
+| `wallpaper-N` | wallpaper | child of the desktop, behind the icons, one per monitor |
+| `desk-N` | desk | bottom of the z-order, widgets, click-through outside of widgets |
+| `overlay-N` | overlay | topmost, effects and companion, click-through outside of the companion |
+| `dock` | dock | topmost, reserves a screen edge as app bar unless it hides itself |
+| `flyout` | flyout | clipboard, shelf, mixer and palette, hides when it loses focus |
+| `recorder` | recorder | small topmost bar while recording |
+| `message-ID` | remote page | WhatsApp, Telegram and so on. No access to any command |
+
+## Time in scenes
+
+Wallpaper and the glass behind widgets are drawn in different windows. Both derive the scene
+time from the wall clock (`sceneTime()` in `ui/src/lib/scenes`), so they show the same picture.
