@@ -1,0 +1,79 @@
+import type { HubPage, LocalText } from '$lib/types';
+import { moduleInfos } from '../pages/settings/modules';
+import { pages } from '../pages';
+
+export interface Entry {
+  name: LocalText;
+  /** Other words people may type for the same thing. */
+  words?: LocalText;
+  page: HubPage;
+  tab?: string;
+  section?: string;
+}
+
+const e = (page: HubPage, target: string, de: string, en: string, wordsDe = '', wordsEn = ''): Entry => {
+  const [tab, section] = target.includes('/') ? target.split('/') : ['', target];
+  return { name: { de, en }, words: { de: wordsDe, en: wordsEn }, page, tab: tab || undefined, section: section || undefined };
+};
+
+/** `tab/section` or only `section`. A test checks that all of them exist. */
+const places: Entry[] = [
+  e('looks', 'gallery/', 'Looks ansehen und anwenden', 'Browse and apply looks', 'Thema Design Vorlage Galerie', 'theme design preset gallery'),
+  e('looks', 'auto/', 'Look nach Uhrzeit wechseln', 'Change look by time', 'automatisch Zeitplan Tag Nacht Regel', 'automatic schedule day night rule'),
+  e('wallpaper', 'source', 'Szene, eigenes Bild oder Video', 'Scene, own picture or video', 'Hintergrundbild Foto Datei Tapete live', 'background photo file live'),
+  e('wallpaper', 'mood', 'Tempo, Abdunklung und Unschärfe', 'Speed, dimming and blur', 'langsam dunkler verschwommen Seed Variante', 'slow darker blurred seed variation'),
+  e('wallpaper', 'performance', 'Bilder pro Sekunde und Auflösung', 'Frames per second and resolution', 'fps Akku Vollbild pausieren', 'fps battery fullscreen pause'),
+  e('surface', 'material/material', 'Material', 'Material', 'Glas Papier Metall Chrom Gold Carbon', 'glass paper metal chrome gold carbon'),
+  e('surface', 'material/shape', 'Ecken und Deckkraft', 'Corners and opacity', 'Radius rund transparent durchsichtig', 'radius round transparent'),
+  e('surface', 'material/font', 'Schrift', 'Font', 'Typografie Buchstaben', 'typeface letters typography'),
+  e('surface', 'colors/palette', 'Farben', 'Colours', 'Palette Akzent hell dunkel Kontrast', 'palette accent light dark contrast colors'),
+  e('surface', 'colors/extract', 'Farben aus einem Bild', 'Colours from a picture', 'extrahieren Foto', 'extract photo'),
+  e('surface', 'effects/effect', 'Regen, Schnee und andere Effekte', 'Rain, snow and other effects', 'Partikel Wind Blätter Stärke', 'particles wind leaves intensity'),
+  e('surface', 'pointer/pointer', 'Mauszeiger und Größe', 'Pointer and size', 'Cursor Maus', 'cursor mouse'),
+  e('widgets', 'placed', 'Widgets anordnen', 'Arrange widgets', 'verschieben bearbeiten Raster', 'move edit grid'),
+  e('widgets', 'add', 'Widget hinzufügen', 'Add a widget', 'Uhr Wetter Kalender System', 'clock weather calendar system'),
+  e('companion', 'animal', 'Tier aussuchen', 'Choose an animal', 'Katze Hund Fuchs Haustier', 'cat dog fox pet'),
+  e('companion', 'character', 'Name, Verhalten und Größe des Begleiters', 'Name, behaviour and size of the companion', 'lebhaft ruhig', 'lively calm'),
+  e('dock', 'place', 'Dock: Seite und Größe', 'Dock: side and size', 'unten links rechts Vergrößerung Lupe', 'bottom left right magnify'),
+  e('dock', 'pinned', 'Programme im Dock', 'Programs in the dock', 'anheften Reihenfolge Symbole', 'pin order icons'),
+  e('dock', 'behavior', 'Taskleiste ausblenden', 'Hide the taskbar', 'Dock automatisch verstecken Windows', 'dock autohide windows'),
+  e('focus', 'timer/', 'Fokuszeit starten', 'Start a focus session', 'Pomodoro Sprint ADHS Timer Pause Aufgaben', 'pomodoro sprint adhd timer break tasks'),
+  e('focus', 'guard/guard', 'Wächter gegen Ablenkung', 'Guard against distraction', 'Ablenkung schließen', 'distraction close'),
+  e('focus', 'guard/keywords', 'Stichwörter des Wächters', 'Keywords of the guard', 'YouTube Reddit Titel', 'youtube reddit title'),
+  e('focus', 'reminders/reminders', 'Erinnerungen', 'Reminders', 'Wecker Termin trinken', 'alarm appointment drink'),
+  e('focus', 'night/nightlight', 'Nachtlicht', 'Night light', 'Blaulicht warm Abend Sonnenuntergang', 'blue light warm evening sunset'),
+  e('notes', '', 'Notizen schreiben', 'Write notes', 'Markdown Zettel Checkliste', 'markdown checklist'),
+  e('capture', 'record/recorder', 'Bildschirm aufnehmen', 'Record the screen', 'Video Ton Mikrofon Ordner', 'video sound microphone folder'),
+  e('capture', 'clipboard/clipboard', 'Verlauf der Zwischenablage', 'Clipboard history', 'kopieren einfügen leeren löschen', 'copy paste clear delete'),
+  e('capture', 'clipboard/clipboard-privacy', 'Passwörter nicht merken', 'Do not remember passwords', 'geheim Ausnahme Zwischenablage', 'secret exception clipboard'),
+  e('capture', 'shelf/shelf', 'Dateiablage', 'File shelf', 'Dateien ziehen ablegen', 'files drag drop'),
+  e('capture', 'messages/messages', 'WhatsApp, Telegram und andere Dienste', 'WhatsApp, Telegram and other services', 'Chat Nachrichten Messenger', 'chat messages messenger'),
+  e('cleanup', 'files/', 'Überflüssige Dateien löschen', 'Delete leftover files', 'temporär Cache Papierkorb Speicher', 'temporary cache recycle bin space'),
+  e('cleanup', 'turbo/turbo', 'Turbo für Spiele', 'Turbo for games', 'Leistung schneller Energieplan', 'performance faster power plan'),
+  e('cleanup', 'turbo/turbo-apps', 'Programme bei Turbo beenden', 'Quit programs for turbo', '', ''),
+  e('disk', '', 'Große Ordner finden', 'Find large folders', 'Festplatte voll Laufwerk Treemap', 'drive full hard disk treemap'),
+  e('apps', '', 'Programme deinstallieren', 'Uninstall programs', 'entfernen App Software', 'remove app software'),
+  e('blocker', 'domains', 'Webseiten sperren', 'Block websites', 'hosts Domain Instagram TikTok', 'hosts domain instagram tiktok'),
+  e('settings', 'general/language', 'Sprache', 'Language', 'Deutsch Englisch', 'german english'),
+  e('settings', 'general/startup', 'Mit Windows starten', 'Start with Windows', 'Autostart Anmelden', 'autostart sign in'),
+  e('settings', 'general/weather', 'Ort und Wetter', 'Place and weather', 'Stadt Celsius Fahrenheit', 'town city celsius fahrenheit'),
+  e('settings', 'modules/modules', 'Funktionen ein- und ausschalten', 'Switch features on and off', 'Module deaktivieren', 'modules disable'),
+  e('settings', 'keys/hotkeys', 'Tastenkürzel', 'Hotkeys', 'Shortcut Tastatur Strg', 'shortcut keyboard ctrl'),
+  e('settings', 'performance/performance', 'Leistung und Akku', 'Performance and battery', 'fps pausieren sparen', 'fps pause save'),
+  e('settings', 'privacy/privacy', 'Datenschutz', 'Privacy', 'Daten Internet Verbindung Speicherort', 'data internet connection location'),
+  e('settings', 'restore/restore', 'Windows zurücksetzen, wie es war', 'Put Windows back to how it was', 'wiederherstellen rückgängig', 'restore undo'),
+  e('settings', 'restore/reset', 'Einstellungen zurücksetzen', 'Reset settings', 'Werkseinstellung Standard', 'factory default'),
+  e('about', 'licence', 'Lizenz und Quellcode', 'Licence and source code', 'MIT GitHub Version', 'mit github version license'),
+];
+
+export const entries: Entry[] = [
+  ...pages.map((p) => ({ name: p.name, page: p.id })),
+  ...places,
+  ...moduleInfos
+    .filter((m) => m.id === 'mixer' || m.id === 'media')
+    .map((m) => ({ name: m.name, words: m.text, page: 'settings' as const, tab: 'modules', section: 'modules' })),
+];
+
+/** Shown before anything is typed. Things people look for that the navigation does not name. */
+const HANDY = ['auto', 'palette', 'pointer', 'behavior', 'nightlight', 'clipboard', 'weather', 'hotkeys', 'startup'];
+export const suggestions: Entry[] = HANDY.flatMap((id) => places.find((p) => (p.section ?? p.tab) === id) ?? []);

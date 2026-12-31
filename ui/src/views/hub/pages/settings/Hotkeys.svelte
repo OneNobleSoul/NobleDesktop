@@ -1,0 +1,66 @@
+<script lang="ts">
+  import X from '@lucide/svelte/icons/x';
+  import Button from '$lib/components/Button.svelte';
+  import Field from '$lib/components/Field.svelte';
+  import IconButton from '$lib/components/IconButton.svelte';
+  import { app, patch } from '$lib/state/app.svelte';
+  import { translator } from '$lib/state/i18n.svelte';
+  import type { HotkeyAction } from '$lib/types';
+  import Keys from '../../parts/Keys.svelte';
+  import Section from '../../parts/Section.svelte';
+  import { hotkeyFrom, hotkeyProblem } from './hotkeys';
+
+  const t = translator({
+    title: ['Überall erreichbar', 'Within reach everywhere'], hint: ['Diese Kürzel wirken in jedem Programm.', 'These hotkeys work in every program.'],
+    palette: ['Schnellsuche', 'Quick search'], paletteHint: ['Programme starten, rechnen, Looks wechseln', 'Start programs, calculate, change looks'],
+    clipboard: ['Zwischenablage', 'Clipboard'], clipboardHint: ['Verlauf öffnen und einfügen', 'Open the history and paste'],
+    shelf: ['Dateiablage', 'File shelf'], shelfHint: ['Ein- und ausblenden', 'Show and hide'],
+    mixer: ['Lautstärkemixer', 'Volume mixer'], mixerHint: ['Lautstärke je Programm', 'Volume per program'],
+    focus: ['Fokus', 'Focus'], focusHint: ['Timer starten und anhalten', 'Start and pause the timer'],
+    nextLook: ['Nächster Look', 'Next look'], nextLookHint: ['Durch deine Looks blättern', 'Flip through your looks'],
+    hideAll: ['Alles ausblenden', 'Hide everything'], hideAllHint: ['Nimmt NobleDesktop vom Bildschirm und bringt die Taskleiste zurück. Nochmal drücken holt es wieder.', 'Takes NobleDesktop off the screen and brings the taskbar back. Press again to restore it.'],
+    record: ['Tasten drücken', 'Press keys'], unset: ['Nicht belegt', 'Not set'], change: ['{name}: Kürzel ändern', '{name}: change hotkey'], clear: ['{name}: Kürzel entfernen', '{name}: remove hotkey'],
+    modifier: ['Nimm Strg oder Alt dazu, sonst fehlt dir die Taste beim Schreiben.', 'Add Ctrl or Alt, otherwise you lose the key for typing.'],
+    windows: ['Das braucht Windows oder fast jedes Programm selbst.', 'Windows or almost every program needs this one.'],
+    used: ['Schon belegt durch „{name}“.', 'Already used by “{name}”.'],
+    cancel: ['Esc bricht ab.', 'Esc cancels.'],
+  });
+
+  const actions: HotkeyAction[] = ['palette', 'clipboard', 'shelf', 'mixer', 'focus', 'nextLook', 'hideAll'];
+  const keys = $derived(app.settings.hotkeys);
+  let recording = $state<HotkeyAction | null>(null);
+  let message = $state('');
+
+  function start(action: HotkeyAction): void {
+    recording = recording === action ? null : action;
+    message = '';
+  }
+  function press(e: KeyboardEvent): void {
+    if (!recording) return;
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) return void (recording = null);
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') return void (recording = null);
+    const combo = hotkeyFrom(e);
+    if (!combo) return;
+    const problem = hotkeyProblem(combo, recording, keys);
+    if (problem) return void (message = typeof problem === 'string' ? t(problem) : t('used', { name: t(problem.usedBy) }));
+    patch({ hotkeys: { [recording]: combo } });
+    recording = null;
+  }
+</script>
+
+<svelte:window onkeydowncapture={press} />
+
+<Section title={t('title')} hint={t('hint')} id="hotkeys">
+  <div>
+    {#each actions as id (id)}
+      <Field label={t(id)} hint={recording === id ? message || t('cancel') : t(`${id}Hint`)}>
+        <Button aria-label={t('change', { name: t(id) })} aria-pressed={recording === id} variant={recording === id ? 'primary' : 'ghost'} onclick={() => start(id)} onblur={() => (recording = null)}>
+          {#if recording === id}{t('record')}{:else if keys[id]}<Keys keys={keys[id]} />{:else}{t('unset')}{/if}
+        </Button>
+        <IconButton label={t('clear', { name: t(id) })} disabled={!keys[id]} onclick={() => patch({ hotkeys: { [id]: '' } })}><X /></IconButton>
+      </Field>
+    {/each}
+  </div>
+</Section>
