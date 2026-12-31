@@ -18,6 +18,12 @@ Gebraucht werden Node 22, Rust (stable) und unter Windows die Visual Studio Buil
 `tools/smoke.ps1` installiert ein Setup, startet die App, macht Screenshots und deinstalliert
 wieder. Am besten in einer virtuellen Maschine ausführen.
 
+Die CI führt das auf Windows aus. Ist kein Speicher für Artefakte frei, stehen Setup und Screenshots
+als Base64 im Log, siehe `tools/log-files.ps1`.
+
+Die Vorschau im Browser nimmt Parameter an, zum Beispiel
+`http://localhost:1420/?view=preview&look=papierwerk&empty` für einen Look ohne Daten.
+
 Das Wiki entsteht aus `docs/wiki`. Änderungen gehören dorthin, sonst überschreibt sie der nächste Lauf.
 
 ---
