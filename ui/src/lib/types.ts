@@ -232,7 +232,7 @@ export interface NotificationState { access: 'unknown' | 'allowed' | 'denied' | 
 export const FILE_KINDS = ['folder', 'image', 'video', 'audio', 'document', 'other'] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
 export interface FileHit { name: string; path: string; kind: FileKind; size: number; modifiedAt: number }
-export interface FileIndexState { ready: boolean; scanning: boolean; count: number; scannedAt: number; folders: string[] }
+export interface FileIndexState { ready: boolean; scanning: boolean; /** Some files are missing because there was no more room. */ full: boolean; count: number; scannedAt: number; folders: string[] }
 
 export const BOARD_PAPERS = ['glass', 'dark', 'white', 'blueprint', 'dots'] as const;
 export type BoardPaper = (typeof BOARD_PAPERS)[number];
@@ -244,16 +244,21 @@ export type BoardItem =
   | (Placed & { type: 'stroke'; /** x, y, pressure relative to the item, flat. */ points: number[]; color: string; size: number })
   | (Placed & { type: 'text' | 'sticky'; w: number; text: string; color: string; size: number })
   | (Placed & { type: 'rect' | 'ellipse' | 'arrow'; /** May be negative for arrows. */ w: number; h: number; color: string; size: number; filled: boolean });
-export interface BoardInfo { id: string; name: string; paper: BoardPaper; createdAt: number; updatedAt: number }
+export interface BoardInfo { id: string; name: string; paper: BoardPaper; createdAt: number; updatedAt: number; /** Small picture as data URL, or empty. */ preview: string }
 export interface BoardDoc extends BoardInfo { view: { x: number; y: number; zoom: number }; /** Back to front. */ items: BoardItem[] }
 
 export interface DownloadTools { /** Version, or empty when it is not installed. */ ytdlp: string; ffmpeg: boolean; winget: boolean }
-export interface DownloadInfo { url: string; title: string; uploader: string; site: string; durationSec: number; heights: number[]; live: boolean }
+export interface DownloadInfo {
+  url: string; title: string; uploader: string; site: string; durationSec: number; live: boolean; audioOnly: boolean;
+  /** Descending, empty when unknown. */ heights: number[];
+  /** Those of `heights` that need no conversion for editing programs. */ h264Heights: number[];
+}
 export type DownloadQuality = 'best' | '2160' | '1440' | '1080' | '720' | 'audio';
 export interface Download {
   id: string; url: string; title: string; quality: DownloadQuality;
   state: 'waiting' | 'running' | 'converting' | 'done' | 'failed' | 'cancelled';
-  /** 0..1 */ progress: number; bytesPerSec: number; etaSec: number; path: string; error: string; startedAt: number;
+  /** 0..1, stays 0 while converting without known progress. */ progress: number; bytesPerSec: number; /** 0 when unknown. */ etaSec: number;
+  path: string; /** Code from `problems.ts` or a message of yt-dlp. */ error: string; startedAt: number;
 }
 
 export type FlyoutId = 'clipboard' | 'shelf' | 'mixer' | 'palette' | 'quick';

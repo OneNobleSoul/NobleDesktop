@@ -39,7 +39,13 @@ function node() {
   });
 }
 
-const packages = [...node(), ...rust()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+/** The network that finds the subject of a picture. It is part of the program file. */
+function models() {
+  const dir = 'src-tauri/models';
+  return [{ name: 'U2-Netp', version: 'rembg v0.0.0', license: 'Apache-2.0', url: 'https://github.com/xuebinqin/U-2-Net', texts: [readFileSync(join(dir, 'u2netp.LICENSE.txt'), 'utf8').trim()], kind: 'Modell' }];
+}
+
+const packages = [...node(), ...rust(), ...models()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
 const refused = packages.filter((p) => !allowed(p.license));
 if (refused.length) {
   console.error('Lizenz prüfen:', refused.map((p) => `${p.name} (${p.license || 'keine Angabe'})`).join(', '));
@@ -54,7 +60,7 @@ const line = '='.repeat(80);
 const file = 'src-tauri/licenses/THIRD_PARTY_LICENSES.txt';
 if (!existsSync(dirname(file))) mkdirSync(dirname(file));
 writeFileSync(file, `${[
-  'NobleDesktop contains the following software and fonts.',
+  'NobleDesktop contains the following software, fonts and one trained network.',
   ...[...byText].map(([text, names]) => `${line}\n${names.join(', ')}\n${line}\n\n${text}`),
   ...(missing.length ? [`${line}\nPackages without a license file of their own\n${line}\n\n${missing.map((p) => `${p.name} ${p.version}: ${p.license} ${p.url}`).join('\n')}`] : []),
 ].join('\n\n')}\n`);
@@ -65,6 +71,6 @@ writeFileSync('THIRD_PARTY.md', `# Lizenzen der Bestandteile
 Erzeugt mit \`node tools/licenses.mjs\`. Die vollständigen Texte stehen in
 [${file}](${file}) und liegen der installierten App bei.
 
-${['Schrift', 'Oberfläche', 'Rust'].map((kind) => `## ${kind === 'Schrift' ? 'Schriften' : kind}\n\n| Name | Version | Lizenz |\n| --- | --- | --- |\n${table(kind)}`).join('\n\n')}
+${Object.entries({ Schrift: 'Schriften', Oberfläche: 'Oberfläche', Modell: 'Modell zum Freistellen', Rust: 'Rust' }).map(([kind, title]) => `## ${title}\n\n| Name | Version | Lizenz |\n| --- | --- | --- |\n${table(kind)}`).join('\n\n')}
 `);
 console.log(`${packages.length} Pakete, ${byText.size} Lizenztexte, ${missing.length} ohne eigene Datei`);

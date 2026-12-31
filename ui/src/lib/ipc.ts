@@ -213,6 +213,8 @@ export interface Events {
   notifications: NotificationState;
   files: FileIndexState;
   'board:inbox': null;
+  /** A board was saved or deleted. */
+  boards: null;
   downloads: Download[];
   stats: SystemStats;
   focus: FocusState;

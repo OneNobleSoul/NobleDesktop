@@ -42,7 +42,7 @@ vec3 scene(vec2 uv, vec2 p, float t) {
   float below = top + blade - q.y;
   vec3 dusk = mix(cLeaf * 0.2, blend(cDeep, cLeaf, 0.12), uDark);
   vec3 grass = blend(blend(cLeaf, dusk, 0.35), dusk, smoothstep(0.0, 0.32, below));
-  grass = blend(grass, blend(cLeaf, cGlow, 0.35), 0.4 * exp(-below * 26.0) * (0.35 + wind));
+  grass = blend(grass, blend(cLeaf, cGlow, 0.35), 0.4 * exp(-max(below, 0.0) * 26.0) * (0.35 + wind));
 
   // The tree. Trunk first, then clouds of blossom from back to front. The grass covers its foot.
   vec2 w = vec2(x, q.y + 0.235);

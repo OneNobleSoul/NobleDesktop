@@ -41,6 +41,8 @@ export function createMock(): Backend {
 
   const today = new Date();
   const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  /** Counts of a habit, one digit per day from today backwards. */
+  const log = (counts: string) => Object.fromEntries([...counts].map((n, i) => [iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - i)), Number(n)]));
 
   const store: { [K in keyof Collections]: Collections[K][] } = {
     tasks: [
@@ -49,8 +51,16 @@ export function createMock(): Backend {
       { id: 't3', title: 'Einkaufen: Kaffee, Brot', done: false, due: '', order: 3, createdAt: now, doneAt: 0 },
     ],
     notes: [
-      { id: 'n1', title: 'Ideen', body: '# Ideen\n\n- Look für den Herbst\n- **Dock** links ausprobieren\n', color: '', pinned: true, createdAt: now, updatedAt: now, day: iso(today), stage: 'doing', cover: 'scene:sakuraHills:7' },
+      { id: 'n1', title: 'Ideen', body: '# Ideen\n\n- Look für den Herbst\n- **Dock** links ausprobieren\n', color: '', pinned: true, createdAt: now, updatedAt: now, day: iso(today), stage: 'doing', cover: 'scene:sakuraHill:7' },
       { id: 'n2', title: 'WLAN Werkstatt', body: 'Router steht hinter dem Regal.', color: '', pinned: false, createdAt: now - 864e5, updatedAt: now - 864e5, day: '', stage: 'none', cover: '' },
+      ...([
+        ['n3', 'Wanderung um den See', 'Route laden, Thermoskanne einpacken.', 1, 'ready', 'scene:autumnLake:9'],
+        ['n4', 'Geburtstag vorbereiten', '- [x] Kerzen\n- [ ] Kuchen', -1, 'doing', 'scene:candle:12'],
+        ['n5', 'Regal bauen', '', null, 'idea', 'scene:paperFolds:5'],
+      ] as const).map(([id, title, body, days, stage, cover], i) => ({
+        id, title, body, color: '', pinned: false, createdAt: now - (i + 2) * 864e5, updatedAt: now - (i + 2) * 864e5,
+        day: days === null ? '' : iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() + days)), stage, cover,
+      })),
     ],
     reminders: [{ id: 'r1', text: 'Wasser trinken', at: `${iso(today)}T15:00`, repeat: 'weekdays', enabled: true, lastFired: 0 }],
     reading: [
@@ -62,9 +72,9 @@ export function createMock(): Backend {
       { id: 's2', name: 'Fotos', path: 'C:\\Users\\Demo\\Pictures\\Fotos', isDir: true, size: 0, addedAt: now, exists: true },
     ],
     habits: [
-      { id: 'water', title: 'Wasser', icon: 'drop', color: '', goal: 8, log: { [iso(today)]: 5 }, order: 1, createdAt: now },
-      { id: 'h1', title: 'Lesen', icon: 'heart', color: '#f5a65b', goal: 1, log: { [iso(today)]: 1 }, order: 2, createdAt: now },
-      { id: 'h2', title: 'Rücken dehnen', icon: 'star', color: '#a48bf5', goal: 1, log: {}, order: 3, createdAt: now },
+      { id: 'water', title: 'Wasser', icon: 'drop', color: '#6ba6f0', goal: 8, log: log('588678885788865888768885588788'), order: 1, createdAt: now },
+      { id: 'h1', title: 'Lesen', icon: 'heart', color: '#f5a65b', goal: 1, log: log('111110111011111100110111101111'), order: 2, createdAt: now },
+      { id: 'h2', title: 'Rücken dehnen', icon: 'star', color: '#a48bf5', goal: 1, log: log('011010110101001101011010010110'), order: 3, createdAt: now },
     ],
   };
 

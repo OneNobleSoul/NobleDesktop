@@ -61,7 +61,7 @@
   .search { height: 34px; margin: 0 12px 0 2px; padding: 0 10px; background: rgb(var(--bg-rgb) / 0.4); box-shadow: inset 0 0 0 1px var(--line); color: rgb(var(--text-rgb) / 0.8); }
   .search:hover { background: rgb(var(--bg-rgb) / 0.6); color: var(--text); }
   kbd { margin-left: auto; font: inherit; font-size: 12px; opacity: 0.75; }
-  @media (max-height: 720px) {
+  @media (max-height: 800px) {
     .list { gap: 8px; }
     .link { height: 29px; }
     h2 { padding-bottom: 1px; }
