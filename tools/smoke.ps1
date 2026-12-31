@@ -27,6 +27,7 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, IntPtr extra);
   struct Point { public int X, Y; }
@@ -55,7 +56,11 @@ public static class Win {
     }, IntPtr.Zero);
     return count;
   }
-  public static bool ClickReachesUs(uint pid, int x, int y) { return Owns(WindowFromPoint(new Point { X = x, Y = y }), pid); }
+  // A topmost window of ours that takes clicks lies at this point.
+  public static bool Above(uint pid, int x, int y) {
+    IntPtr top = GetAncestor(WindowFromPoint(new Point { X = x, Y = y }), 2);
+    return Owns(top, pid) && (GetWindowLong(top, -20) & 8) != 0;
+  }
   public static string Under(int x, int y) { return Describe(WindowFromPoint(new Point { X = x, Y = y }), "under " + x + "," + y); }
   public static void MoveTo(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, IntPtr.Zero); }
   public static void Click() { mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
@@ -112,12 +117,40 @@ if ($app) {
   foreach ($x in 12, 500) { Say "  $([Win]::Under($x, 420))" }
 }
 
-foreach ($step in @(@('2-look', '--look papierwerk'), @('3-palette', '--flyout palette'), @('4-clipboard', '--flyout clipboard'), @('5-hub', '--hub'))) {
+# The bar at the top edge opens when the pointer rests there and closes when it leaves.
+if ($app) {
+  $middle = [int]([System.Windows.Forms.SystemInformation]::PrimaryMonitorSize.Width / 2)
+  $shell.MinimizeAll()
+  Start-Sleep 2
+  [Win]::MoveTo($middle, 300)
+  Start-Sleep 1
+  Check 'closed island lets clicks through' (-not [Win]::Above($app.Id, $middle, 90))
+  [Win]::MoveTo($middle, 0)
+  Start-Sleep 2
+  Say "  $([Win]::Under($middle, 90))"
+  Shot '1-island'
+  Check 'island opens at the top edge' ([Win]::Above($app.Id, $middle, 90))
+  [Win]::MoveTo($middle, 500)
+  Start-Sleep 2
+  Check 'island closes again' (-not [Win]::Above($app.Id, $middle, 90))
+}
+
+$found = "$([Environment]::GetFolderPath('MyDocuments'))\Rauchprobe.txt"
+Set-Content $found 'smoke'
+foreach ($step in @(@('2-look', '--look papierwerk'), @('3-palette', '--flyout palette'), @('4-clipboard', '--flyout clipboard'), @('4-quick', '--flyout quick'), @('5-hub', '--hub'))) {
   Start-Process $exe $step[1] -Wait
   Start-Sleep 8
   Shot $step[0]
   Check "alive after $($step[1])" ($null -ne (App))
 }
+# Finds a file by its name, once the index had time to notice it.
+Start-Process $exe '--flyout palette' -Wait
+Start-Sleep 5
+[System.Windows.Forms.SendKeys]::SendWait('rauchprobe')
+Start-Sleep 3
+Shot '3-files'
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+Remove-Item $found
 # Types into the task widget of this look. Its place belongs to a screen of 1024 x 768.
 $screen = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
 if ($screen.Width -eq 1024 -and $screen.Height -eq 768) {
@@ -165,7 +198,7 @@ $settings | ConvertTo-Json -Depth 20 | Set-Content $file
 Start-Process $exe '--autostart'
 Start-Sleep 12
 Check 'starts after the update' ($null -ne (App))
-foreach ($page in 'looks', 'cleanup', 'disk', 'apps', 'settings') {
+foreach ($page in 'looks', 'notes', 'board', 'downloads', 'focus', 'cleanup', 'disk', 'apps', 'settings') {
   Start-Process $exe "--hub $page" -Wait
   Start-Sleep 7
   Shot "6-$page"
