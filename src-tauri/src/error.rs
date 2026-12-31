@@ -7,6 +7,8 @@ pub enum AppError {
     #[error(transparent)]
     Core(#[from] noble_core::CoreError),
     #[error(transparent)]
+    Image(#[from] noble_image::ImageError),
+    #[error(transparent)]
     Win(#[from] noble_win::WinError),
     #[error(transparent)]
     Tauri(#[from] tauri::Error),

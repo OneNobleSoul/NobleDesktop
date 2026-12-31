@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/noble-core", "crates/noble-win", "src-tauri"]
+members = ["crates/noble-core", "crates/noble-image", "crates/noble-win", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ repository = "https://github.com/OneNobleSoul/NobleDesktop"
 
 [workspace.dependencies]
 noble-core = { path = "crates/noble-core" }
+noble-image = { path = "crates/noble-image" }
 noble-win = { path = "crates/noble-win" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
