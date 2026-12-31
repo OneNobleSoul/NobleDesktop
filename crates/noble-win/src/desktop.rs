@@ -1,1 +1,747 @@
+//! Places our windows on the desktop: behind the icons, directly above them or on top of
+//! everything.
+//!
+//! Windows has no official way to draw behind the desktop icons. Every wallpaper app uses the
+//! undocumented message `0x052C`, which makes Explorer split the desktop in layers. There are
+//! two results, and [`attach_wallpaper`] supports both:
+//!
+//! ```text
+//! Windows 10 to 11 23H2                   Windows 11 24H2 and newer
+//! WorkerW                                 Progman (has no picture of its own)
+//!   SHELLDLL_DefView    the icons           SHELLDLL_DefView    the icons
+//! WorkerW               our parent          our window          has to be layered
+//! Progman                                   WorkerW             draws the static wallpaper
+//! ```
+//!
+//! All windows passed in here have to belong to the calling thread. The manifest of the app has
+//! to list Windows 10 as supported, because child windows cannot be layered otherwise.
+//!
+//! Explorer destroys our windows together with its own when it restarts. Check [`is_attached`]
+//! and [`is_desk_window`] when [`taskbar_created_message`] arrives, and create them again.
 
+use crate::monitors::Rect;
+use crate::Result;
+
+/// Puts a window behind the desktop icons, or moves it when it is already there.
+/// `area` is the monitor in physical pixels.
+pub fn attach_wallpaper(hwnd: isize, area: &Rect) -> Result<()> {
+    imp::attach_wallpaper(hwnd, area)
+}
+
+/// Turns the wallpaper back into a hidden top-level window and shows the static wallpaper.
+pub fn detach_wallpaper(hwnd: isize) -> Result<()> {
+    imp::detach_wallpaper(hwnd)
+}
+
+/// False when the window is not or no longer drawn directly behind the icons, for example
+/// after Explorer restarted or rebuilt the desktop. Call [`attach_wallpaper`] again then.
+pub fn is_attached(hwnd: isize) -> bool {
+    imp::is_attached(hwnd)
+}
+
+/// Makes Windows draw its own wallpaper again, which removes the last frame of ours.
+pub fn refresh_static_wallpaper() -> Result<()> {
+    imp::refresh_static_wallpaper()
+}
+
+/// Puts a window above the icons and below all apps, without a taskbar button. It belongs to
+/// the desktop, so it stays visible when Win+D brings the desktop to the front.
+///
+/// The desktop is rebuilt by the first [`attach_wallpaper`], so call this after it.
+pub fn make_desk_window(hwnd: isize, area: &Rect) -> Result<()> {
+    imp::make_desk_window(hwnd, area)
+}
+
+/// False when the window does not or no longer belong to the current desktop. Call
+/// [`make_desk_window`] again then.
+pub fn is_desk_window(hwnd: isize) -> bool {
+    imp::is_desk_window(hwnd)
+}
+
+/// Puts a window above everything else. It never takes the focus and lets clicks through
+/// until [`set_click_through`] says otherwise.
+pub fn make_overlay_window(hwnd: isize, area: &Rect) -> Result<()> {
+    imp::make_overlay_window(hwnd, area)
+}
+
+/// Decides whether the mouse reaches the window or what is behind it.
+pub fn set_click_through(hwnd: isize, on: bool) -> Result<()> {
+    imp::set_click_through(hwnd, on)
+}
+
+/// Explorer sends this message to all top-level windows after it (re)started. 0 outside of
+/// Windows.
+pub fn taskbar_created_message() -> u32 {
+    imp::taskbar_created_message()
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use super::{Rect, Result};
+    use crate::WinError;
+
+    pub fn attach_wallpaper(_: isize, _: &Rect) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn detach_wallpaper(_: isize) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn is_attached(_: isize) -> bool {
+        false
+    }
+
+    pub fn refresh_static_wallpaper() -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn make_desk_window(_: isize, _: &Rect) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn is_desk_window(_: isize) -> bool {
+        false
+    }
+
+    pub fn make_overlay_window(_: isize, _: &Rect) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn set_click_through(_: isize, _: bool) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn taskbar_created_message() -> u32 {
+        0
+    }
+}
+
+#[cfg(windows)]
+mod imp {
+    use super::{Rect, Result};
+    use crate::appwindows::{ex_style, process_id, window};
+    use crate::WinError;
+    use std::iter::successors;
+    use std::thread::sleep;
+    use std::time::Duration;
+    use windows::core::{w, Error, PCWSTR};
+    use windows::Win32::Foundation::{SetLastError, COLORREF, ERROR_SUCCESS, HWND, LPARAM, POINT, WPARAM};
+    use windows::Win32::Graphics::Gdi::MapWindowPoints;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, FindWindowW, GetAncestor, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, RegisterWindowMessageW,
+        SendMessageTimeoutW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW,
+        GA_PARENT, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, GW_OWNER, HWND_BOTTOM, HWND_TOP, HWND_TOPMOST,
+        LWA_ALPHA, SET_WINDOW_POS_FLAGS, SMTO_ABORTIFHUNG, SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_SHOWWINDOW, SW_HIDE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION,
+        WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+    };
+
+    const PROGMAN: PCWSTR = w!("Progman");
+    const WORKER: PCWSTR = w!("WorkerW");
+    const ICONS: PCWSTR = w!("SHELLDLL_DefView");
+    const SPLIT_DESKTOP: u32 = 0x052C;
+    const SHOW_IN_PLACE: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_SHOWWINDOW.0 | SWP_FRAMECHANGED.0);
+    const ONLY_ORDER: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_NOMOVE.0 | SWP_NOSIZE.0);
+
+    /// Where the desktop icons live and what belongs behind them.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Desktop {
+        /// Up to Windows 11 23H2: an empty top-level window right behind the icons.
+        Split { icon_host: HWND, worker: HWND },
+        /// Windows 11 24H2 and newer: everything is a child of Progman.
+        Raised { progman: HWND, icons: HWND },
+    }
+
+    impl Desktop {
+        /// The window that becomes the parent of our wallpaper.
+        fn wallpaper_parent(self) -> HWND {
+            match self {
+                Self::Split { worker, .. } => worker,
+                Self::Raised { progman, .. } => progman,
+            }
+        }
+    }
+
+    pub fn attach_wallpaper(hwnd: isize, area: &Rect) -> Result<()> {
+        let window = window(hwnd)?;
+        let progman = progman().ok_or_else(no_desktop)?;
+        place_behind_icons(window, split(progman)?, area)
+    }
+
+    pub fn detach_wallpaper(hwnd: isize) -> Result<()> {
+        let window = window(hwnd)?;
+        // SAFETY: the function accepts any handle. Hiding first avoids a flash on top of the apps.
+        let _ = unsafe { ShowWindow(window, SW_HIDE) };
+        if style(window).contains(WS_CHILD) {
+            // SAFETY: `None` makes it a top-level window again.
+            unsafe { SetParent(window, None) }.map_err(WinError::api("SetParent"))?;
+            change_style(window, |style| (style & !WS_CHILD) | WS_POPUP)?;
+        }
+        refresh_static_wallpaper()
+    }
+
+    pub fn is_attached(hwnd: isize) -> bool {
+        match (window(hwnd), progman().and_then(current)) {
+            (Ok(window), Some(desktop)) => is_behind_icons(window, desktop),
+            _ => false,
+        }
+    }
+
+    pub fn refresh_static_wallpaper() -> Result<()> {
+        // On the raised desktop nothing of ours remains, and this call would rebuild the desktop.
+        if matches!(progman().and_then(current), Some(Desktop::Raised { .. })) {
+            return Ok(());
+        }
+        let keep_registry = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
+        // SAFETY: without a path Windows loads the wallpaper it already knows.
+        unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, None, keep_registry) }.map_err(WinError::api("SystemParametersInfoW"))
+    }
+
+    pub fn make_desk_window(hwnd: isize, area: &Rect) -> Result<()> {
+        make_desk_window_of(window(hwnd)?, progman().and_then(icon_host), area)
+    }
+
+    pub fn is_desk_window(hwnd: isize) -> bool {
+        match (window(hwnd), progman().and_then(icon_host)) {
+            (Ok(window), Some(host)) => owner(window) == Some(host),
+            (Ok(_), None) => true,
+            _ => false,
+        }
+    }
+
+    pub fn make_overlay_window(hwnd: isize, area: &Rect) -> Result<()> {
+        let window = window(hwnd)?;
+        make_layered(window)?;
+        change_ex_style(window, |style| helper_style(style) | WS_EX_TRANSPARENT)?;
+        set_position(window, HWND_TOPMOST, area, SHOW_IN_PLACE)
+    }
+
+    pub fn set_click_through(hwnd: isize, on: bool) -> Result<()> {
+        let window = window(hwnd)?;
+        if on {
+            // Only layered windows pass clicks on to other processes.
+            make_layered(window)?;
+        }
+        change_ex_style(window, |style| {
+            if on {
+                style | WS_EX_TRANSPARENT
+            } else {
+                style & !WS_EX_TRANSPARENT
+            }
+        })
+    }
+
+    pub fn taskbar_created_message() -> u32 {
+        // SAFETY: the name is a static, NUL terminated string.
+        unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }
+    }
+
+    fn no_desktop() -> WinError {
+        WinError::Invalid("the desktop of Explorer was not found".into())
+    }
+
+    fn progman() -> Option<HWND> {
+        // SAFETY: the class name is a static, NUL terminated string.
+        unsafe { FindWindowW(PROGMAN, None) }.ok()
+    }
+
+    /// Asks Explorer for the layered desktop and waits until it is there.
+    fn split(progman: HWND) -> Result<Desktop> {
+        // SAFETY: the message carries numbers only. A hung Explorer costs a second at most.
+        unsafe { SendMessageTimeoutW(progman, SPLIT_DESKTOP, WPARAM(0xD), LPARAM(1), SMTO_ABORTIFHUNG, 1000, None) };
+        for _ in 0..20 {
+            match current(progman) {
+                Some(split @ Desktop::Split { .. }) => return Ok(split),
+                Some(raised) if ex_style(progman).contains(WS_EX_NOREDIRECTIONBITMAP) => return Ok(raised),
+                // The icons may still be on their way from Progman into their own window.
+                _ => sleep(Duration::from_millis(25)),
+            }
+        }
+        current(progman).ok_or_else(no_desktop)
+    }
+
+    /// The layers as they are right now, `None` when the desktop is not split.
+    fn current(progman: HWND) -> Option<Desktop> {
+        if let Some(icons) = child(progman, ICONS) {
+            return Some(Desktop::Raised { progman, icons });
+        }
+        let icon_host = icon_worker(progman)?;
+        let worker = next_worker(Some(icon_host))?;
+        Some(Desktop::Split { icon_host, worker })
+    }
+
+    /// The top-level window that contains the icons.
+    fn icon_host(progman: HWND) -> Option<HWND> {
+        match child(progman, ICONS) {
+            Some(_) => Some(progman),
+            None => icon_worker(progman),
+        }
+    }
+
+    /// Old file dialogs contain the same icon view, so only windows of Explorer's desktop count.
+    fn icon_worker(progman: HWND) -> Option<HWND> {
+        let explorer = process_id(progman);
+        // The limit guards against windows that change their order while we look at them.
+        successors(next_worker(None), |previous| next_worker(Some(*previous)))
+            .take(500)
+            .find(|worker| process_id(*worker) == explorer && child(*worker, ICONS).is_some())
+    }
+
+    fn next_worker(after: Option<HWND>) -> Option<HWND> {
+        // SAFETY: the class name is a static, NUL terminated string. A stale handle is an error.
+        unsafe { FindWindowExW(None, after, WORKER, None) }.ok()
+    }
+
+    fn child(parent: HWND, class: PCWSTR) -> Option<HWND> {
+        // SAFETY: only called with the static class names above.
+        unsafe { FindWindowExW(Some(parent), None, class, None) }.ok()
+    }
+
+    fn place_behind_icons(window: HWND, desktop: Desktop, area: &Rect) -> Result<()> {
+        change_ex_style(window, helper_style)?;
+        let parent = desktop.wallpaper_parent();
+        if parent_of(window) != parent {
+            if matches!(desktop, Desktop::Raised { .. }) {
+                // The raised desktop only draws layered children.
+                make_layered(window)?;
+            }
+            // Windows expects the child style before the parent changes.
+            let frame = WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+            change_style(window, |style| (style & !frame) | WS_CHILD)?;
+            // SAFETY: both handles were checked. The result is not reliable for windows that had no parent.
+            let result = unsafe { SetParent(window, Some(parent)) };
+            if parent_of(window) != parent {
+                return Err(WinError::api("SetParent")(result.err().unwrap_or_else(Error::from_thread)));
+            }
+        }
+        let above = match desktop {
+            Desktop::Split { .. } => HWND_TOP,
+            Desktop::Raised { icons, .. } => icons,
+        };
+        set_position(window, above, &relative_to(parent, area), SHOW_IN_PLACE)?;
+        if let Desktop::Raised { progman, .. } = desktop {
+            keep_static_wallpaper_below(progman)?;
+        }
+        Ok(())
+    }
+
+    /// Explorer sometimes creates its wallpaper window again and leaves it in front of ours.
+    fn keep_static_wallpaper_below(progman: HWND) -> Result<()> {
+        match child(progman, WORKER) {
+            Some(worker) => set_position(worker, HWND_BOTTOM, &Rect::default(), ONLY_ORDER),
+            None => Ok(()),
+        }
+    }
+
+    fn is_behind_icons(window: HWND, desktop: Desktop) -> bool {
+        if parent_of(window) != desktop.wallpaper_parent() {
+            return false;
+        }
+        let Desktop::Raised { progman, icons } = desktop else {
+            return true;
+        };
+        let layers = children(progman);
+        let position = |layer: HWND| layers.iter().position(|w| *w == layer);
+        let ours = position(window);
+        let above_static = child(progman, WORKER).is_none_or(|worker| ours < position(worker));
+        position(icons) < ours && above_static
+    }
+
+    /// Direct children from front to back.
+    fn children(parent: HWND) -> Vec<HWND> {
+        // SAFETY: the function accepts any handle, a stale one ends the iteration.
+        let first = unsafe { GetWindow(parent, GW_CHILD) }.ok();
+        // SAFETY: as above.
+        successors(first, |previous| unsafe { GetWindow(*previous, GW_HWNDNEXT) }.ok())
+            .take(500)
+            .collect()
+    }
+
+    fn make_desk_window_of(window: HWND, desktop: Option<HWND>, area: &Rect) -> Result<()> {
+        change_ex_style(window, helper_style)?;
+        if let Some(desktop) = desktop {
+            // Owned windows always stay in front of their owner, even when Win+D raises it.
+            set_long(window, GWLP_HWNDPARENT, desktop.0 as isize)?;
+        }
+        set_position(window, HWND_BOTTOM, area, SHOW_IN_PLACE)
+    }
+
+    fn owner(window: HWND) -> Option<HWND> {
+        // SAFETY: the function accepts any handle.
+        unsafe { GetWindow(window, GW_OWNER) }.ok()
+    }
+
+    fn parent_of(window: HWND) -> HWND {
+        // SAFETY: the function accepts any handle.
+        unsafe { GetAncestor(window, GA_PARENT) }
+    }
+
+    /// No taskbar button and no focus on click.
+    fn helper_style(style: WINDOW_EX_STYLE) -> WINDOW_EX_STYLE {
+        (style & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+    }
+
+    /// A layered window stays invisible until it has an opacity, so both belong together.
+    fn make_layered(window: HWND) -> Result<()> {
+        change_ex_style(window, |style| style | WS_EX_LAYERED)?;
+        // SAFETY: the function accepts any handle, the results are not needed.
+        if unsafe { GetLayeredWindowAttributes(window, None, None, None) }.is_ok() {
+            return Ok(());
+        }
+        // SAFETY: the function accepts any handle.
+        unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA) }.map_err(WinError::api("SetLayeredWindowAttributes"))
+    }
+
+    fn style(window: HWND) -> WINDOW_STYLE {
+        // SAFETY: the function accepts any handle.
+        WINDOW_STYLE(unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32)
+    }
+
+    fn change_style(window: HWND, change: impl FnOnce(WINDOW_STYLE) -> WINDOW_STYLE) -> Result<()> {
+        set_long(window, GWL_STYLE, change(style(window)).0 as isize)
+    }
+
+    fn change_ex_style(window: HWND, change: impl FnOnce(WINDOW_EX_STYLE) -> WINDOW_EX_STYLE) -> Result<()> {
+        set_long(window, GWL_EXSTYLE, change(ex_style(window)).0 as isize)
+    }
+
+    fn set_long(window: HWND, index: WINDOW_LONG_PTR_INDEX, value: isize) -> Result<()> {
+        // SAFETY: only used for styles and the owner, which are plain values for Windows. The
+        // return value 0 is only an error when it comes with an error code.
+        let error = unsafe {
+            SetLastError(ERROR_SUCCESS);
+            (SetWindowLongPtrW(window, index, value) == 0).then(Error::from_thread)
+        };
+        match error {
+            Some(e) if e.code().is_err() => Err(WinError::api("SetWindowLongPtrW")(e)),
+            _ => Ok(()),
+        }
+    }
+
+    fn set_position(window: HWND, after: HWND, area: &Rect, flags: SET_WINDOW_POS_FLAGS) -> Result<()> {
+        // SAFETY: the function accepts any handle.
+        unsafe { SetWindowPos(window, Some(after), area.x, area.y, area.w, area.h, flags) }.map_err(WinError::api("SetWindowPos"))
+    }
+
+    /// The desktop windows start at the leftmost monitor, not at the primary one.
+    fn relative_to(parent: HWND, area: &Rect) -> Rect {
+        let mut corners = [
+            POINT { x: area.x, y: area.y },
+            POINT {
+                x: area.right(),
+                y: area.bottom(),
+            },
+        ];
+        // SAFETY: the slice is valid for the duration of the call.
+        unsafe { MapWindowPoints(None, Some(parent), &mut corners) };
+        Rect::new(corners[0].x, corners[0].y, corners[1].x - corners[0].x, corners[1].y - corners[0].y)
+    }
+
+    /// Explorer is replaced by windows of this process with the same class names and layout.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::appwindows::testing::{desktop_lock, pump, TestWindow};
+        use std::cell::Cell;
+        use windows::Win32::Foundation::LRESULT;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CallWindowProcW, DestroyWindow, GetWindowRect, IsWindow, IsWindowVisible, WindowFromPoint, GWLP_WNDPROC, WNDPROC,
+            WS_CLIPCHILDREN, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
+        };
+
+        const MONITOR: Rect = Rect::new(100, 50, 640, 480);
+
+        thread_local! {
+            static ORIGINAL_PROC: Cell<WNDPROC> = const { Cell::new(None) };
+        }
+
+        struct FakeExplorer {
+            progman: TestWindow,
+            icons: HWND,
+        }
+
+        impl FakeExplorer {
+            /// The desktop does not start at the primary monitor, like with a monitor on the left.
+            const AREA: Rect = Rect::new(-200, -100, 1400, 800);
+
+            fn new(style: WINDOW_EX_STYLE, split: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT) -> Self {
+                let progman = TestWindow::create("Progman", "", Self::AREA, WS_POPUP | WS_CLIPCHILDREN, style, None);
+                let icons = child_of(progman.0, "SHELLDLL_DefView");
+                // SAFETY: replaces the window procedure with a function of the right type.
+                let original = unsafe { SetWindowLongPtrW(progman.0, GWLP_WNDPROC, split as usize as isize) };
+                // SAFETY: Windows returned the previous window procedure.
+                ORIGINAL_PROC.set(unsafe { std::mem::transmute::<isize, WNDPROC>(original) });
+                progman.show();
+                Self { progman, icons }
+            }
+
+            /// Windows 10 to Windows 11 23H2.
+            fn classic() -> Self {
+                Self::new(WINDOW_EX_STYLE(0), split_classic)
+            }
+
+            /// Windows 11 24H2 and newer.
+            fn raised() -> Self {
+                Self::new(WS_EX_NOREDIRECTIONBITMAP, split_raised)
+            }
+        }
+
+        fn child_of(parent: HWND, class: &str) -> HWND {
+            let area = Rect::new(0, 0, FakeExplorer::AREA.w, FakeExplorer::AREA.h);
+            let child = TestWindow::create(class, "", area, WS_CHILD, WINDOW_EX_STYLE(0), Some(parent));
+            child.show();
+            // The parent destroys it.
+            let handle = child.0;
+            std::mem::forget(child);
+            handle
+        }
+
+        fn worker(area: Rect) -> HWND {
+            let worker = TestWindow::new("WorkerW", "", area, WS_POPUP);
+            let handle = worker.0;
+            std::mem::forget(worker);
+            handle
+        }
+
+        /// Moves the icons into a new top-level window and creates an empty one behind it.
+        unsafe extern "system" fn split_classic(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            if message == SPLIT_DESKTOP {
+                if let Some(icons) = child(window, ICONS) {
+                    let (behind, host) = (worker(FakeExplorer::AREA), worker(FakeExplorer::AREA));
+                    // SAFETY: all windows exist.
+                    unsafe { SetParent(icons, Some(host)) }.unwrap();
+                    set_position(host, HWND_BOTTOM, &Rect::default(), ONLY_ORDER).unwrap();
+                    set_position(behind, HWND_BOTTOM, &Rect::default(), ONLY_ORDER).unwrap();
+                    set_position(window, HWND_BOTTOM, &Rect::default(), ONLY_ORDER).unwrap();
+                }
+            }
+            // SAFETY: passes the arguments on to the previous window procedure.
+            unsafe { CallWindowProcW(ORIGINAL_PROC.get(), window, message, w, l) }
+        }
+
+        /// Creates the window that draws the static wallpaper below the icons.
+        unsafe extern "system" fn split_raised(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            if message == SPLIT_DESKTOP && (w.0, l.0) == (0xD, 1) && child(window, WORKER).is_none() {
+                set_position(child_of(window, "WorkerW"), HWND_BOTTOM, &Rect::default(), ONLY_ORDER).unwrap();
+            }
+            // SAFETY: passes the arguments on to the previous window procedure.
+            unsafe { CallWindowProcW(ORIGINAL_PROC.get(), window, message, w, l) }
+        }
+
+        fn wallpaper() -> TestWindow {
+            TestWindow::new("NobleWallpaper", "Wallpaper", Rect::new(0, 0, 200, 200), WS_OVERLAPPEDWINDOW)
+        }
+
+        fn screen_rect(window: HWND) -> Rect {
+            let mut rect = Default::default();
+            // SAFETY: the pointer is valid for the duration of the call.
+            unsafe { GetWindowRect(window, &mut rect) }.unwrap();
+            rect.into()
+        }
+
+        fn visible(window: HWND) -> bool {
+            // SAFETY: the function accepts any handle.
+            unsafe { IsWindowVisible(window) }.as_bool()
+        }
+
+        #[test]
+        fn classic_desktop_gets_the_wallpaper_in_the_window_behind_the_icons() {
+            let _desktop = desktop_lock();
+            let explorer = FakeExplorer::classic();
+            let desktop = split(explorer.progman.0).unwrap();
+            let Desktop::Split { icon_host, worker } = desktop else {
+                panic!("{desktop:?}")
+            };
+            assert_eq!(child(icon_host, ICONS), Some(explorer.icons));
+            assert_eq!(child(worker, ICONS), None);
+
+            let window = wallpaper();
+            assert!(!is_behind_icons(window.0, desktop));
+            place_behind_icons(window.0, desktop, &MONITOR).unwrap();
+            assert!(is_behind_icons(window.0, desktop));
+            assert_eq!(parent_of(window.0), worker);
+            assert_eq!(screen_rect(window.0), MONITOR);
+            assert!(visible(window.0));
+            assert!(style(window.0).contains(WS_CHILD) && !style(window.0).contains(WS_CAPTION) && !style(window.0).contains(WS_POPUP));
+            assert!(ex_style(window.0).contains(WS_EX_NOACTIVATE) && !ex_style(window.0).contains(WS_EX_LAYERED));
+
+            // Asking again changes nothing, and moving works while attached.
+            assert_eq!(split(explorer.progman.0).unwrap(), desktop);
+            let moved = Rect::new(-200, -100, 800, 600);
+            place_behind_icons(window.0, desktop, &moved).unwrap();
+            assert_eq!(screen_rect(window.0), moved);
+
+            // Explorer restarts and takes everything inside of its windows with it.
+            // SAFETY: the window belongs to this thread.
+            unsafe { DestroyWindow(worker) }.unwrap();
+            assert_eq!(current(explorer.progman.0).filter(|now| is_behind_icons(window.0, *now)), None);
+            // SAFETY: the function accepts any handle.
+            assert!(!unsafe { IsWindow(Some(window.0)) }.as_bool());
+            assert!(!super::super::is_attached(window.id()));
+            // SAFETY: the window belongs to this thread.
+            unsafe { DestroyWindow(icon_host) }.unwrap();
+        }
+
+        #[test]
+        fn raised_desktop_gets_the_wallpaper_between_icons_and_static_wallpaper() {
+            let _desktop = desktop_lock();
+            let explorer = FakeExplorer::raised();
+            let progman = explorer.progman.0;
+            let desktop = split(progman).unwrap();
+            assert_eq!(
+                desktop,
+                Desktop::Raised {
+                    progman,
+                    icons: explorer.icons
+                }
+            );
+
+            let (first, second) = (wallpaper(), wallpaper());
+            place_behind_icons(first.0, desktop, &MONITOR).unwrap();
+            place_behind_icons(second.0, desktop, &Rect::new(740, 50, 300, 200)).unwrap();
+            let static_wallpaper = child(progman, WORKER).unwrap();
+            assert_eq!(children(progman), [explorer.icons, second.0, first.0, static_wallpaper]);
+            assert_eq!(screen_rect(first.0), MONITOR);
+            for window in [&first, &second] {
+                assert!(is_behind_icons(window.0, desktop));
+                assert!(style(window.0).contains(WS_CHILD));
+                assert!(ex_style(window.0).contains(WS_EX_LAYERED));
+                let mut alpha = 0;
+                // SAFETY: the pointer is valid for the duration of the call.
+                unsafe { GetLayeredWindowAttributes(window.0, None, Some(&mut alpha), None) }.unwrap();
+                assert_eq!(alpha, 255);
+            }
+
+            // A changed Windows wallpaper leaves the static window in front of ours.
+            set_position(static_wallpaper, explorer.icons, &Rect::default(), ONLY_ORDER).unwrap();
+            assert!(!is_behind_icons(first.0, desktop));
+            place_behind_icons(first.0, desktop, &MONITOR).unwrap();
+            assert!(is_behind_icons(first.0, desktop) && is_behind_icons(second.0, desktop));
+
+            set_position(explorer.icons, first.0, &Rect::default(), ONLY_ORDER).unwrap();
+            assert!(!is_behind_icons(first.0, desktop), "the wallpaper must not cover the icons");
+        }
+
+        #[test]
+        fn detached_wallpaper_is_a_hidden_top_level_window() {
+            let _desktop = desktop_lock();
+            let explorer = FakeExplorer::raised();
+            let window = wallpaper();
+            place_behind_icons(window.0, split(explorer.progman.0).unwrap(), &MONITOR).unwrap();
+            for _ in 0..2 {
+                detach_wallpaper(window.id()).unwrap();
+                assert!(!visible(window.0));
+                assert!(style(window.0).contains(WS_POPUP) && !style(window.0).contains(WS_CHILD));
+                assert_ne!(parent_of(window.0), explorer.progman.0);
+            }
+        }
+
+        #[test]
+        fn file_dialogs_are_not_the_desktop() {
+            let _desktop = desktop_lock();
+            let dialog = TestWindow::new("NobleDialog", "Open", FakeExplorer::AREA, WS_POPUP);
+            child_of(dialog.0, "SHELLDLL_DefView");
+            let lonely = TestWindow::new("Progman", "", FakeExplorer::AREA, WS_POPUP);
+            assert_eq!(current(lonely.0), None);
+            assert!(split(lonely.0).is_err());
+        }
+
+        #[test]
+        fn desk_window_stays_above_the_raised_desktop() {
+            let _desktop = desktop_lock();
+            let explorer = FakeExplorer::classic();
+            let Desktop::Split { icon_host: host, worker } = split(explorer.progman.0).unwrap() else {
+                panic!()
+            };
+            assert_eq!(icon_host(explorer.progman.0), Some(host));
+            let app = TestWindow::new("NobleApp", "App", MONITOR, WS_POPUP);
+            let desk = wallpaper();
+            make_desk_window_of(desk.0, Some(host), &MONITOR).unwrap();
+            assert_eq!(owner(desk.0), Some(host));
+            assert_eq!(screen_rect(desk.0), MONITOR);
+            let style = ex_style(desk.0);
+            assert!(style.contains(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) && !style.contains(WS_EX_TOPMOST));
+            assert!(is_above(app.0, desk.0) && is_above(desk.0, host));
+
+            // Win+D brings the desktop to the front.
+            set_position(host, HWND_TOP, &Rect::default(), ONLY_ORDER).unwrap();
+            assert!(is_above(host, app.0) && is_above(desk.0, host));
+
+            for window in [host, worker] {
+                // SAFETY: the windows belong to this thread.
+                unsafe { DestroyWindow(window) }.unwrap();
+            }
+        }
+
+        fn is_above(front: HWND, back: HWND) -> bool {
+            // SAFETY: the function accepts any handle, a stale one ends the iteration.
+            successors(Some(front), |w| unsafe { GetWindow(*w, GW_HWNDNEXT) }.ok())
+                .skip(1)
+                .any(|w| w == back)
+        }
+
+        #[test]
+        fn desk_window_works_without_explorer() {
+            let _desktop = desktop_lock();
+            let desk = wallpaper();
+            make_desk_window_of(desk.0, None, &MONITOR).unwrap();
+            assert_eq!(owner(desk.0), None);
+            assert_eq!(screen_rect(desk.0), MONITOR);
+        }
+
+        #[test]
+        fn overlay_lets_clicks_through_until_told_otherwise() {
+            let _desktop = desktop_lock();
+            let app = TestWindow::new("NobleApp", "App", MONITOR, WS_POPUP);
+            set_position(app.0, HWND_TOP, &MONITOR, SWP_NOACTIVATE).unwrap();
+            let overlay = wallpaper();
+            make_overlay_window(overlay.id(), &MONITOR).unwrap();
+            pump();
+            assert_eq!(screen_rect(overlay.0), MONITOR);
+            let style = ex_style(overlay.0);
+            assert!(style.contains(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT));
+
+            // SAFETY: takes a plain point.
+            let hit = || unsafe { WindowFromPoint(POINT { x: 300, y: 300 }) };
+            assert_eq!(hit(), app.0);
+            set_click_through(overlay.id(), false).unwrap();
+            assert_eq!(hit(), overlay.0);
+            set_click_through(overlay.id(), true).unwrap();
+            assert_eq!(hit(), app.0);
+        }
+
+        #[test]
+        fn public_functions_find_the_desktop_on_their_own() {
+            let _desktop = desktop_lock();
+            let _explorer = FakeExplorer::raised();
+            let (window, desk) = (wallpaper(), wallpaper());
+            assert!(!is_attached(window.id()) && !is_desk_window(desk.id()));
+            attach_wallpaper(window.id(), &MONITOR).unwrap();
+            make_desk_window(desk.id(), &MONITOR).unwrap();
+            assert!(is_attached(window.id()) && is_desk_window(desk.id()));
+            detach_wallpaper(window.id()).unwrap();
+            assert!(!is_attached(window.id()));
+        }
+
+        #[test]
+        fn stale_handles_are_refused() {
+            for hwnd in [0, 0x7FFF_FFF0] {
+                assert!(attach_wallpaper(hwnd, &MONITOR).is_err());
+                assert!(detach_wallpaper(hwnd).is_err());
+                assert!(!is_attached(hwnd));
+                assert!(!is_desk_window(hwnd));
+                assert!(make_desk_window(hwnd, &MONITOR).is_err());
+                assert!(make_overlay_window(hwnd, &MONITOR).is_err());
+                assert!(set_click_through(hwnd, true).is_err());
+            }
+        }
+
+        #[test]
+        fn taskbar_message_is_registered() {
+            assert!(taskbar_created_message() >= 0xC000);
+            assert_eq!(taskbar_created_message(), taskbar_created_message());
+        }
+    }
+}

@@ -20,6 +20,7 @@ pub mod processes;
 pub mod recycle;
 pub mod secret;
 pub mod stats;
+pub mod system;
 pub mod taskbar;
 pub mod uninstall;
 
