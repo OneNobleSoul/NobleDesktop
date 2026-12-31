@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "id": "arena",
+  "name": { "de": "Arena", "en": "Arena" },
+  "description": { "de": "Kohlefaser und Signalfarben. Deine Spiele zuerst, Leistung und Ton daneben.", "en": "Carbon fibre and signal colours. Your games first, load and sound next to them." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "tech", "colorful"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "hexGrid", "seed": 6, "dim": 0.2 },
+    "palette": { "scheme": "dark", "bg": "#08090e", "surface": "#141721", "text": "#f3f5f9", "muted": "#9aa4b8", "accent": "#ff3d57", "accent2": "#2ee6d6" },
+    "surface": { "material": "carbon", "radius": 8, "opacity": 1, "font": "sans" },
+    "effects": { "kind": "embers", "intensity": 0.3, "wind": 0.15 },
+    "companion": { "skin": "bengal", "behavior": "followMouse", "size": 1.1 },
+    "cursor": { "shape": "crosshair", "color": "#ff3d57", "size": 36 },
+    "dock": { "iconSize": 50 },
+    "widgets": [
+      { "id": "launcher", "kind": "launcher", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 560, "h": 190, "config": {} },
+      { "id": "system", "kind": "system", "monitor": 0, "x": 0.1042, "y": 0.27, "w": 272, "h": 200, "config": { "style": "rings" } },
+      { "id": "network", "kind": "network", "monitor": 0, "x": 0.2542, "y": 0.27, "w": 272, "h": 200, "config": { "addresses": false } },
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.8063, "y": 0.056, "w": 330, "h": 150, "config": { "seconds": true } },
+      { "id": "mixer", "kind": "mixer", "monitor": 0, "x": 0.8063, "y": 0.23, "w": 330, "h": 290, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.8063, "y": 0.544, "w": 330, "h": 144, "config": {} }
+    ]
+  }
+}

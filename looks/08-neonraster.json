@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "neonraster",
+  "name": { "de": "Neonraster", "en": "Neon Grid" },
+  "description": { "de": "Eine Sonne aus Streifen, ein Raster bis zum Horizont und viel Chrom.", "en": "A sun made of stripes, a grid to the horizon and plenty of chrome." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "retro", "colorful"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "gridHorizon", "seed": 3 },
+    "palette": { "scheme": "dark", "bg": "#140a2c", "surface": "#211145", "text": "#f8f0ff", "muted": "#baa5dd", "accent": "#ff5fa8", "accent2": "#35d6f5" },
+    "surface": { "material": "chrome", "radius": 14, "opacity": 1, "font": "sans" },
+    "effects": { "kind": "stars", "intensity": 0.25, "wind": 0.2 },
+    "companion": { "skin": "neon", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "star", "color": "#ff5fa8", "size": 34 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.099, "y": 0.06, "w": 330, "h": 150, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.099, "y": 0.234, "w": 330, "h": 310, "config": {} },
+      { "id": "system", "kind": "system", "monitor": 0, "x": 0.8063, "y": 0.06, "w": 330, "h": 200, "config": {} },
+      { "id": "mixer", "kind": "mixer", "monitor": 0, "x": 0.8063, "y": 0.284, "w": 330, "h": 256, "config": {} }
+    ]
+  }
+}

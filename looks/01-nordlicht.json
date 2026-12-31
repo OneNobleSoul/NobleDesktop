@@ -2,13 +2,22 @@
   "format": 1,
   "id": "nordlicht",
   "name": { "de": "Nordlicht", "en": "Northern Lights" },
-  "description": { "de": "Polarnacht mit wandernden Lichtbändern.", "en": "Polar night with drifting bands of light." },
+  "description": { "de": "Polarnacht mit wandernden Lichtbändern über einem stillen Fjord.", "en": "Polar night with drifting bands of light above a quiet fjord." },
   "author": "OneNobleSoul",
-  "tags": ["dark", "calm"],
+  "tags": ["dark", "calm", "nature"],
   "appearance": {
     "wallpaper": { "kind": "scene", "scene": "aurora", "seed": 7 },
+    "palette": { "scheme": "dark", "bg": "#0b1020", "surface": "#151c33", "text": "#eef2ff", "muted": "#a3aed0", "accent": "#6ee7c7", "accent2": "#8b7bff" },
+    "surface": { "material": "frostedGlass", "radius": 22, "opacity": 0.5, "font": "sans" },
+    "effects": { "kind": "stars", "intensity": 0.35, "wind": 0.3 },
+    "companion": { "skin": "arcticFox", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "arrow", "color": "#6ee7c7", "size": 32 },
     "widgets": [
-      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.04, "y": 0.07, "w": 320, "h": 150, "config": {} }
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 440, "h": 190, "config": {} },
+      { "id": "moon", "kind": "moon", "monitor": 0, "x": 0.8063, "y": 0.056, "w": 330, "h": 290, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.8063, "y": 0.368, "w": 330, "h": 290, "config": {} },
+      { "id": "reminders", "kind": "reminders", "monitor": 0, "x": 0.8063, "y": 0.68, "w": 330, "h": 180, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.1042, "y": 0.722, "w": 360, "h": 144, "config": {} }
     ]
   }
 }

@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "herbstsee",
+  "name": { "de": "Herbstsee", "en": "Autumn Lake" },
+  "description": { "de": "Buntes Laub spiegelt sich im See, am Steg wartet ein Boot.", "en": "Bright leaves mirrored in the lake, and a boat waits at the pier." },
+  "author": "OneNobleSoul",
+  "tags": ["light", "warm", "nature"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "autumnLake", "seed": 2, "speed": 0.8 },
+    "palette": { "scheme": "light", "bg": "#f4e2cb", "surface": "#fffaf2", "text": "#37210f", "muted": "#74563a", "accent": "#c2501a", "accent2": "#e3a52f" },
+    "surface": { "material": "tintedGlass", "radius": 16, "opacity": 0.6, "font": "serif" },
+    "effects": { "kind": "leaves", "intensity": 0.4, "wind": -0.3 },
+    "companion": { "skin": "shiba", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "arrow", "color": "#c2501a", "size": 32 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.06, "w": 380, "h": 190, "config": { "style": "words" } },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.1042, "y": 0.276, "w": 380, "h": 310, "config": {} },
+      { "id": "reading", "kind": "reading", "monitor": 0, "x": 0.1042, "y": 0.616, "w": 380, "h": 230, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.7917, "y": 0.06, "w": 360, "h": 150, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.7917, "y": 0.236, "w": 360, "h": 300, "config": {} }
+    ]
+  }
+}

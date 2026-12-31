@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "kaminabend",
+  "name": { "de": "Kaminabend", "en": "Fireside" },
+  "description": { "de": "Kerzenlicht, heißer Tee und ein paar Funken in der Luft.", "en": "Candlelight, hot tea and a few sparks in the air." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "cozy", "warm"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "candle", "seed": 3, "speed": 0.8 },
+    "palette": { "scheme": "dark", "bg": "#1a0f0a", "surface": "#2a1a12", "text": "#fbeee0", "muted": "#c9ab94", "accent": "#ffa94d", "accent2": "#d9614c" },
+    "surface": { "material": "tintedGlass", "radius": 18, "opacity": 0.6, "font": "serif" },
+    "effects": { "kind": "embers", "intensity": 0.35, "wind": 0.05 },
+    "companion": { "skin": "ginger", "behavior": "sleep", "size": 1.1 },
+    "cursor": { "shape": "paw", "color": "#ffa94d", "size": 34 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.06, "w": 420, "h": 200, "config": { "style": "words" } },
+      { "id": "reading", "kind": "reading", "monitor": 0, "x": 0.1042, "y": 0.284, "w": 420, "h": 250, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.1042, "y": 0.58, "w": 420, "h": 150, "config": {} },
+      { "id": "note", "kind": "note", "monitor": 0, "x": 0.3354, "y": 0.284, "w": 260, "h": 250, "config": {} },
+      { "id": "moon", "kind": "moon", "monitor": 0, "x": 0.8333, "y": 0.06, "w": 250, "h": 280, "config": {} }
+    ]
+  }
+}

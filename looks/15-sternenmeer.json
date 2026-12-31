@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "sternenmeer",
+  "name": { "de": "Sternenmeer", "en": "Sea of Stars" },
+  "description": { "de": "Eine Galaxie dreht sich langsam hinter Glas, das Licht in Farben bricht.", "en": "A galaxy turns slowly behind glass that splits light into colours." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "space", "colorful"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "galaxy", "seed": 8, "speed": 0.7 },
+    "palette": { "scheme": "dark", "bg": "#070713", "surface": "#151330", "text": "#f2f0ff", "muted": "#aaa5d0", "accent": "#ff9ecf", "accent2": "#7da2ff" },
+    "surface": { "material": "prismGlass", "radius": 24, "opacity": 0.5, "font": "sans" },
+    "effects": { "kind": "stars", "intensity": 0.5, "wind": -0.3 },
+    "companion": { "skin": "galaxy", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "star", "color": "#ff9ecf", "size": 32 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 360, "h": 160, "config": {} },
+      { "id": "worldClock", "kind": "worldClock", "monitor": 0, "x": 0.1042, "y": 0.24, "w": 360, "h": 200, "config": {} },
+      { "id": "moon", "kind": "moon", "monitor": 0, "x": 0.1042, "y": 0.464, "w": 360, "h": 260, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.8125, "y": 0.056, "w": 320, "h": 300, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.7917, "y": 0.722, "w": 360, "h": 144, "config": {} }
+    ]
+  }
+}

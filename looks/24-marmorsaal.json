@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "marmorsaal",
+  "name": { "de": "Marmorsaal", "en": "Marble Hall" },
+  "description": { "de": "Heller Stein mit feinen Adern, poliertes Metall und viel Ruhe.", "en": "Pale stone with fine veins, polished metal and plenty of calm." },
+  "author": "OneNobleSoul",
+  "tags": ["light", "elegant", "minimal"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "marble", "seed": 4, "speed": 0.5 },
+    "palette": { "scheme": "light", "bg": "#ececea", "surface": "#fbfbfa", "text": "#1e1f21", "muted": "#5b5e63", "accent": "#96733a", "accent2": "#4a5560" },
+    "surface": { "material": "chrome", "radius": 12, "opacity": 1, "font": "serif" },
+    "companion": { "skin": "ghost", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "blade", "color": "#96733a", "size": 32 },
+    "dock": { "magnify": false },
+    "widgets": [
+      { "id": "analogClock", "kind": "analogClock", "monitor": 0, "x": 0.1042, "y": 0.06, "w": 280, "h": 280, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.2625, "y": 0.06, "w": 300, "h": 280, "config": {} },
+      { "id": "worldClock", "kind": "worldClock", "monitor": 0, "x": 0.1042, "y": 0.37, "w": 604, "h": 200, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.8021, "y": 0.06, "w": 340, "h": 300, "config": {} },
+      { "id": "reading", "kind": "reading", "monitor": 0, "x": 0.8021, "y": 0.388, "w": 340, "h": 210, "config": {} }
+    ]
+  }
+}

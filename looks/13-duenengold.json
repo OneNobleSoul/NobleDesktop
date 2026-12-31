@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "duenengold",
+  "name": { "de": "Dünengold", "en": "Dune Gold" },
+  "description": { "de": "Weiche Dünen in der tiefen Sonne und Flächen aus mattem Gold.", "en": "Soft dunes in low sun and surfaces of matte gold." },
+  "author": "OneNobleSoul",
+  "tags": ["light", "warm", "elegant"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "dunes", "seed": 5, "speed": 0.6 },
+    "palette": { "scheme": "light", "bg": "#f5dfba", "surface": "#fff6e3", "text": "#3a2710", "muted": "#76582f", "accent": "#b5651d", "accent2": "#d9a441" },
+    "surface": { "material": "gold", "radius": 16, "opacity": 1, "font": "serif" },
+    "effects": { "kind": "dust", "intensity": 0.45, "wind": 0.2 },
+    "companion": { "skin": "sphynx", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "arrow", "color": "#b5651d", "size": 32 },
+    "widgets": [
+      { "id": "analogClock", "kind": "analogClock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 270, "h": 270, "config": { "dial": "roman" } },
+      { "id": "moon", "kind": "moon", "monitor": 0, "x": 0.2552, "y": 0.056, "w": 360, "h": 270, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.1042, "y": 0.35, "w": 270, "h": 300, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.2552, "y": 0.35, "w": 360, "h": 144, "config": {} },
+      { "id": "reminders", "kind": "reminders", "monitor": 0, "x": 0.2552, "y": 0.524, "w": 360, "h": 145, "config": {} }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "id": "nachtzug",
+  "name": { "de": "Nachtzug", "en": "Night Train" },
+  "description": { "de": "Lichter ziehen am Abteilfenster vorbei, das Ziel hat Zeit.", "en": "Lights pass the compartment window, and the destination can wait." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "city", "cozy"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "nightTrain", "seed": 4 },
+    "palette": { "scheme": "dark", "bg": "#0d1424", "surface": "#1c2436", "text": "#f5f1e8", "muted": "#adb2bf", "accent": "#f0a64b", "accent2": "#6f8fb8" },
+    "surface": { "material": "brushedMetal", "radius": 12, "opacity": 1, "font": "sans" },
+    "companion": { "skin": "maine", "behavior": "sleep", "size": 1.1 },
+    "cursor": { "shape": "arrow", "color": "#f0a64b", "size": 32 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.06, "w": 290, "h": 140, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.1042, "y": 0.226, "w": 290, "h": 320, "config": {} },
+      { "id": "worldClock", "kind": "worldClock", "monitor": 0, "x": 0.7917, "y": 0.06, "w": 360, "h": 220, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.7917, "y": 0.306, "w": 360, "h": 310, "config": {} }
+    ]
+  }
+}

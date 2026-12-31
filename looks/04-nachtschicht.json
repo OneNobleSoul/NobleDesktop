@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "nachtschicht",
+  "name": { "de": "Nachtschicht", "en": "Night Shift" },
+  "description": { "de": "Warme Fenster, leiser Regen und eine Stadt, die nicht schläft.", "en": "Warm windows, quiet rain and a city that never sleeps." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "city"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "cityNight", "seed": 5 },
+    "palette": { "scheme": "dark", "bg": "#0a0d18", "surface": "#141828", "text": "#eff1fa", "muted": "#a0a8c4", "accent": "#ffb454", "accent2": "#5f7cff" },
+    "surface": { "material": "smokedGlass", "radius": 14, "opacity": 0.6, "font": "sans" },
+    "effects": { "kind": "rain", "intensity": 0.35, "wind": -0.2 },
+    "companion": { "skin": "midnight", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "arrow", "color": "#ffb454", "size": 32 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 380, "h": 160, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.3146, "y": 0.056, "w": 380, "h": 160, "config": {} },
+      { "id": "system", "kind": "system", "monitor": 0, "x": 0.525, "y": 0.056, "w": 380, "h": 160, "config": { "style": "rings" } },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.8063, "y": 0.056, "w": 330, "h": 330, "config": {} },
+      { "id": "mixer", "kind": "mixer", "monitor": 0, "x": 0.8063, "y": 0.414, "w": 330, "h": 240, "config": {} }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "schneestille",
+  "name": { "de": "Schneestille", "en": "Snow Quiet" },
+  "description": { "de": "Eine rote Hütte, Rauch aus dem Kamin und Flocken, die leise fallen.", "en": "A red cabin, smoke from the chimney and flakes falling softly." },
+  "author": "OneNobleSoul",
+  "tags": ["light", "cold", "cozy"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "snowfield", "seed": 2 },
+    "palette": { "scheme": "light", "bg": "#dfe9f4", "surface": "#f8fbff", "text": "#1b2938", "muted": "#4f6378", "accent": "#c8463c", "accent2": "#5b8fc7" },
+    "surface": { "material": "clearGlass", "radius": 22, "opacity": 0.6, "font": "sans" },
+    "effects": { "kind": "snow", "intensity": 0.5, "wind": 0.15 },
+    "companion": { "skin": "snow", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "arrow", "color": "#c8463c", "size": 32 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 300, "h": 250, "config": { "style": "stacked" } },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.2729, "y": 0.056, "w": 300, "h": 250, "config": {} },
+      { "id": "weather", "kind": "weather", "monitor": 0, "x": 0.1042, "y": 0.332, "w": 624, "h": 220, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.7917, "y": 0.056, "w": 360, "h": 144, "config": {} },
+      { "id": "reminders", "kind": "reminders", "monitor": 0, "x": 0.7917, "y": 0.226, "w": 360, "h": 220, "config": {} }
+    ]
+  }
+}
