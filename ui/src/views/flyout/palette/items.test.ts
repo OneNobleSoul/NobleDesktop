@@ -1,6 +1,6 @@
 import File from '@lucide/svelte/icons/file';
 import { describe, expect, it } from 'vitest';
-import { rank, suggest, type ItemKind, type PaletteItem } from './items';
+import { distinct, rank, suggest, type ItemKind, type PaletteItem } from './items';
 import { addUse } from './recents';
 
 const item = (kind: ItemKind, name: string, extra: Partial<PaletteItem> = {}): PaletteItem => ({ id: `${kind}:${name}`, kind, name, icon: { glyph: File }, run: () => {}, ...extra });
@@ -21,6 +21,13 @@ describe('rank', () => {
     expect(hit?.item.name).toBe('Nachtlicht einschalten');
     expect(hit?.ranges).toEqual([]);
   });
+  it('marks chance hits, so files with a real match can go first', () => {
+    const weak = (query: string, uses = {}) => rank(list, query, uses, 10).filter((h) => h.weak).map((h) => h.item.name);
+    expect(weak('nacht')).toEqual([]);
+    expect(weak('vsc')).toEqual([]);
+    expect(weak('ncht')).toContain('Nachtschicht');
+    expect(weak('ncht', { 'look:Nachtschicht': 1 })).not.toContain('Nachtschicht');
+  });
   it('prefers what is used often', () => {
     expect(names('nacht', { 'look:Nachtschicht': 3 })[0]).toBe('Nachtschicht');
   });
@@ -30,6 +37,12 @@ describe('suggest', () => {
   it('shows favourites first and never twice', () => {
     const hits = suggest(list, { 'page:Dock': 1, 'app:Visual Studio Code': 5, gone: 9 }, ['page:Dock', 'look:Nachtschicht'], 5);
     expect(hits.map((h) => h.item.name)).toEqual(['Visual Studio Code', 'Dock', 'Nachtschicht']);
+  });
+});
+
+describe('distinct', () => {
+  it('numbers later windows of the same program', () => {
+    expect(distinct(['window:a', 'app:b', 'window:a', 'window:a'])).toEqual(['window:a', 'app:b', 'window:a#1', 'window:a#2']);
   });
 });
 

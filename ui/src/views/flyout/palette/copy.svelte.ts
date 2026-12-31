@@ -3,7 +3,7 @@ import { call } from '$lib/ipc';
 import { translator } from '$lib/state/i18n.svelte';
 import type { ToolRow } from '$lib/tools/toolbox';
 
-const t = translator({ failed: ['Kopieren hat nicht geklappt. Markiere den Text und drücke Strg+C.', 'Copying did not work. Select the text and press Ctrl+C.'] });
+const t = translator({ failed: ['Kopieren hat nicht geklappt. Versuch es noch einmal.', 'Copying did not work. Please try again.'] });
 
 /** Remembers for a moment which row was copied, so the row can show it. */
 export class Copier {

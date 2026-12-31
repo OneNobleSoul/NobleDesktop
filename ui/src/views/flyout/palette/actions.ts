@@ -9,6 +9,7 @@ import Pause from '@lucide/svelte/icons/pause';
 import Play from '@lucide/svelte/icons/play';
 import Shuffle from '@lucide/svelte/icons/shuffle';
 import SkipForward from '@lucide/svelte/icons/skip-forward';
+import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import SlidersVertical from '@lucide/svelte/icons/sliders-vertical';
 import Square from '@lucide/svelte/icons/square';
 import SquareCheck from '@lucide/svelte/icons/square-check';
@@ -44,6 +45,7 @@ const t = translator({
   clipboard: ['Zwischenablage öffnen', 'Open clipboard'],
   shelf: ['Ablage öffnen', 'Open shelf'],
   mixer: ['Lautstärke regeln', 'Adjust volume'],
+  quick: ['Schnelleinstellungen öffnen', 'Open quick settings'],
   media: ['Musik anhalten oder fortsetzen', 'Pause or resume music'],
   mediaNext: ['Nächster Titel', 'Next track'],
   message: ['{name} öffnen', 'Open {name}'],
@@ -79,7 +81,7 @@ export function nextLook(looks: Look[], active: string | null): Look | undefined
 export function actions({ focus, turbo, looks }: ActionState): PaletteItem[] {
   const { settings } = app;
   const night = settings.nightLight.enabled;
-  const panel = (id: FlyoutId, glyph: Component, keywords: string) => action(id, t(id as 'clipboard' | 'shelf' | 'mixer'), glyph, () => {
+  const panel = (id: FlyoutId, glyph: Component, keywords: string) => action(id, t(id as 'clipboard' | 'shelf' | 'mixer' | 'quick'), glyph, () => {
     void call('flyout_toggle', { id });
     return 'stay';
   }, { keywords, hotkey: settings.hotkeys[id] });
@@ -95,6 +97,7 @@ export function actions({ focus, turbo, looks }: ActionState): PaletteItem[] {
     ...(enabled('clipboard') ? [panel('clipboard', ClipboardList, 'verlauf history einfügen paste')] : []),
     ...(enabled('shelf') ? [panel('shelf', Inbox, 'dateien files ablage')] : []),
     ...(enabled('mixer') ? [panel('mixer', SlidersVertical, 'ton sound audio mixer leiser lauter')] : []),
+    ...(enabled('quick') ? [panel('quick', SlidersHorizontal, 'wlan wifi bluetooth helligkeit brightness ausschalten herunterfahren neu starten sperren shut down restart lock infobereich tray benachrichtigungen notifications')] : []),
     ...(enabled('media') ? [
       action('media-toggle', t('media'), Play, () => call('media_control', { action: 'playPause' }), { keywords: 'play pause spotify song' }),
       action('media-next', t('mediaNext'), SkipForward, () => call('media_control', { action: 'next' }), { keywords: 'song skip lied music musik' }),

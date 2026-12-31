@@ -83,7 +83,7 @@ export function fuzzy(query: string, text: string): Match | null {
   return { score: score / words.length - Math.min(10, text.length / 12), ranges: joinRanges(ranges) };
 }
 
-function joinRanges(ranges: [number, number][]): [number, number][] {
+export function joinRanges(ranges: [number, number][]): [number, number][] {
   const out: [number, number][] = [];
   for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
     const last = out.at(-1);

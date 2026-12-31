@@ -4,7 +4,8 @@ import { isTauri } from '../ipc';
 export interface FileDropHandlers {
   /** `over` is true while files hover above the window. */
   hover: (over: boolean) => void;
-  drop: (paths: string[]) => void;
+  /** `at` is the place in the window, in CSS pixels. */
+  drop: (paths: string[], at: { x: number; y: number }) => void;
 }
 
 const hasFiles = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') ?? false;
@@ -33,7 +34,8 @@ function listenNative({ hover, drop }: FileDropHandlers): () => void {
         else if (payload.type === 'leave') hover(false);
         else if (payload.type === 'drop') {
           hover(false);
-          if (payload.paths.length) drop(payload.paths);
+          const scale = window.devicePixelRatio || 1;
+          if (payload.paths.length) drop(payload.paths, { x: payload.position.x / scale, y: payload.position.y / scale });
         }
       }),
     )
@@ -57,7 +59,7 @@ function listenDom({ hover, drop }: FileDropHandlers): () => void {
     // The preview page has the dock and the shelf in one window. Only one of them may take the files.
     if (e.defaultPrevented) return;
     e.preventDefault();
-    drop(Array.from(e.dataTransfer?.files ?? [], (f) => f.name));
+    drop(Array.from(e.dataTransfer?.files ?? [], (f) => f.name), { x: e.clientX, y: e.clientY });
   };
   window.addEventListener('dragover', over);
   window.addEventListener('dragleave', leave);

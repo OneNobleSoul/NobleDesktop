@@ -2,59 +2,119 @@
   import Search from '@lucide/svelte/icons/search';
   import { tick } from 'svelte';
   import { attempt } from '$lib/components/toast.svelte';
+  import { call } from '$lib/ipc';
+  import { enabled } from '$lib/state/app.svelte';
   import { locale, translator } from '$lib/state/i18n.svelte';
   import { instantAnswer } from '$lib/tools/instant';
   import type { Tool, ToolResult } from '$lib/tools/toolbox';
+  import type { FileHit } from '$lib/types';
   import { step, type PanelProps } from '../panel';
+  import ActionBar, { type Action } from './ActionBar.svelte';
   import { saveActions } from './actions';
   import Answer from './Answer.svelte';
   import { Copier } from './copy.svelte';
-  import { rank, suggest, type PaletteItem } from './items';
+  import FileRow from './FileRow.svelte';
+  import { FILTERS, isDouble, wordsOf, type FileFilter } from './files';
+  import { FileSearch } from './files.svelte';
+  import Filters from './Filters.svelte';
+  import { distinct, rank, suggest, type Hit, type ItemKind, type PaletteItem } from './items';
   import PaletteRow from './PaletteRow.svelte';
   import { countUse, readUses } from './recents';
   import { Sources } from './sources.svelte';
   import ToolView from './ToolView.svelte';
+
+  type Row = { hit: Hit } | { file: FileHit };
 
   let { hide }: PanelProps = $props();
 
   const t = translator({
     search: ['Suchen, rechnen, umwandeln', 'Search, calculate, convert'],
     results: ['Ergebnisse', 'Results'],
-    none: ['Dazu gibt es hier nichts.', 'There is nothing here for that.'],
     try: ['Zum Beispiel', 'For example'],
+    copy: ['Kopieren', 'Copy'], open: ['Öffnen', 'Open'], reveal: ['Im Ordner zeigen', 'Show in folder'],
+    copyPath: ['Pfad kopieren', 'Copy path'], copied: ['Kopiert', 'Copied'],
+    shelve: ['Ablegen', 'Add to shelf'], shelveTitle: ['In die Ablage legen', 'Put it on the file shelf'], shelved: ['Ist abgelegt', 'On the shelf'],
+    reading: ['Deine Dateien kommen gleich dazu. Die Ordner werden gerade eingelesen.', 'Your files will show up in a moment. The folders are being read right now.'],
   });
+  const verb = translator({
+    window: ['Hinwechseln', 'Switch to it'], app: ['Starten', 'Start'], look: ['Anwenden', 'Apply'], page: ['Öffnen', 'Open'],
+    action: ['Ausführen', 'Run'], tool: ['Öffnen', 'Open'], save: ['Merken', 'Save'],
+  } satisfies Record<ItemKind, [string, string]>);
+  const none = translator({
+    all: ['Dazu gibt es hier nichts.', 'There is nothing here for that.'],
+    files: ['Keine Datei heißt so.', 'No file has this name.'], folder: ['Kein Ordner heißt so.', 'No folder has this name.'],
+    image: ['Kein Bild heißt so.', 'No picture has this name.'], video: ['Kein Video heißt so.', 'No video has this name.'],
+    audio: ['Keine Musik heißt so.', 'No music has this name.'], document: ['Kein Dokument heißt so.', 'No document has this name.'],
+  } satisfies Record<FileFilter, [string, string]>);
   const EXAMPLES = { de: ['19 % von 250', '5 mi in km', '0xff', '#6ee7c7', 'sha256 hallo'], en: ['19 % of 250', '5 mi in km', '0xff', '#6ee7c7', 'sha256 hello'] };
   const DEFAULTS = ['action:focus-pomodoro', 'action:focus-toggle', 'action:next-look', 'action:record', 'action:turbo', 'page:looks'];
 
+  /** The web view would print or save the page. */
+  const BROWSER_KEYS = ['Ctrl+P', 'Ctrl+S'];
+
   let query = $state('');
-  let at = $state(0);
-  let answer = $state.raw<ToolResult | null>(null);
+  let filter = $state<FileFilter>('all');
+  /** Name of the selected row, see `order`. Without one it is the first. */
+  let chosen = $state<string | null>(null);
+  let instant = $state.raw<ToolResult | null>(null);
   let tool = $state.raw<Tool | null>(null);
   let input = $state<HTMLInputElement>();
   let list = $state<HTMLElement>();
+  /** Path of the file that was put on the shelf last. */
+  let shelved = $state('');
   const uses = readUses();
   const copier = new Copier();
   const sources = new Sources((chosen) => (tool = chosen));
+  const files = new FileSearch();
 
   $effect(() => sources.start());
+  $effect(() => files.start());
   $effect(() => () => copier.destroy());
   $effect(() => input?.focus());
   $effect(() => {
     const text = query;
     let current = true;
-    void instantAnswer(text, { now: Date.now(), locale: locale.current }).then((next) => current && (answer = next));
+    void instantAnswer(text, { now: Date.now(), locale: locale.current }).then((next) => current && (instant = next));
     return () => (current = false);
+  });
+  $effect(() => {
+    // A new scan may know more.
+    void files.scannedAt;
+    files.find(query, filter);
   });
 
   const searching = $derived(query.trim() !== '');
-  const hits = $derived(searching ? rank([...sources.items], query, uses, 8) : suggest(sources.items, uses, [...sources.pinnedIds.slice(0, 3), ...DEFAULTS], 7));
-  const saves = $derived(searching && !answer ? saveActions(query).map((item) => ({ item, ranges: [] })) : []);
-  const rows = $derived([...hits, ...saves]);
+  const mixed = $derived(filter === 'all');
+  const answer = $derived(mixed ? instant : null);
+  const words = $derived(wordsOf(query));
+  const hits = $derived.by((): Hit[] => {
+    if (!searching) return suggest(sources.items, uses, [...sources.pinnedIds.slice(0, 3), ...DEFAULTS], 7);
+    return mixed ? rank([...sources.items], query, uses, files.hits.length ? 6 : 8) : [];
+  });
+  const found = $derived.by((): FileHit[] => {
+    if (!searching || !mixed) return searching ? files.hits : [];
+    const programs = new Set(hits.filter((h) => h.item.kind === 'app').map((h) => h.item.name.toLowerCase()));
+    return files.hits.filter((file) => !isDouble(file, programs)).slice(0, 12);
+  });
+  const filterable = $derived(searching && (!mixed || found.length > 0));
+  const rows = $derived.by((): Row[] => {
+    const last = (hit: Hit) => found.length > 0 && !!hit.weak;
+    return [
+      ...hits.filter((hit) => !last(hit)).map((hit) => ({ hit })),
+      ...found.map((file) => ({ file })),
+      ...hits.filter(last).map((hit) => ({ hit })),
+      ...(searching && mixed && !answer ? saveActions(query).map((item) => ({ hit: { item, ranges: [] } })) : []),
+    ];
+  });
   const answers = $derived(answer?.rows.length ?? 0);
-  const total = $derived(answers + rows.length);
+  const order = $derived([
+    ...Array.from({ length: answers }, (_, i) => `answer:${i}`),
+    ...distinct(rows.map((row) => ('hit' in row ? row.hit.item.id : `file:${row.file.path}`))),
+  ]);
+  const at = $derived(chosen === null ? 0 : Math.max(0, order.indexOf(chosen)));
 
   async function select(next: number): Promise<void> {
-    at = next;
+    chosen = order[next] ?? null;
     await tick();
     list?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
   }
@@ -73,17 +133,75 @@
     // After an error the palette stays and shows it.
     if (outcome === 'done') hide();
   }
+
+  /** After a file vanished from the list the one below is selected. */
+  async function use(file: FileHit, work: () => Promise<unknown>): Promise<boolean> {
+    const next = order[at + 1] ?? order[at - 1] ?? null;
+    const worked = await files.act(file, work);
+    if (!worked && !files.hits.includes(file)) chosen = next;
+    return worked;
+  }
+  const open = async (file: FileHit) => (await use(file, () => call('file_open', { path: file.path }))) && hide();
+  const reveal = async (file: FileHit) => (await use(file, () => call('reveal_path', { path: file.path }))) && hide();
+  async function copyPath({ path }: FileHit): Promise<void> {
+    if (await copier.copy(path, { label: '', value: path })) setTimeout(hide, 550);
+  }
+  async function shelve(file: FileHit): Promise<void> {
+    if (await use(file, () => files.shelve(file))) shelved = file.path;
+  }
+
+  const actions = $derived.by((): Action[] => {
+    if (at < answers) return [{ keys: 'Enter', label: t('copy'), run: () => void copyAnswer(at) }];
+    const row = rows[at - answers];
+    if (!row) return [];
+    if ('hit' in row) return [{ keys: 'Enter', label: verb(row.hit.item.kind), run: () => void run(row.hit.item) }];
+    const { file } = row;
+    return [
+      { keys: 'Enter', label: t('open'), run: () => void open(file) },
+      { keys: 'Ctrl+Enter', label: t('reveal'), run: () => void reveal(file) },
+      { keys: 'Ctrl+P', label: t('copyPath'), done: copier.done === file.path && t('copied'), run: () => void copyPath(file) },
+      ...(enabled('shelf') ? [{ keys: 'Ctrl+S', label: t('shelve'), title: t('shelveTitle'), done: shelved === file.path && t('shelved'), run: () => void shelve(file) }] : []),
+    ];
+  });
+  async function act(keys: string): Promise<void> {
+    const row = rows[at - answers];
+    // The files may still belong to the text before the last key, and they go before these rows.
+    const mayMove = !row || 'file' in row || (chosen === null && (row.hit.weak || row.hit.item.kind === 'save'));
+    if (at >= answers && mayMove) await files.settled();
+    (actions.find((a) => a.keys === keys) ?? (keys.endsWith('Enter') ? actions[0] : undefined))?.run();
+  }
+
+  function show(next: FileFilter): void {
+    filter = next;
+    chosen = null;
+    list?.scrollTo({ top: 0 });
+  }
+  /** Tab moves on, Ctrl with a number chooses. Null when the key is not for the filters. */
+  function filterFor(e: KeyboardEvent): FileFilter | null {
+    if (!filterable || e.altKey) return null;
+    if (e.key === 'Tab' && !e.ctrlKey) return FILTERS[(FILTERS.indexOf(filter) + (e.shiftKey ? -1 : 1) + FILTERS.length) % FILTERS.length]!;
+    const digit = e.ctrlKey && /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+    return (digit && FILTERS[+digit[1]! - 1]) || null;
+  }
   function keys(e: KeyboardEvent): void {
-    const next = step(e, at, total);
+    const next = step(e, at, order.length);
+    const wanted = filterFor(e);
+    const combination = [e.ctrlKey && 'Ctrl', e.shiftKey && 'Shift', e.key.length === 1 ? e.key.toUpperCase() : e.key].filter(Boolean).join('+');
     if (next !== null) void select(next);
-    else if (e.key === 'Enter' && at < answers) void copyAnswer(at);
-    else if (e.key === 'Enter' && rows[at - answers]) void run(rows[at - answers]!.item);
-    else return;
+    else if (wanted) show(wanted);
+    else if (e.key === 'Enter' || actions.some((a) => a.keys === combination)) {
+      // A key held down must not act on what comes after a closed or vanished entry.
+      if (!e.repeat) void act(combination);
+    } else if (!BROWSER_KEYS.includes(combination)) return;
     e.preventDefault();
+  }
+  function type(e: Event & { currentTarget: HTMLInputElement }): void {
+    chosen = null;
+    if (!e.currentTarget.value.trim()) filter = 'all';
   }
   function example(text: string): void {
     query = text;
-    at = 0;
+    chosen = null;
     input?.focus();
   }
 </script>
@@ -96,7 +214,7 @@
     <input
       bind:this={input}
       bind:value={query}
-      oninput={() => (at = 0)}
+      oninput={type}
       onkeydown={keys}
       placeholder={t('search')}
       aria-label={t('search')}
@@ -108,16 +226,20 @@
       spellcheck="false"
     />
   </label>
+  {#if filterable}<Filters value={filter} onchange={show} />{/if}
   <div class="list" bind:this={list}>
     {#if answer}
-      <div class="answer"><Answer result={answer} selected={at} copied={copier.done} oncopy={(_, i) => void copyAnswer(i)} onselect={(i) => (at = i)} /></div>
+      <div class="answer"><Answer result={answer} selected={at} copied={copier.done} oncopy={(_, i) => void copyAnswer(i)} onselect={(i) => (chosen = order[i] ?? null)} /></div>
     {/if}
     <div id="results" role="listbox" aria-label={t('results')}>
-      {#each rows as hit, i (hit.item.id + i)}
-        <PaletteRow {hit} id="hit-{i}" selected={at === answers + i} onselect={() => (at = answers + i)} onrun={() => void run(hit.item)} />
+      {#each rows as row, i (order[answers + i])}
+        {const common = $derived({ id: `hit-${i}`, selected: at === answers + i, onselect: () => (chosen = order[answers + i] ?? null) })}
+        {#if 'hit' in row}<PaletteRow hit={row.hit} {...common} onrun={() => void run(row.hit.item)} />
+        {:else}<FileRow file={row.file} {words} searched={files.index?.folders ?? []} {...common} onrun={() => void open(row.file)} ondrag={() => void use(row.file, () => files.drag(row.file))} />{/if}
       {/each}
     </div>
-    {#if searching && !total && !answer}<p class="none">{t('none')}</p>{/if}
+    {#if searching && !order.length && !answer}<p class="none" role="status">{none(filter)}</p>{/if}
+    {#if searching && enabled('files') && files.index?.ready === false}<p class="none" role="status">{t('reading')}</p>{/if}
   </div>
   {#if !searching}
     <footer>
@@ -126,7 +248,7 @@
         <button type="button" onclick={() => example(text)}>{text}</button>
       {/each}
     </footer>
-  {/if}
+  {:else if actions.length}<ActionBar {actions} />{/if}
 {/if}
 
 <style>
@@ -136,7 +258,7 @@
   input::placeholder { color: var(--muted); }
   .list { flex: 1; min-height: 0; max-height: 440px; overflow-y: auto; padding: 0 10px 10px; }
   .answer { margin-bottom: 6px; padding-bottom: 6px; }
-  .none { padding: 14px 12px 20px; color: var(--muted); }
+  .none { padding: 14px 12px 18px; color: var(--muted); }
   footer { display: flex; align-items: center; gap: 6px; height: 46px; padding: 0 14px 0 22px; border-top: 1px solid var(--line); overflow: hidden; font-size: 13px; white-space: nowrap; }
   footer span { color: var(--muted); margin-right: 4px; }
   footer button { height: 26px; padding: 0 10px; border: 0; border-radius: min(var(--radius), 8px); background: var(--hover); font-weight: 550; }
