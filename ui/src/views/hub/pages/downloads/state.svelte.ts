@@ -32,6 +32,12 @@ export function reset(): void {
   Object.assign(downloads, { link: '', phase: 'idle', info: null, picked: null, problem: '' });
 }
 
+/** The user has changed the link, so what was found for the one before no longer counts. */
+export function edit(link: string): void {
+  reset();
+  downloads.link = link;
+}
+
 /** Takes any text with a link in it and asks what is behind it. */
 export async function look(text: string): Promise<void> {
   const id = ++run;

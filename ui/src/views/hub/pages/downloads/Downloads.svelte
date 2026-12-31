@@ -20,7 +20,7 @@
 
   const t = translator({
     title: ['Downloads', 'Downloads'],
-    lead: ['Link einfügen, Qualität wählen, fertig. Die Datei landet auf deinem PC.', 'Paste a link, choose the quality, done. The file ends up on your PC.'],
+    lead: ['Speichere Videos und Musik von Webseiten. Link einfügen, Qualität wählen, fertig.', 'Save videos and music from web pages. Paste a link, choose the quality, done.'],
     off: ['Downloads sind ausgeschaltet', 'Downloads are switched off'],
     offText: ['Schalte sie oben rechts ein. Fertige Dateien bleiben, wo sie sind.', 'Switch them on at the top right. Finished files stay where they are.'],
     list: ['Deine Downloads', 'Your downloads'], clear: ['Liste aufräumen', 'Tidy up the list'],

@@ -9,8 +9,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 use noble_core::downloads::{
-    convert_args, download_args, file_name, inspect_args, parse_info, parse_line, probe_args, problem, Conversion, DownloadInfo,
-    DownloadQuality, Found, Line, Media, Meter, Order, Speed, Tools, WORK_DIR,
+    convert_args, download_args, file_name, inspect_args, is_media, parse_info, parse_line, probe_args, problem, Conversion, DownloadInfo,
+    Found, Line, Media, Meter, Order, Speed, Tools, WORK_DIR,
 };
 use noble_core::store::new_id;
 use noble_win::tools::{find, folders, Group};
@@ -101,7 +101,7 @@ impl Programs {
     }
 }
 
-/// The folder has to hold ffprobe as well, because yt-dlp needs both.
+/// The folder has to hold ffprobe as well, because each file is inspected first.
 fn ffmpeg_folder(folders: &[PathBuf]) -> Option<String> {
     let has_both = |folder: &&PathBuf| {
         let folder = std::slice::from_ref(*folder);
@@ -141,15 +141,9 @@ impl Drop for Folder {
     }
 }
 
-/// Removes what an earlier run of the app has left behind, in the folder for downloads and in the
-/// temporary one. `started_at` keeps the folders of this run safe.
-pub fn remove_leftovers(downloads: Option<&Path>, started_at: SystemTime) {
-    for folder in downloads.into_iter().chain([std::env::temp_dir().as_path()]) {
-        remove_in(folder, started_at);
-    }
-}
-
-fn remove_in(folder: &Path, started_at: SystemTime) {
+/// Removes what an earlier run of the app has left behind. `started_at` keeps the folders of this
+/// run safe.
+pub fn remove_leftovers(folder: &Path, started_at: SystemTime) {
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let is_ours = entry
             .file_name()
@@ -222,29 +216,30 @@ pub fn fetch(programs: &Programs, task: &Task, mut report: impl FnMut(Step)) -> 
     let scratch = Folder::temporary()?;
     // Next to the finished file, so that moving it there is only a new name.
     let work = Folder::create(task.folder, task.id)?;
-    let file = load(programs, task, &scratch, &work, &mut report)?;
-    if !task.order.compatible || task.order.quality == DownloadQuality::Audio {
-        return Ok(store(&file, task)?);
-    }
-    match convert(programs, task, &scratch, &file, &mut report) {
+    let files = load(programs, task, &scratch, &work, &mut report)?;
+    match convert(programs, task, &scratch, &files, &mut report) {
         Ok(file) => Ok(store(&file, task)?),
         Err(problem) => Err(Failure {
+            // Neither half of a video nor something that only looks like one is worth keeping.
+            kept: match files.as_slice() {
+                [file] if problem != "empty" => Some(store(file, task)?),
+                _ => None,
+            },
             problem,
-            kept: Some(store(&file, task)?),
         }),
     }
 }
 
-fn load(programs: &Programs, task: &Task, scratch: &Folder, work: &Folder, report: &mut impl FnMut(Step)) -> Result<PathBuf, String> {
+/// Returns one file, or two with picture and sound.
+fn load(programs: &Programs, task: &Task, scratch: &Folder, work: &Folder, report: &mut impl FnMut(Step)) -> Result<Vec<PathBuf>, String> {
     let mut meter = Meter::default();
-    let (mut file, mut error) = (None, None);
+    let (mut files, mut error) = (None, None);
     let mut command = programs.command(&programs.ytdlp, scratch);
     command.env(WORK_DIR, &work.0).args(download_args(task.order, &programs.tools));
     let is_fine = run(task.group, &mut command, None, |line| match parse_line(&line) {
         Some(Line::Parts(parts)) => meter = Meter::new(parts),
         Some(Line::Load(load)) => report(Step::Load(meter.add(&load))),
-        Some(Line::Work) => report(Step::Convert(Speed::default())),
-        Some(Line::File(path)) => file = Some(path),
+        Some(Line::Files(paths)) => files = Some(paths),
         Some(Line::Error(text)) => error = error.take().or(Some(text)),
         None => {}
     })?;
@@ -252,27 +247,48 @@ fn load(programs: &Programs, task: &Task, scratch: &Folder, work: &Folder, repor
         return Err(problem(&error.unwrap_or_default()));
     }
     // yt-dlp skips running streams without calling that an error.
-    let name = file.as_deref().and_then(Path::file_name).ok_or("live")?;
-    Some(work.0.join(name)).filter(|file| file.is_file()).ok_or_else(|| "empty".into())
+    let mut files = files.ok_or("live")?;
+    for file in &mut files {
+        *file = work.0.join(file.file_name().ok_or("empty")?);
+        if !file.is_file() {
+            return Err("empty".into());
+        }
+        if !is_media(file) {
+            return Err("unsupported".into());
+        }
+    }
+    Ok(files)
 }
 
-/// Returns the same file when editing programs can open it already.
-fn convert(programs: &Programs, task: &Task, scratch: &Folder, file: &Path, report: &mut impl FnMut(Step)) -> Result<PathBuf, String> {
+/// Makes the file the user wants out of the downloaded ones. Returns one of them when it is that
+/// already, and without ffmpeg.
+fn convert(
+    programs: &Programs,
+    task: &Task,
+    scratch: &Folder,
+    files: &[PathBuf],
+    report: &mut impl FnMut(Step),
+) -> Result<PathBuf, String> {
     let (Some(ffmpeg), Some(ffprobe)) = (programs.ffmpeg("ffmpeg"), programs.ffmpeg("ffprobe")) else {
-        return Ok(file.to_owned());
+        return match files {
+            [file] => Ok(file.clone()),
+            _ => Err("ffmpeg".into()),
+        };
     };
-    let mut json = String::new();
-    let mut command = programs.command(&ffprobe, scratch);
-    command.args(inspect_args(file));
-    run(task.group, &mut command, Some(INSPECT_LIMIT), |line| json += &line)?;
-    let media = Media::parse(json.as_bytes()).ok_or("convert")?;
-    let target = file.with_file_name("converted.mp4");
-    let Some(args) = convert_args(&media, file, &target) else {
-        return Ok(file.to_owned());
+    let mut parts = Vec::new();
+    for file in files {
+        let mut json = String::new();
+        let mut command = programs.command(&ffprobe, scratch);
+        command.args(inspect_args(file));
+        run(task.group, &mut command, Some(INSPECT_LIMIT), |line| json += &line)?;
+        parts.push(Media::parse(file, json.as_bytes())?);
+    }
+    let Some((target, args)) = convert_args(task.order, &parts) else {
+        return Ok(parts.swap_remove(0).file);
     };
 
     report(Step::Convert(Speed::default()));
-    let mut conversion = Conversion::new(&media);
+    let mut conversion = Conversion::new(&parts);
     let mut is_full = false;
     let mut command = programs.command(&ffmpeg, scratch);
     command.args(args);

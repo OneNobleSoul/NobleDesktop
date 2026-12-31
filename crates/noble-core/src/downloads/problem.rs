@@ -7,7 +7,8 @@ const MAX_TEXT: usize = 240;
 const KNOWN: [(&str, &[&str]); 17] = [
     ("full", &["no space left", "[errno 28]", "winerror 112", "disk full"]),
     ("folder", &["permission denied", "[errno 13]", "winerror 5]", "winerror 5 ", "read-only file system", "winerror 3]"]),
-    ("drm", &["drm protect", "drm-protect"]),
+    // Encrypted in a way yt-dlp cannot handle, so it would leave the work to ffmpeg.
+    ("drm", &["drm protect", "drm-protect", "m3u8 download detected"]),
     ("live", &["live event will begin", "premieres in", "live event is scheduled", "is not currently live", "stream is offline", "has not started"]),
     ("region", &["geo restrict", "geo-restrict", "in your country", "from your location", "in your region"]),
     ("blocked", &["not a bot", "http error 403", "http error 429", "too many requests", "rate-limit", "rate limit", "captcha", "cloudflare", "ip address is blocked"]),
@@ -63,6 +64,7 @@ mod tests {
             ("[youtube] x: Requested format is not available. Use --list-formats for a list of available formats", "format"),
             ("[site] x: This video is DRM protected", "drm"),
             ("[site] x: Unable to extract title; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out", "outdated"),
+            ("m3u8 download detected but ffmpeg could not be found. Please install", "drm"),
             ("unable to write data: [Errno 28] No space left on device", "full"),
             ("unable to open for writing: [Errno 13] Permission denied: 'x'", "folder"),
             ("Postprocessing: Conversion failed!", "convert"),

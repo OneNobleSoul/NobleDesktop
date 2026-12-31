@@ -97,9 +97,8 @@ pub enum Line {
     /// The files this download consists of.
     Parts(Vec<Part>),
     Load(Load),
-    /// ffmpeg joins or converts something.
-    Work,
-    File(PathBuf),
+    /// What has been downloaded, picture and sound may be two files.
+    Files(Vec<PathBuf>),
     /// Text of an error message.
     Error(String),
 }
@@ -129,10 +128,6 @@ pub fn parse_line(line: &str) -> Option<Line> {
         return Some(Line::Error(error.trim().into()));
     }
     let (kind, rest) = line.strip_prefix("noble:")?.split_once(':')?;
-    if kind == "work" {
-        // The last step only renames the file.
-        return (rest != "MoveFiles").then_some(Line::Work);
-    }
     let value: Value = serde_json::from_str(rest).ok()?;
     match kind {
         "parts" => {
@@ -153,7 +148,13 @@ pub fn parse_line(line: &str) -> Option<Line> {
                 eta_sec: number(&progress["eta"]),
             }))
         }
-        "file" => value.as_str().map(|path| Line::File(path.into())),
+        "files" => {
+            // The first path is the one of the whole, which does not exist when there are two parts.
+            let parts = value[1].as_array().filter(|parts| !parts.is_empty());
+            let paths = parts.map_or(std::slice::from_ref(&value[0]), Vec::as_slice);
+            let files: Option<Vec<PathBuf>> = paths.iter().map(|path| path.as_str().map(PathBuf::from)).collect();
+            files.map(Line::Files)
+        }
         _ => None,
     }
 }
@@ -336,17 +337,29 @@ mod tests {
                 eta_sec: 8.0,
             }))
         );
-        assert_eq!(parse_line("noble:work:Merger"), Some(Line::Work));
-        assert_eq!(parse_line("noble:work:MoveFiles"), None);
+        for none in ["[]", "null"] {
+            assert_eq!(
+                parse_line(&format!(r#"noble:files:["C:\\Videos\\K\u00e4se.mp4",{none}]"#)),
+                Some(Line::Files(vec![r"C:\Videos\Käse.mp4".into()]))
+            );
+        }
         assert_eq!(
-            parse_line(r#"noble:file:"C:\\Videos\\K\u00e4se.mp4""#),
-            Some(Line::File(r"C:\Videos\Käse.mp4".into()))
+            parse_line(r#"noble:files:["m.mp4",["m.f1.mp4", "m.f2.m4a"]]"#),
+            Some(Line::Files(vec!["m.f1.mp4".into(), "m.f2.m4a".into()]))
         );
         assert_eq!(
             parse_line("ERROR: [generic] x: gone"),
             Some(Line::Error("[generic] x: gone".into()))
         );
-        for other in ["", "[download] 5%", "noble:", "noble:load:{", "noble:file:7", "noble:new:1"] {
+        for other in [
+            "",
+            "[download] 5%",
+            "noble:",
+            "noble:load:{",
+            "noble:files:7",
+            "noble:files:[7]",
+            "noble:new:1",
+        ] {
             assert_eq!(parse_line(other), None, "{other}");
         }
     }

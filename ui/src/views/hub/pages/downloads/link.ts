@@ -10,9 +10,14 @@ function trimmed(link: string): string {
   }
 }
 
+const FULL = /https?:\/\/[^\s<>"]+/i;
+
+/** True for a whole link and not only a part of one. */
+export const hasLink = (text: string): boolean => FULL.test(text);
+
 /** The first web address in a text, for example in a shared message. Null when there is none. */
 export function findLink(text: string): string | null {
-  const full = /https?:\/\/[^\s<>"]+/i.exec(text)?.[0];
+  const full = FULL.exec(text)?.[0];
   const bare = /^\s*((?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?:[/?#]\S*)?)\s*$/u.exec(text)?.[1];
   const link = full ?? (bare && `https://${bare}`);
   if (!link) return null;

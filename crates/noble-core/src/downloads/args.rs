@@ -5,6 +5,8 @@ use super::DownloadQuality;
 pub const WORK_DIR: &str = "NOBLE_WORK";
 
 const MAX_URL: usize = 4096;
+/// No folder on Windows can have this name.
+const NO_FOLDER: &str = "<none>";
 /// First version that knows `--js-runtimes`.
 const JS_RUNTIMES: &str = "2025.11.12";
 
@@ -51,6 +53,7 @@ pub fn probe_args(url: &str, tools: &Tools, flat: bool) -> Vec<String> {
 
 /// Downloads into [`WORK_DIR`]. [`super::parse_line`] reads what this prints.
 pub fn download_args(order: &Order, tools: &Tools) -> Vec<String> {
+    // Only the app itself uses it, see [`common`]. This decides which files it can work with.
     let has_ffmpeg = tools.ffmpeg.is_some();
     let mut args = common(tools);
     let mut add = |more: &[&str]| args.extend(more.iter().map(ToString::to_string));
@@ -61,24 +64,21 @@ pub fn download_args(order: &Order, tools: &Tools) -> Vec<String> {
         "--abort-on-unavailable-fragments",
         "--concurrent-fragments", "4",
         "--no-mtime",
+        // Some sites ask for ffmpeg here, but most streams load without it.
+        "--downloader", "m3u8:native",
         "--paths", concat!("home:$", "NOBLE_WORK"),
         "--output", "media.%(ext)s",
         "--newline",
         "--progress",
         "--print", "before_dl:noble:parts:%(requested_formats.:.{format_id,filesize,filesize_approx,vcodec})j",
         "--progress-template", "download:noble:load:[%(info.format_id)j,%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j]",
-        "--progress-template", "postprocess:noble:work:%(progress.postprocessor)s",
-        "--print", "after_move:noble:file:%(filepath)j",
+        "--print", "after_move:noble:files:[%(filepath)j,%(requested_formats.:.filepath)j]",
     ]);
 
     if order.quality == DownloadQuality::Audio {
         add(&["--format-sort", "lang,quality,acodec:aac"]);
         // Without ffmpeg the sound cannot be taken out of a video.
-        if has_ffmpeg {
-            add(&["--format", "ba/b", "--extract-audio", "--audio-format", "mp3>mp3/m4a"]);
-        } else {
-            add(&["--format", "ba"]);
-        }
+        add(&["--format", if has_ffmpeg { "ba/b" } else { "ba" }]);
         return finish(args, &order.url);
     }
 
@@ -94,24 +94,27 @@ pub fn download_args(order: &Order, tools: &Tools) -> Vec<String> {
     if order.compatible {
         // The language counts more than the format of the sound, which is quick to convert.
         let sort = format!("{limit},vcodec:h264,hdr:SDR,lang,quality,fps,acodec:aac");
-        add(&["--format-sort", &sort, "--merge-output-format", "mp4/mkv"]);
+        add(&["--format-sort", &sort]);
     } else {
         add(&["--format-sort", limit]);
     }
-    // Picture and sound in separate files need ffmpeg to become one.
+    // Picture and sound may come in two files, which need ffmpeg to become one.
     add(&["--format", if has_ffmpeg { "bv*+ba/b" } else { "b" }]);
     finish(args, &order.url)
 }
 
 /// Settings, plugins and commands of the user stay out: they could change what is downloaded and
 /// where it goes. Plugins are switched off with a variable, see the caller.
+///
+/// yt-dlp gets no ffmpeg either. It would open whatever the server has sent with it, and a playlist
+/// disguised as a video can point to a network share, where Windows signs in by itself.
 fn common(tools: &Tools) -> Vec<String> {
-    let mut args: Vec<String> = ["--no-config", "--no-warnings", "--no-playlist", "--socket-timeout", "20"]
-        .map(String::from)
-        .into();
-    if let Some(folder) = &tools.ffmpeg {
-        args.extend(["--ffmpeg-location".into(), folder.clone()]);
-    }
+    #[rustfmt::skip]
+    let mut args: Vec<String> = [
+        "--no-config", "--no-warnings", "--no-playlist",
+        "--socket-timeout", "20",
+        "--ffmpeg-location", NO_FOLDER,
+    ].map(String::from).into();
     if tools.version.as_str() >= JS_RUNTIMES {
         args.extend(["--js-runtimes", "deno", "--js-runtimes", "node"].map(String::from));
     }
@@ -202,17 +205,29 @@ mod tests {
         assert_eq!(value(&args, "--paths"), format!("home:${WORK_DIR}"));
     }
 
+    /// yt-dlp opens files with ffmpeg in more ways than its options can limit.
+    #[test]
+    fn yt_dlp_never_gets_ffmpeg() {
+        let audio = order(DownloadQuality::Audio, true);
+        for args in [
+            download_args(&order(DownloadQuality::Best, true), &tools()),
+            download_args(&audio, &tools()),
+            probe_args("x", &tools(), true),
+        ] {
+            assert_eq!(value(&args, "--ffmpeg-location"), NO_FOLDER);
+            assert!(!args.contains(&r"C:\Tools".to_string()));
+        }
+    }
+
     #[test]
     fn quality_and_compatibility_choose_the_formats() {
         let args = download_args(&order(DownloadQuality::P1080, true), &tools());
         assert!(value(&args, "--format-sort").starts_with("res:1080,vcodec:h264,"));
-        assert_eq!(value(&args, "--merge-output-format"), "mp4/mkv");
         assert_eq!(value(&args, "--format"), "bv*+ba/b");
         let args = download_args(&order(DownloadQuality::Best, false), &tools());
         assert_eq!(value(&args, "--format-sort"), "res");
-        assert!(!args.contains(&"--merge-output-format".to_string()));
         let args = download_args(&order(DownloadQuality::Audio, true), &tools());
-        assert!(args.contains(&"--extract-audio".to_string()));
+        assert_eq!(value(&args, "--format"), "ba/b");
     }
 
     #[test]
@@ -222,8 +237,6 @@ mod tests {
         assert_eq!(value(&args, "--format"), "b");
         let args = download_args(&order(DownloadQuality::Audio, true), &none);
         assert_eq!(value(&args, "--format"), "ba");
-        assert!(!args.contains(&"--extract-audio".to_string()));
-        assert!(!args.contains(&"--ffmpeg-location".to_string()));
     }
 
     #[test]

@@ -23,6 +23,7 @@ export const problems = {
   folder: ['In den Ordner für Downloads lässt sich nichts speichern. Wähl unten einen anderen.', 'Nothing can be saved in the folder for downloads. Choose another one below.'],
   tool: ['yt-dlp ist nicht installiert.', 'yt-dlp is not installed.'],
   broken: ['yt-dlp startet nicht. Prüf, ob dein Virenscanner es aufhält, oder installier es neu.', 'yt-dlp does not start. Check whether your virus scanner stops it, or install it again.'],
+  interrupted: ['NobleDesktop wurde beendet, bevor der Download fertig war.', 'NobleDesktop was closed before the download had finished.'],
   off: ['Downloads sind ausgeschaltet.', 'Downloads are switched off.'],
   installing: ['Das Fenster mit der Installation ist noch offen.', 'The window of the installation is still open.'],
   winget: ['Auf diesem PC fehlt winget, mit dem Windows Programme installiert.', 'This PC does not have winget, which Windows installs programs with.'],

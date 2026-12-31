@@ -1,9 +1,25 @@
+use std::path::Path;
+
 /// Longest name without extension, in the units Windows counts. The rest of the 260 characters of
 /// a path is left to the folder.
 const MAX_NAME: usize = 120;
 const MAX_TITLE: usize = 300;
 /// Windows opens a device instead of a file for these names, whatever the extension is.
 const DEVICES: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"];
+
+/// The only kinds of files that are kept. A server decides about the extension, and among the others
+/// are programs, shortcuts and playlists.
+#[rustfmt::skip]
+const MEDIA: [&str; 26] = [
+    "mp4", "m4v", "mov", "mkv", "webm", "avi", "flv", "ts", "m2ts", "mpg", "mpeg", "3gp", "3g2", "ogv", "wmv",
+    "mp3", "m4a", "m4b", "aac", "opus", "ogg", "oga", "wav", "flac", "mka", "weba",
+];
+
+/// Whether the name of a downloaded file is one of a video or of sound.
+pub fn is_media(file: &Path) -> bool {
+    let extension = file.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    MEDIA.iter().any(|known| extension.eq_ignore_ascii_case(known))
+}
 
 /// Makes a title of a web page safe to show: one line, no invisible control characters.
 pub fn clean_title(title: &str) -> String {
@@ -86,6 +102,27 @@ mod tests {
         }
         for fine in ["Console", "COM10", "Komma", "comü"] {
             assert!(!name(fine).starts_with('_'), "{fine}");
+        }
+    }
+
+    #[test]
+    fn only_video_and_sound_are_kept() {
+        for fine in ["media.mp4", "media.MP3", "media.f137.webm"] {
+            assert!(is_media(Path::new(fine)), "{fine}");
+        }
+        for bad in [
+            "media.exe",
+            "media.url",
+            "media.lnk",
+            "media.asx",
+            "media.m3u8",
+            "media.mhtml",
+            "media.mp4.exe",
+            "media",
+            ".mp4",
+            "",
+        ] {
+            assert!(!is_media(Path::new(bad)), "{bad}");
         }
     }
 

@@ -21,7 +21,7 @@
 
   const t = translator({
     waiting: ['Kommt gleich dran', 'Up next'], running: ['Wird geladen', 'Downloading'], converting: ['Wird fertiggestellt', 'Finishing'], done: ['Fertig', 'Done'],
-    cancelled: ['Abgebrochen', 'Cancelled'], failed: ['Hat nicht geklappt', 'Did not work'],
+    cancelled: ['Abgebrochen', 'Cancelled'], failed: ['Hat nicht geklappt', 'Did not work'], interrupted: ['Unterbrochen', 'Interrupted'],
     kept: ['Das Original liegt trotzdem im Ordner.', 'The original is in the folder nevertheless.'],
     cancel: ['{title} abbrechen', 'Cancel {title}'], open: ['Öffnen', 'Open'], reveal: ['Im Ordner zeigen', 'Show in folder'], retry: ['Nochmal versuchen', 'Try again'],
     speed: ['{speed} pro Sekunde', '{speed} per second'],
@@ -37,7 +37,7 @@
   <div class="text">
     <strong title={item.title}>{item.title}</strong>
     <p>
-      <span role="status">{t(item.state)}</span>
+      <span role="status">{t(item.error === 'interrupted' ? 'interrupted' : item.state)}</span>
       {#if item.state === 'running' || item.state === 'converting'}
         {#if known}<b>{percent(item.progress)}</b>{/if}
         {#if item.bytesPerSec}<span>{t('speed', { speed: formatBytes(item.bytesPerSec) })}</span>{/if}

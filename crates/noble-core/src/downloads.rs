@@ -10,10 +10,10 @@ mod queue;
 
 pub use args::{check_url, download_args, probe_args, Order, Tools, WORK_DIR};
 pub use convert::{convert_args, inspect_args, Conversion, Media};
-pub use name::{clean_title, file_name};
+pub use name::{clean_title, file_name, is_media};
 pub use output::{parse_info, parse_line, Found, Line, Load, Meter, Part, Speed};
 pub use problem::problem;
-pub use queue::Queue;
+pub use queue::{Queue, Unfinished};
 
 use serde::{Deserialize, Serialize};
 

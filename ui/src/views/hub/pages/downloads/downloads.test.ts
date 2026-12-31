@@ -1,14 +1,29 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import rust from '../../../../../../crates/noble-core/src/downloads/problem.rs?raw';
-import type { DownloadInfo } from '$lib/types';
+import { toasts } from '$lib/components/toast.svelte';
+import { setLanguage } from '$lib/state/i18n.svelte';
+import type { Download, DownloadInfo } from '$lib/types';
+import { hub, open } from '../../state/hub.svelte';
+import { announceDownloads } from './announce';
 import { duration } from './format';
 import { findLink } from './link';
+import LinkBar from './LinkBar.svelte';
 import { problems } from './problems';
 import { choices, converts, suggested } from './quality';
+import Row from './Row.svelte';
 import { downloads, look, reset } from './state.svelte';
 
-const ipc = vi.hoisted(() => ({ call: vi.fn() }));
-vi.mock('$lib/ipc', async (original) => ({ ...(await original<object>()), call: ipc.call }));
+const ipc = vi.hoisted(() => ({ call: vi.fn(), emit: (_: unknown) => {} }));
+vi.mock('$lib/ipc', async (original) => ({
+  ...(await original<object>()),
+  call: ipc.call,
+  on: (_: string, handler: (list: unknown) => void) => ((ipc.emit = handler), () => {}),
+}));
+
+const download = (id: string, state: Download['state'], error = ''): Download => ({
+  id, url: `https://a.example/${id}`, title: `Film ${id}`, quality: 'best', state, progress: 0, bytesPerSec: 0, etaSec: 0, path: '', error, startedAt: 0,
+});
 
 const video = (heights: number[], h264Heights: number[] = [], audioOnly = false): DownloadInfo => ({
   url: 'https://a.example/v', title: 'A', uploader: '', site: '', durationSec: 0, live: false, audioOnly, heights, h264Heights,
@@ -99,4 +114,98 @@ describe('look', () => {
     await look('https://a.example/1');
     expect(downloads).toMatchObject({ phase: 'failed', problem: 'live', info: null });
   });
+});
+
+describe('the field for the link', () => {
+  let bar: ReturnType<typeof mount>;
+  let input: HTMLInputElement;
+  beforeEach(() => {
+    reset();
+    ipc.call.mockReset().mockResolvedValue({ ...video([]), title: 'old' });
+    bar = mount(LinkBar, { target: document.body });
+    input = document.querySelector('input')!;
+  });
+  afterEach(() => unmount(bar));
+
+  function type(text: string): void {
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+  }
+  function paste(text: string, from: number, to = from): boolean {
+    input.setSelectionRange(from, to);
+    const event = Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData: { getData: () => text } });
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+  const submit = () => [...document.querySelectorAll('button')].find((b) => b.type === 'submit');
+
+  it('drops the old video when the link changes', async () => {
+    await look('https://a.example/1');
+    flushSync();
+    expect(submit()).toBeUndefined();
+    type('https://a.example/12');
+    expect(downloads).toMatchObject({ phase: 'idle', info: null, link: 'https://a.example/12' });
+    expect(submit()).toBeDefined();
+  });
+  it('ignores the answer to a link that has changed meanwhile', async () => {
+    const looking = look('https://a.example/1');
+    type('https://a.example/12');
+    await looking;
+    expect(downloads).toMatchObject({ phase: 'idle', info: null, link: 'https://a.example/12' });
+  });
+  it('takes a pasted link instead of the old one, wherever the cursor is', async () => {
+    await look('https://a.example/1');
+    flushSync();
+    expect(paste('Schau: https://b.example/2', input.value.length)).toBe(true);
+    expect(downloads.link).toBe('https://b.example/2');
+    expect(ipc.call).toHaveBeenLastCalledWith('dl_probe', { url: 'https://b.example/2' });
+  });
+  it('adds a part of a link where the cursor is', async () => {
+    type('https://a.example/');
+    expect(paste('watch?v=1', input.value.length)).toBe(false);
+    expect(ipc.call).not.toHaveBeenCalled();
+    expect(paste('a.example/v', 0, input.value.length)).toBe(true);
+    expect(downloads.link).toBe('https://a.example/v');
+  });
+});
+
+describe('announceDownloads', () => {
+  beforeEach(() => {
+    toasts.length = 0;
+    setLanguage('de');
+    announceDownloads();
+  });
+  afterEach(() => open('looks'));
+
+  it('says on the other pages that a download is over', () => {
+    open('notes');
+    ipc.emit([download('1', 'running'), download('2', 'converting'), download('3', 'waiting'), download('4', 'done')]);
+    expect(toasts).toEqual([]);
+    const after = [download('1', 'done'), download('2', 'failed', 'offline'), download('3', 'cancelled'), download('4', 'done')];
+    ipc.emit(after);
+    ipc.emit(after);
+    expect(toasts.map(({ text, tone }) => [text, tone])).toEqual([
+      ['Fertig heruntergeladen: Film 1', 'info'],
+      ['Der Download hat nicht geklappt: Film 2', 'error'],
+    ]);
+    toasts[0]!.action!.run();
+    expect(hub.page).toBe('downloads');
+  });
+  it('says nothing where the list is in sight', () => {
+    open('downloads');
+    ipc.emit([download('1', 'running')]);
+    ipc.emit([download('1', 'done')]);
+    expect(toasts).toEqual([]);
+  });
+});
+
+it('offers what was interrupted once more', async () => {
+  setLanguage('de');
+  const row = mount(Row, { target: document.body, props: { item: download('1', 'failed', 'interrupted') } });
+  const { textContent } = document.querySelector('li')!;
+  expect(textContent).toContain('Unterbrochen');
+  expect(textContent).toContain('Nochmal versuchen');
+  expect(textContent).not.toContain('yt-dlp meldet');
+  await unmount(row);
 });

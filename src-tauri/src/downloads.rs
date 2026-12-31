@@ -4,22 +4,24 @@
 mod run;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use noble_core::downloads::{
-    check_url, clean_title, Download, DownloadInfo, DownloadQuality, DownloadStatus, DownloadTools, Order, Queue, Speed,
+    check_url, clean_title, Download, DownloadInfo, DownloadQuality, DownloadStatus, DownloadTools, Order, Queue, Speed, Unfinished,
 };
 use noble_core::model::{ModuleId, Settings};
-use noble_core::store::new_id;
+use noble_core::store::{new_id, read_json, renew_backup, write_json};
 use noble_win::folders::{path, Folder};
 use noble_win::tools::{has_winget, show_in_console, winget_install, Group};
 use tauri::{AppHandle, Emitter, Listener, Manager};
 
 use crate::error::{AppError, Result};
+use crate::log::log;
 use crate::services::notify;
 use crate::state::{lock, now_ms, AppState};
-use crate::windows::{enabled, HUB};
+use crate::windows::{enabled, is_focused, HUB};
 use run::{fetch, has_ffmpeg, probe, remove_leftovers, Failure, Programs, Step, Task};
 
 /// Pause between two reports of progress.
@@ -32,6 +34,10 @@ struct Job {
 }
 
 static QUEUE: Mutex<Queue<Job>> = Mutex::new(Queue::new());
+/// What the file of the unfinished downloads holds.
+static SAVED: Mutex<Vec<Unfinished>> = Mutex::new(Vec::new());
+/// Threads that still have a folder with an unfinished file.
+static WORKING: AtomicUsize = AtomicUsize::new(0);
 /// The link that is looked at right now. Only the last one matters.
 static LOOKING: Mutex<Option<Arc<Group>>> = Mutex::new(None);
 
@@ -46,8 +52,76 @@ pub fn start(app: &AppHandle) {
             stop(&handle, None);
         }
     });
-    let folder = folder(&app.state::<AppState>().settings()).ok();
-    std::thread::spawn(move || remove_leftovers(folder.as_deref(), started_at));
+    let mut folders = restore(app);
+    folders.extend(folder(&app.state::<AppState>().settings()).ok());
+    folders.push(std::env::temp_dir());
+    std::thread::spawn(move || {
+        for folder in folders {
+            remove_leftovers(&folder, started_at);
+        }
+    });
+}
+
+/// Stops everything because the app ends. The next start shows it in the list again.
+pub fn leave(app: &AppHandle, limit: Duration) {
+    let groups: Vec<_> = lock(&QUEUE).interrupt().into_iter().map(|job| job.group.clone()).collect();
+    save(app);
+    for group in &groups {
+        group.end();
+    }
+    // Each thread removes its folder.
+    let deadline = Instant::now() + limit;
+    while WORKING.load(Ordering::Relaxed) > 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn unfinished_file(app: &AppHandle) -> PathBuf {
+    app.state::<AppState>().paths.data.join("downloads.json")
+}
+
+/// Puts what the last run did not finish into the list and returns the folders it was working in.
+fn restore(app: &AppHandle) -> Vec<PathBuf> {
+    let list: Vec<Unfinished> = match read_json(&unfinished_file(app)) {
+        Ok(list) => list.unwrap_or_default(),
+        Err(error) => {
+            log!("downloads: {error}");
+            return vec![];
+        }
+    };
+    let folders = list.iter().map(|old| old.folder.clone()).collect();
+    lock(&SAVED).clone_from(&list);
+    for old in list {
+        // It never runs, another attempt is a new download.
+        let job = Group::new().map(|group| Job {
+            order: Order::default(),
+            folder: old.folder.clone(),
+            group: Arc::new(group),
+        });
+        match job {
+            Ok(job) => lock(&QUEUE).restore(old, job),
+            Err(error) => log!("downloads: {error}"),
+        }
+    }
+    folders
+}
+
+/// Remembers the unfinished downloads, because the app can end at any time.
+fn save(app: &AppHandle) {
+    // Held until the file is written, so that an older list never comes last.
+    let mut saved = lock(&SAVED);
+    let now = lock(&QUEUE).unfinished(|job| job.folder.clone());
+    if *saved == now {
+        return;
+    }
+    let file = unfinished_file(app);
+    if let Err(error) = write_json(&file, &now) {
+        log!("downloads: {error}");
+        return;
+    }
+    // The backup must not remember links the user has removed.
+    renew_backup(&file);
+    *saved = now;
 }
 
 fn is_on(settings: &Settings) -> bool {
@@ -175,6 +249,9 @@ pub fn clear(app: &AppHandle) {
 /// Sends the list to the windows. Progress alone is held back when the last report is recent.
 fn tell(app: &AppHandle, is_important: bool) {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    if is_important {
+        save(app);
+    }
     // Held until the event is on its way, so that an older list never arrives last.
     let mut last = lock(&LAST);
     if !is_important && last.is_some_and(|at| at.elapsed() < REPORT) {
@@ -200,10 +277,13 @@ fn start_waiting(app: &AppHandle) {
                 group: &group,
             };
             run_one(&app, &task);
+            WORKING.fetch_sub(1, Ordering::Relaxed);
             start_waiting(&app);
             tell(&app, true);
         };
+        WORKING.fetch_add(1, Ordering::Relaxed);
         if std::thread::Builder::new().name("download".into()).spawn(work).is_err() {
+            WORKING.fetch_sub(1, Ordering::Relaxed);
             lock(&QUEUE).update(&id, |d| fail(d, "broken".into()));
         }
     }
@@ -260,9 +340,9 @@ fn fail(download: &mut Download, problem: String) {
     download.error = problem;
 }
 
-/// Without the hub nobody sees that a download is over.
+/// Tells everybody who is not looking at the hub that a download is over. The hub does it by itself.
 fn tell_outside(app: &AppHandle, title: &str, is_done: bool) {
-    if app.get_webview_window(HUB).is_some() {
+    if app.get_webview_window(HUB).is_some_and(|hub| is_focused(&hub)) {
         return;
     }
     let german = crate::tray::is_german(&app.state::<AppState>().settings());

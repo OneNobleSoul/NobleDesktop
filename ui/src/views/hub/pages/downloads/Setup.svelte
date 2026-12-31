@@ -12,7 +12,7 @@
   const t = translator({
     title: ['Einmal einrichten', 'Set up once'],
     text: ['Das Herunterladen übernimmt yt-dlp, ein kostenloses Programm, das du einmal installierst. ffmpeg kommt gleich mit, es setzt Bild und Ton zusammen.', 'yt-dlp does the downloading, a free program that you install once. It brings ffmpeg along, which puts picture and sound together.'],
-    install: ['yt-dlp installieren', 'Install yt-dlp'], again: ['Nochmal prüfen', 'Check again'],
+    install: ['Jetzt einrichten', 'Set up now'], installs: ['Installiert yt-dlp und ffmpeg', 'Installs yt-dlp and ffmpeg'], again: ['Nochmal prüfen', 'Check again'],
     running: ['Die Installation läuft in einem eigenen Fenster. Sobald es zu ist, geht es hier weiter.', 'The installation runs in a window of its own. Once it is closed, you can go on here.'],
     noWinget: ['Auf diesem PC fehlt winget, mit dem Windows Programme installiert. Hol dir „App-Installer“ aus dem Microsoft Store oder installier yt-dlp so, wie es auf der Projektseite steht.', 'This PC does not have winget, which Windows installs programs with. Get “App Installer” from the Microsoft Store, or install yt-dlp the way its project page describes.'],
     project: ['Projektseite öffnen', 'Open the project page'],
@@ -35,6 +35,7 @@
       {/if}
       <Button variant="ghost" onclick={() => void checkTools()}>{t('again')}</Button>
     </div>
+    {#if hasWinget}<small>{t('installs')}</small>{/if}
   {/if}
 </section>
 
@@ -46,4 +47,5 @@
   [role='status'] { max-width: 58ch; font-weight: 600; }
   [role='status']:empty { display: none; }
   .actions { display: flex; gap: 8px; margin-top: 6px; }
+  small { color: var(--muted); font-size: 13px; }
 </style>

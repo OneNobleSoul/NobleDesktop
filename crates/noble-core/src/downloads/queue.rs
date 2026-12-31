@@ -1,8 +1,45 @@
-use super::{Download, DownloadStatus};
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use super::{Download, DownloadQuality, DownloadStatus};
 
 const MAX_RUNNING: usize = 2;
 /// Older entries that are over leave the list.
 const MAX_ENTRIES: usize = 100;
+
+/// Error of a download the app was still working on when it ended. There is a sentence for it in
+/// `problems.ts` like for the codes of [`super::problem`].
+const INTERRUPTED: &str = "interrupted";
+
+/// A download that has to be remembered, so that it appears again after the next start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Unfinished {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+    pub quality: DownloadQuality,
+    pub started_at: i64,
+    /// Where the unfinished file is.
+    pub folder: PathBuf,
+}
+
+impl From<Unfinished> for Download {
+    /// It does not start by itself, the user can try again.
+    fn from(old: Unfinished) -> Self {
+        Self {
+            id: old.id,
+            url: old.url,
+            title: old.title,
+            quality: old.quality,
+            started_at: old.started_at,
+            state: DownloadStatus::Failed,
+            error: INTERRUPTED.into(),
+            ..Default::default()
+        }
+    }
+}
 
 /// The list of downloads, newest first. `J` is what the app needs to run one.
 #[derive(Debug)]
@@ -58,16 +95,48 @@ impl<J> Queue<J> {
 
     /// Returns the jobs that have to be stopped. `None` cancels everything.
     pub fn cancel(&mut self, id: Option<&str>) -> Vec<&J> {
+        self.stop(id, DownloadStatus::Cancelled, "")
+    }
+
+    /// Like cancelling everything, but the downloads stay among the [`Self::unfinished`] ones.
+    pub fn interrupt(&mut self) -> Vec<&J> {
+        self.stop(None, DownloadStatus::Failed, INTERRUPTED)
+    }
+
+    fn stop(&mut self, id: Option<&str>, state: DownloadStatus, error: &str) -> Vec<&J> {
         let mut jobs = Vec::new();
         for (download, job) in &mut self.0 {
             if !download.state.is_over() && id.is_none_or(|id| download.id == id) {
-                download.state = DownloadStatus::Cancelled;
+                download.state = state;
+                download.error = error.into();
                 download.bytes_per_sec = 0.0;
                 download.eta_sec = 0.0;
                 jobs.push(&*job);
             }
         }
         jobs
+    }
+
+    /// What the next start of the app has to know about. `folder` is where a job works.
+    pub fn unfinished(&self, folder: impl Fn(&J) -> PathBuf) -> Vec<Unfinished> {
+        let is_unfinished = |download: &Download| !download.state.is_over() || download.error == INTERRUPTED;
+        self.0
+            .iter()
+            .filter(|(download, _)| is_unfinished(download))
+            .map(|(download, job)| Unfinished {
+                id: download.id.clone(),
+                url: download.url.clone(),
+                title: download.title.clone(),
+                quality: download.quality,
+                started_at: download.started_at,
+                folder: folder(job),
+            })
+            .collect()
+    }
+
+    /// Puts a download of the last run behind all others.
+    pub fn restore(&mut self, old: Unfinished, job: J) {
+        self.0.push((old.into(), job));
     }
 
     /// Removes everything that is over.
@@ -156,6 +225,43 @@ mod tests {
         assert!(states(&queue).iter().all(|(_, state)| *state == Cancelled));
         queue.clear();
         assert!(queue.list().is_empty());
+    }
+
+    #[test]
+    fn what_was_not_finished_comes_back_without_starting() {
+        let mut before = queue(&["a", "b", "c", "d", "e"]);
+        before.start_next();
+        before.update("a", |d| d.state = Done);
+        before.start_next();
+        before.update("b", |d| (d.state, d.error) = (Failed, "offline".into()));
+        before.cancel(Some("c"));
+        before.start_next();
+        let ids = |queue: &Queue<()>| -> Vec<String> { queue.unfinished(|()| PathBuf::new()).into_iter().map(|u| u.id).collect() };
+        assert_eq!(ids(&before), ["e", "d"], "after a crash");
+        assert_eq!(before.interrupt().len(), 2);
+        assert!(!before.update("d", |d| d.state = Done), "its folder is gone");
+        assert_eq!(ids(&before), ["e", "d"], "after quitting");
+
+        let json = serde_json::to_string(&before.unfinished(|()| r"D:\Filme".into())).unwrap();
+        let mut after = Queue::new();
+        for old in serde_json::from_str::<Vec<Unfinished>>(&json).unwrap() {
+            assert_eq!(old.folder, PathBuf::from(r"D:\Filme"));
+            after.restore(old, ());
+        }
+        assert_eq!(states(&after), [("e".into(), Failed), ("d".into(), Failed)]);
+        assert_eq!(after.list()[0].error, "interrupted");
+        assert!(after.start_next().is_none());
+        assert_eq!(ids(&after), ["e", "d"], "until the user decides");
+        after.add(
+            Download {
+                id: "x".into(),
+                ..download("e")
+            },
+            (),
+        );
+        assert_eq!(ids(&after), ["x", "d"], "a new attempt replaces it");
+        after.clear();
+        assert_eq!(ids(&after), ["x"]);
     }
 
     #[test]

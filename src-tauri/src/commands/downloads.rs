@@ -43,6 +43,9 @@ pub async fn dl_list() -> Result<Vec<Download>> {
 
 #[tauri::command]
 pub async fn dl_clear(app: AppHandle) -> Result<()> {
-    downloads::clear(&app);
-    Ok(())
+    blocking(move || {
+        downloads::clear(&app);
+        Ok(())
+    })
+    .await
 }

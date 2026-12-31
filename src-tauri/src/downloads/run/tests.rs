@@ -5,6 +5,8 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::sync::Arc;
 
+use noble_core::downloads::DownloadQuality;
+
 use super::*;
 
 struct Site {
@@ -31,10 +33,10 @@ fn site() -> Site {
                     let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     return;
                 };
-                let kind = if path.ends_with(".html") {
-                    "text/html"
-                } else {
-                    "application/octet-stream"
+                let kind = match path.rsplit('.').next() {
+                    Some("html") => "text/html",
+                    Some("mp4") => "video/mp4",
+                    _ => "application/octet-stream",
                 };
                 let head = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -67,10 +69,13 @@ impl Site {
         self
     }
 
-    fn page(self, name: &str, videos: &str) -> Self {
-        let html = format!("<html><title>Seite</title>{videos}</html>");
-        std::fs::write(self.dir.0.join(name), html).unwrap();
+    fn text(self, name: &str, text: &str) -> Self {
+        std::fs::write(self.dir.0.join(name), text).unwrap();
         self
+    }
+
+    fn page(self, name: &str, videos: &str) -> Self {
+        self.text(name, &format!("<html><title>Seite</title>{videos}</html>"))
     }
 
     fn url(&self, name: &str) -> String {
@@ -157,8 +162,8 @@ fn files_arrive_with_their_name_and_format() {
     assert_eq!(download(&site, "a.mp4", Best, true), done("Käse- 50%.mp4", false));
     assert_eq!(download(&site, "b.webm", Best, false), done("Käse- 50%.webm", false));
     assert_eq!(download(&site, "b.webm", Best, true), done("Käse- 50%.mp4", true));
-    assert_eq!(download(&site, "a.mp4", Audio, true), done("Käse- 50%.m4a", false));
-    assert_eq!(download(&site, "b.webm", Audio, true), done("Käse- 50%.m4a", false));
+    assert_eq!(download(&site, "a.mp4", Audio, true), done("Käse- 50%.m4a", true));
+    assert_eq!(download(&site, "b.webm", Audio, true), done("Käse- 50%.m4a", true));
     assert_eq!(download(&site, "c.mp3", Audio, true), done("Käse- 50%.mp3", false));
 
     let target = Folder::temporary().unwrap();
@@ -175,7 +180,89 @@ fn separate_streams_become_one_file() {
     let programs = Programs::ready().unwrap();
     let info = probe(&programs, &Group::new().unwrap(), &site.url("v.mpd")).unwrap();
     assert_eq!((&info.heights, &info.h264_heights), (&vec![180, 90], &vec![180, 90]));
-    assert_eq!(download(&site, "v.mpd", DownloadQuality::P1080, true), done("Käse- 50%.mp4", false));
+    assert_eq!(download(&site, "v.mpd", DownloadQuality::P1080, true), done("Käse- 50%.mp4", true));
+}
+
+fn playlist(segment: &str) -> String {
+    format!("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:3\n#EXTINF:3,\n{segment}\n#EXT-X-ENDLIST\n")
+}
+
+/// A stream with the sound in a playlist of its own.
+fn playlists(picture: &str, sound: &str) -> String {
+    [
+        "#EXTM3U",
+        &format!(r#"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="de",DEFAULT=YES,URI="{sound}""#),
+        r#"#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180,CODECS="avc1.64001f,mp4a.40.2",AUDIO="a""#,
+        picture,
+    ]
+    .join("\n")
+}
+
+#[test]
+#[ignore = "needs yt-dlp and ffmpeg"]
+fn streams_become_real_files() {
+    use DownloadQuality::{Audio, Best};
+    let site = site()
+        .with("v.ts", "-map 0:v -c:v libx264 -pix_fmt yuv420p -f mpegts")
+        .with("a.ts", "-map 1:a -c:a aac -f mpegts")
+        .text("v.m3u8", &playlist("v.ts"))
+        .text("a.m3u8", &playlist("a.ts"))
+        .text("both.m3u8", &playlists("v.m3u8", "a.m3u8"));
+    for (name, quality, compatible, extension) in [
+        ("v.m3u8", Best, true, "mp4"),
+        ("v.m3u8", Best, false, "mp4"),
+        ("both.m3u8", Best, true, "mp4"),
+        ("both.m3u8", Best, false, "mp4"),
+        ("both.m3u8", Audio, true, "m4a"),
+    ] {
+        let report = download(&site, name, quality, compatible);
+        assert_eq!(
+            report,
+            done(&format!("Käse- 50%.{extension}"), true),
+            "{name} {quality:?} {compatible}"
+        );
+    }
+}
+
+/// ffmpeg follows the reference in such a file, on Windows also to a network share.
+#[test]
+#[ignore = "needs yt-dlp and ffmpeg"]
+fn a_playlist_that_calls_itself_a_video_leads_nowhere() {
+    use DownloadQuality::{Audio, Best};
+    let site = site().with("local.mp4", H264).with("v.ts", "-map 0:v -c:v libx264 -f mpegts");
+    let local = site.dir.0.join("local.mp4").display().to_string();
+    let manifest = format!(
+        r#"<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT3S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011">
+        <Period><AdaptationSet contentType="video"><Representation id="1" bandwidth="1000" mimeType="video/mp4" codecs="avc1.64001f">
+        <BaseURL>{local}</BaseURL></Representation></AdaptationSet></Period></MPD>"#
+    );
+    let site = site
+        .text("evil.mp4", &manifest)
+        .text("evil.ts", &manifest)
+        .text("evil.m3u8", &playlist("evil.ts"))
+        .text("v.m3u8", &playlist("v.ts"))
+        .text("sound.m3u8", &playlists("v.m3u8", "evil.m3u8"));
+    let follows = Command::new("ffprobe")
+        .args(["-v", "quiet"])
+        .arg(site.dir.0.join("evil.mp4"))
+        .status();
+    assert!(follows.unwrap().success(), "without a limit it opens the other file");
+    for name in ["evil.mp4", "evil.m3u8", "sound.m3u8"] {
+        for (quality, compatible) in [(Best, true), (Best, false), (Audio, true)] {
+            assert_eq!(download(&site, name, quality, compatible), failed("empty"), "{name} {quality:?}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs yt-dlp and ffmpeg"]
+fn files_that_are_no_media_are_not_kept() {
+    let site = site().text("Film.asx", "<asx></asx>");
+    let site = site.page("asx.html", r#"<video><source src="Film.asx" type="video/mp4"></video>"#);
+    for name in ["Film.asx", "asx.html"] {
+        let report = download(&site, name, DownloadQuality::Best, true);
+        assert_eq!(report.files, [""; 0], "{name}: {:?}", report.outcome);
+    }
 }
 
 #[test]
@@ -244,9 +331,9 @@ fn only_old_folders_of_ours_are_leftovers() {
     make("Urlaub");
     std::fs::write(parent.0.join(".nobledesktop-fedcba9876543210"), "a file").unwrap();
     let names = || std::fs::read_dir(&parent.0).unwrap().count();
-    remove_in(&parent.0, SystemTime::now() - Duration::from_secs(60));
+    remove_leftovers(&parent.0, SystemTime::now() - Duration::from_secs(60));
     assert_eq!(names(), 4, "this run still needs it");
-    remove_in(&parent.0, SystemTime::now() + Duration::from_secs(60));
+    remove_leftovers(&parent.0, SystemTime::now() + Duration::from_secs(60));
     assert_eq!(names(), 3);
     assert!(!parent.0.join(".nobledesktop-0123456789abcdef").exists());
 }

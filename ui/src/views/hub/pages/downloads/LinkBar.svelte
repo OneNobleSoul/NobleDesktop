@@ -6,8 +6,9 @@
   import IconButton from '$lib/components/IconButton.svelte';
   import { toast } from '$lib/components/toast.svelte';
   import { translator } from '$lib/state/i18n.svelte';
+  import { hasLink } from './link';
   import { problemText } from './problems';
-  import { downloads, look, reset } from './state.svelte';
+  import { downloads, edit, look, reset } from './state.svelte';
 
   const t = translator({
     label: ['Link zum Video', 'Link to the video'], hint: ['Link hier einfügen', 'Paste a link here'],
@@ -33,9 +34,9 @@
 
   function onpaste(e: ClipboardEvent): void {
     const text = e.clipboardData?.getData('text/plain') ?? '';
-    // Into the middle of a link it stays a normal paste.
+    // Only a part of a link goes to where the cursor is.
     const all = input.selectionStart === 0 && input.selectionEnd === input.value.length;
-    if (!all || !text.trim()) return;
+    if (!text.trim() || !(all || hasLink(text))) return;
     e.preventDefault();
     void look(text);
   }
@@ -49,7 +50,7 @@
 <form class={{ failed: downloads.phase === 'failed' }} onsubmit={(e) => { e.preventDefault(); if (downloads.link.trim()) void look(downloads.link); }}>
   <Link aria-hidden="true" />
   <input
-    bind:this={input} bind:value={downloads.link} oninput={() => { if (downloads.phase === 'failed') downloads.phase = 'idle'; }} {onpaste}
+    bind:this={input} bind:value={() => downloads.link, edit} {onpaste}
     aria-label={t('label')} aria-invalid={downloads.phase === 'failed' || undefined} aria-describedby="link-state" placeholder={t('hint')} autocomplete="off" spellcheck="false" inputmode="url"
   />
   {#if downloads.link}<IconButton label={t('clear')} onclick={clear}><X /></IconButton>{/if}
