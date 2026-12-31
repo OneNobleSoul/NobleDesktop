@@ -240,6 +240,7 @@ export function createMock(): Backend {
 
     clip_list: ({ query, limit }) =>
       structuredClone(clips.filter((c) => c.text.toLowerCase().includes(query.toLowerCase())).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt).slice(0, limit)),
+    copy_secret: ({ text }) => navigator.clipboard?.writeText(text),
     clip_copy: () => {},
     clip_paste: () => {},
     clip_pin: ({ id, pinned }) => {
@@ -381,8 +382,10 @@ export function createMock(): Backend {
     open_recorder: () => {},
     set_hit_regions: () => {},
     dock_resize: () => {},
+    focus_window: () => {},
     set_edit_mode: ({ on: value }) => emit('edit:mode', value),
     hotkeys_pause: () => {},
+    hotkeys_taken: () => [],
 
     restore_list: () => structuredClone(changes),
     restore_all: () => {

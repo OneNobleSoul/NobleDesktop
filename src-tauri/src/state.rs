@@ -10,7 +10,7 @@ use noble_core::guard::GuardState;
 use noble_core::journal::Journal;
 use noble_core::looks::LookStore;
 use noble_core::model::{Appearance, ClipEntry, Note, ReadingItem, Reminder, Settings, ShelfItem, Task};
-use noble_core::store::{Collection, SettingsStore};
+use noble_core::store::{read_with, renew_backup, Collection, SettingsStore};
 use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, PrimitiveDateTime};
 
@@ -55,6 +55,10 @@ impl Paths {
     pub fn focus_file(&self) -> PathBuf {
         self.data.join("focus.json")
     }
+    /// Which look by time was applied last.
+    pub fn auto_look_file(&self) -> PathBuf {
+        self.data.join("auto-look.txt")
+    }
     /// Browser profile of one message service, separate from the app itself.
     pub fn message_profile(&self, id: &str) -> PathBuf {
         self.data.join("messages").join(id)
@@ -98,12 +102,17 @@ pub struct Runtime {
     pub turbo: bool,
     /// Turbo was switched on by a fullscreen app and ends with it.
     pub turbo_auto: bool,
-    pub edit_mode: bool,
     /// Everything was hidden with the hotkey.
     pub hidden: bool,
     /// Window that had the focus before a flyout opened, target of "paste".
     pub paste_target: isize,
     pub unread: Vec<Unread>,
+    /// Hotkeys another program holds.
+    pub taken_hotkeys: Vec<String>,
+    /// The overlay is loaded and can show speech bubbles.
+    pub can_speak: bool,
+    /// Texts that wait until then.
+    pub speech: Vec<String>,
 }
 
 pub struct DiskJob {
@@ -131,6 +140,10 @@ pub struct AppState {
     pub runtime: Mutex<Runtime>,
     pub disk: Mutex<Option<DiskJob>>,
     pub recordings: Mutex<HashMap<String, Recording>>,
+    /// Pictures and videos the windows may load, see `media`.
+    pub files: Mutex<HashMap<String, PathBuf>>,
+    /// Held while a file without an own lock is written, so an older version never comes last.
+    saving: Mutex<()>,
 }
 
 impl AppState {
@@ -139,8 +152,18 @@ impl AppState {
         for dir in [data.to_owned(), paths.clip_images(), paths.cursors()] {
             std::fs::create_dir_all(dir)?;
         }
-        let clips = ClipHistory::new(load_clips(&paths));
-        remove_orphans(&paths, &clips);
+        // The history is encrypted for the current Windows user. If it cannot be read,
+        // for example after copying the folder to another PC, it starts empty.
+        let stored = read_with(&paths.clip_file(), |sealed| {
+            let json = noble_win::secret::unprotect(sealed).ok()?;
+            serde_json::from_slice::<Vec<ClipEntry>>(&json).ok()
+        });
+        let clips = ClipHistory::new(stored.value.unwrap_or_default());
+        if stored.complete {
+            remove_orphans(&paths, &clips);
+        } else {
+            log!("the clipboard history could not be read completely");
+        }
         Ok(Self {
             settings: Mutex::new(SettingsStore::open(data)?),
             items: Items {
@@ -164,6 +187,8 @@ impl AppState {
             runtime: Mutex::default(),
             disk: Mutex::default(),
             recordings: Mutex::default(),
+            files: Mutex::default(),
+            saving: Mutex::default(),
             paths,
         })
     }
@@ -173,12 +198,21 @@ impl AppState {
     }
 
     pub fn save_clips(&self) -> Result<()> {
+        let _order = lock(&self.saving);
         let json = serde_json::to_vec(lock(&self.clips).entries()).map_err(|e| crate::error::AppError::msg(e.to_string()))?;
         noble_core::store::write_atomic(&self.paths.clip_file(), &noble_win::secret::protect(&json)?)?;
         Ok(())
     }
 
+    /// Saves after the user deleted something, and leaves no copy of it behind.
+    pub fn save_clips_for_good(&self) -> Result<()> {
+        self.save_clips()?;
+        renew_backup(&self.paths.clip_file());
+        Ok(())
+    }
+
     pub fn save_focus(&self) {
+        let _order = lock(&self.saving);
         let json = serde_json::to_vec(&*lock(&self.focus)).unwrap_or_default();
         if let Err(error) = noble_core::store::write_atomic(&self.paths.focus_file(), &json) {
             log!("focus timer not saved: {error}");
@@ -193,16 +227,6 @@ impl AppState {
             }
         }
     }
-}
-
-/// The history is encrypted for the current Windows user. If it cannot be read,
-/// for example after copying the folder to another PC, it starts empty.
-fn load_clips(paths: &Paths) -> Vec<ClipEntry> {
-    std::fs::read(paths.clip_file())
-        .ok()
-        .and_then(|sealed| noble_win::secret::unprotect(&sealed).ok())
-        .and_then(|json| serde_json::from_slice(&json).ok())
-        .unwrap_or_default()
 }
 
 /// Pictures stay behind when the app ends between storing one and saving the history.

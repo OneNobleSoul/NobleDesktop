@@ -3,6 +3,9 @@
 //! They load remote pages, so they are kept apart from the app: an own browser profile,
 //! no capability and therefore no access to any command.
 
+use std::path::PathBuf;
+use std::time::Duration;
+
 use noble_core::model::{MessageService, ModuleId};
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WindowEvent};
@@ -14,6 +17,13 @@ use crate::windows::enabled;
 use crate::worker;
 
 const PREFIX: &str = "message-";
+
+/// Unlike in our own windows, the protection of Windows against dangerous pages stays on here.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=no-user-gesture-required";
+
+pub fn is_message_window(label: &str) -> bool {
+    label.starts_with(PREFIX)
+}
 
 /// Closes windows of removed services and opens known ones in the background, so that
 /// unread messages are counted. A service the user never opened is not contacted.
@@ -50,6 +60,56 @@ pub fn reconcile(app: &AppHandle) {
                 if let Err(error) = create(app, service, false) {
                     log!("{}: {error}", service.name);
                 }
+            }
+        }
+    });
+}
+
+/// Marks the browser profile of a removed service. The mark outlives the app, in case the profile
+/// cannot be deleted right away.
+const REMOVED: &str = "removed";
+
+/// Deletes logins and chats of services the user removed. Queued after [`reconcile`], which closes
+/// their windows.
+pub fn forget(app: &AppHandle, ids: Vec<String>) {
+    worker::queue(app, move |app| {
+        let paths = &app.state::<AppState>().paths;
+        for profile in ids.iter().map(|id| paths.message_profile(id)).filter(|p| p.exists()) {
+            if let Err(error) = std::fs::write(profile.with_extension(REMOVED), []) {
+                log!("{}: {error}", profile.display());
+            }
+        }
+        delete_marked(app);
+    });
+}
+
+pub fn delete_marked(app: &AppHandle) {
+    let folder = app.state::<AppState>().paths.message_profile("");
+    let marks: Vec<PathBuf> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == REMOVED))
+        .collect();
+    if marks.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for mark in marks {
+            let profile = mark.with_extension("");
+            let is_back = || {
+                let settings = app.state::<AppState>().settings();
+                settings.messages.iter().any(|s| Some(s.id.as_ref()) == profile.file_name())
+            };
+            // The browser of a closed window lets go of its files a little later.
+            for _ in 0..10 {
+                if is_back() || !profile.exists() || std::fs::remove_dir_all(&profile).is_ok() {
+                    let _ = std::fs::remove_file(&mark);
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(1));
             }
         }
     });
@@ -99,6 +159,7 @@ fn create(app: &AppHandle, service: &MessageService, visible: bool) -> Result<()
         .center()
         .visible(visible)
         .focused(visible)
+        .additional_browser_args(BROWSER_ARGS)
         .data_directory(app.state::<AppState>().paths.message_profile(&service.id))
         // The page brings its own drop area for files.
         .disable_drag_drop_handler()
@@ -149,8 +210,37 @@ fn same_service(home: &Url, target: &Url) -> bool {
     }
     let site = home
         .split_once('.')
-        .map_or(home, |(_, rest)| if rest.contains('.') { rest } else { home });
+        .map(|(_, rest)| rest)
+        .filter(|rest| rest.contains('.') && !belongs_to_many(rest))
+        .unwrap_or(home);
     host == home || host == site || host.ends_with(&format!(".{site}"))
+}
+
+/// Domains below which everybody can register a name, such as `co.uk` or `github.io`. Not complete,
+/// but it covers national domains and the large hosting services.
+fn belongs_to_many(domain: &str) -> bool {
+    const HOSTING: [&str; 16] = [
+        "amazonaws.com",
+        "azurewebsites.net",
+        "blogspot.com",
+        "cloudfront.net",
+        "firebaseapp.com",
+        "fly.dev",
+        "github.io",
+        "gitlab.io",
+        "herokuapp.com",
+        "netlify.app",
+        "ngrok.io",
+        "onrender.com",
+        "pages.dev",
+        "vercel.app",
+        "web.app",
+        "workers.dev",
+    ];
+    let national = domain
+        .split_once('.')
+        .is_some_and(|(second, top)| second.len() <= 3 && top.len() == 2);
+    national || HOSTING.contains(&domain)
 }
 
 /// Messengers put the number of unread chats in front of their title: `(3) WhatsApp`.
@@ -212,6 +302,21 @@ mod tests {
         assert!(!same_service(&home, &url("https://evilwhatsapp.com/")));
         assert!(!same_service(&home, &url("file:///C:/Windows/win.ini")));
         assert!(!same_service(&home, &url("javascript:alert(1)")));
+        for (home, other) in [
+            ("https://chat.co.uk/", "https://evil.co.uk/"),
+            ("https://chat.example.co.uk/", "https://evil.co.uk/"),
+            ("https://team.github.io/", "https://evil.github.io/"),
+        ] {
+            assert!(!same_service(&url(home), &url(other)), "{home} {other}");
+        }
+        assert!(same_service(
+            &url("https://messages.google.com/"),
+            &url("https://accounts.google.com/")
+        ));
+        assert!(same_service(
+            &url("https://chat.example.co.uk/"),
+            &url("https://login.example.co.uk/")
+        ));
         let short = url("https://example.com/");
         assert!(!same_service(&short, &url("https://other.com/")), "a top level domain is no site");
     }

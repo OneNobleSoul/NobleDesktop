@@ -67,7 +67,9 @@ fn menu(app: &AppHandle) -> Result<Menu<tauri::Wry>> {
     let mut looks = SubmenuBuilder::new(app, "Looks")
         .text("nextLook", t("Nächster Look", "Next look"))
         .separator();
-    for look in lock(&state.looks).list() {
+    // Bound first: every menu item waits for the main thread, and that one may want the lock.
+    let list = lock(&state.looks).list();
+    for look in list {
         let name = match &look.name {
             LocalText::Plain(name) => name.clone(),
             LocalText::Localized { de, en } => (if german { de } else { en }).clone(),
@@ -164,13 +166,11 @@ fn clicked(app: &AppHandle, id: &str) {
     }
 }
 
+/// Tells the desks, which then take the mouse everywhere, see `set_hit_regions`.
 pub fn set_edit_mode(app: &AppHandle, on: bool) {
-    lock(&app.state::<AppState>().runtime).edit_mode = on;
     let _ = app.emit("edit:mode", on);
     if on {
         // Escape and the arrow keys only reach a window with the focus.
-        if let Some(desk) = app.get_webview_window("desk-0") {
-            let _ = desk.set_focus();
-        }
+        windows::focus_desk(app, "desk-0");
     }
 }

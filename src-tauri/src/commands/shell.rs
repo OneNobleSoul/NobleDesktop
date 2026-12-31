@@ -1,14 +1,14 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use super::blocking;
 use crate::cli::FLYOUTS;
 use crate::error::{AppError, Result};
 use crate::state::{lock, AppState, Unread};
-use crate::{messages, windows};
+use crate::{media, messages, windows};
 
 /// Pages of the hub, `HubPage` in the UI.
 const PAGES: [&str; 15] = [
@@ -71,35 +71,14 @@ pub async fn pick_file(app: AppHandle, kind: PickKind) -> Result<Option<String>>
 
 /// Makes one picture or video readable for the webviews. Other files stay out of reach.
 #[tauri::command]
-pub async fn file_url(app: AppHandle, path: PathBuf) -> Result<String> {
-    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
-    if !IMAGES.contains(&extension.as_str()) && !VIDEOS.contains(&extension.as_str()) {
+pub async fn file_url(state: State<'_, AppState>, path: PathBuf) -> Result<String> {
+    if !media::is_supported(&path) {
         return Err(AppError::msg("only pictures and videos can be shown"));
     }
     if !path.is_absolute() || !path.is_file() {
         return Err(AppError::msg("the file no longer exists"));
     }
-    app.asset_protocol_scope().allow_file(&path)?;
-    let encoded = percent_encode(&path.to_string_lossy());
-    Ok(if cfg!(windows) {
-        format!("http://asset.localhost/{encoded}")
-    } else {
-        format!("asset://localhost/{encoded}")
-    })
-}
-
-/// Same result as `encodeURIComponent`, which the asset protocol expects.
-fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 2);
-    for byte in text.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
-                out.push(byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
+    Ok(media::publish(&state, path))
 }
 
 #[tauri::command]
@@ -140,15 +119,4 @@ pub async fn flyout_hide(app: AppHandle) -> Result<()> {
 pub async fn quit(app: AppHandle) -> Result<()> {
     crate::app::quit(&app);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn encodes_like_the_browser() {
-        assert_eq!(percent_encode(r"C:\Bilder\Föhr 1.png"), "C%3A%5CBilder%5CF%C3%B6hr%201.png");
-        assert_eq!(percent_encode("a-b_c.d!~*'()"), "a-b_c.d!~*'()");
-    }
 }

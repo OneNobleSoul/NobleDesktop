@@ -1,19 +1,17 @@
 use noble_core::journal::RestoreEntry;
-use noble_core::model::{CursorShape, Settings};
+use noble_core::model::Settings;
 use noble_win::monitors::Monitor;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State};
 
 use super::blocking;
 use crate::error::Result;
 use crate::state::{lock, AppState};
-use crate::{actions, hotkeys, restore, services, sync, windows};
+use crate::{actions, hotkeys, restore, sync, windows};
 
 #[tauri::command]
-pub async fn get_settings(window: WebviewWindow, state: State<'_, AppState>) -> Result<Settings> {
-    // Every window asks for the settings first. It may have missed the last pause event.
-    services::repeat_pause(window.app_handle(), window.label());
+pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings> {
     Ok(state.settings())
 }
 
@@ -43,6 +41,12 @@ pub async fn hotkeys_pause(app: AppHandle, state: State<'_, AppState>, on: bool)
         hotkeys::register(&app, &state.settings());
     }
     Ok(())
+}
+
+/// Combinations that do not work because another program was faster.
+#[tauri::command]
+pub async fn hotkeys_taken(state: State<'_, AppState>) -> Result<Vec<String>> {
+    Ok(lock(&state.runtime).taken_hotkeys.clone())
 }
 
 #[derive(Serialize)]
@@ -82,10 +86,7 @@ pub async fn restore_all(app: AppHandle) -> Result<Vec<RestoreEntry>> {
         actions::set_turbo(&app, false, false);
         sync::update(&app, |store| {
             let mut next = store.get().clone();
-            next.appearance.cursor.shape = CursorShape::System;
-            next.dock.hide_taskbar = false;
-            next.night_light.enabled = false;
-            next.startup.autostart = false;
+            restore::switch_off(&mut next);
             store.replace(next).map(|_| ())
         })?;
         crate::worker::drain(&app, std::time::Duration::from_secs(5));

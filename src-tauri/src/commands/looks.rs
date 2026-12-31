@@ -48,7 +48,8 @@ pub async fn export_look(app: AppHandle, state: State<'_, AppState>, id: String)
         let Some(path) = dialog.blocking_save_file().and_then(|p| p.into_path().ok()) else {
             return Ok(None);
         };
-        noble_core::store::write_atomic(&path, &looks::serialize_look(&look)?)?;
+        // Not `write_atomic`: that would put its backup next to files of the user.
+        std::fs::write(&path, looks::serialize_look(&look)?)?;
         Ok(Some(path.display().to_string()))
     })
     .await

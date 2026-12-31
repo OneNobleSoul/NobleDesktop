@@ -1,5 +1,5 @@
-//! Brings the taskbar back when the app dies while it is hidden, for example when it
-//! is ended in the Task Manager. A second, tiny process waits for that moment.
+//! Brings back the taskbar, the screen colours and the power plan when the app dies, for
+//! example when it is ended in the Task Manager. A second, tiny process waits for that moment.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};

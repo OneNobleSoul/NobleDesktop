@@ -30,7 +30,7 @@ pub async fn audio_set_session(id: String, volume: Option<f32>, muted: Option<bo
 
 #[tauri::command]
 pub async fn media_state() -> Result<MediaState> {
-    blocking(|| Ok(noble_win::media::state()?)).await
+    blocking(|| Ok(noble_win::media::state(None)?)).await
 }
 
 #[tauri::command]

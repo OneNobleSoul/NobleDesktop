@@ -157,6 +157,7 @@ fn turbo_on(state: &AppState, settings: &Settings) -> Result<()> {
     if guid != fast {
         restore::remember(&state.journal, Change::PowerPlan, &name, guid.into())?;
         noble_win::power::set_scheme(&fast)?;
+        crate::watchdog::start();
     }
     Ok(())
 }

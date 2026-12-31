@@ -16,15 +16,23 @@ use crate::{hotkeys, messages, services, tray, worker};
 
 /// Changes the settings, saves them, tells every window and applies the difference.
 pub fn update(app: &AppHandle, change: impl FnOnce(&mut SettingsStore) -> noble_core::Result<()>) -> Result<Settings> {
+    // Changes from several threads reach the windows in the order they were saved.
+    static ORDER: Mutex<()> = Mutex::new(());
     let state = app.state::<AppState>();
     let (old, new) = {
-        let mut store = lock(&state.settings);
-        let old = store.get().clone();
-        change(&mut store)?;
-        (old, store.get().clone())
+        let _order = lock(&ORDER);
+        let (old, new) = {
+            let mut store = lock(&state.settings);
+            let old = store.get().clone();
+            change(&mut store)?;
+            (old, store.get().clone())
+        };
+        if old != new {
+            app.emit("settings", &new)?;
+        }
+        (old, new)
     };
     if old != new {
-        app.emit("settings", &new)?;
         apply(app, Some(&old), &new);
     }
     Ok(new)
@@ -40,13 +48,22 @@ pub fn apply(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
     } else if changed(&|o| o.messages != new.messages) {
         messages::reconcile(app);
     }
+    let removed: Vec<String> = old
+        .into_iter()
+        .flat_map(|o| &o.messages)
+        .filter(|s| !new.messages.iter().any(|n| n.id == s.id))
+        .map(|s| s.id.clone())
+        .collect();
+    if !removed.is_empty() {
+        messages::forget(app, removed);
+    }
     if changed(&|o| wanted_cursor(o) != wanted_cursor(new)) {
         worker::queue(app, apply_cursor);
     }
     if changed(&|o| hides_taskbar(o) != hides_taskbar(new)) {
         worker::queue(app, apply_taskbar);
     }
-    if changed(&|o| o.startup != new.startup) {
+    if changed(&|o| o.startup.autostart != new.startup.autostart) {
         worker::queue(app, apply_autostart);
     }
     if changed(&|o| o.focus != new.focus) {
@@ -134,6 +151,20 @@ pub fn apply_taskbar(app: &AppHandle) {
     };
     report("taskbar", result);
     crate::dock::layout(app);
+}
+
+/// The user may have switched the app off in the Task Manager. Then our own switch follows.
+pub fn adopt_autostart(state: &AppState) {
+    let mut store = lock(&state.settings);
+    if store.get().startup.autostart && noble_win::autostart::is_blocked() {
+        report(
+            "start with Windows",
+            store
+                .patch(json!({ "startup": { "autostart": false } }))
+                .map(|_| ())
+                .map_err(Into::into),
+        );
+    }
 }
 
 fn apply_autostart(app: &AppHandle) {

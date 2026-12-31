@@ -1,10 +1,12 @@
 //! Puts back what NobleDesktop changed in Windows. Every change is written to the
 //! journal first, so this also works after a crash and in the uninstaller.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use noble_core::journal::{Journal, RestoreEntry};
+use noble_core::model::{CursorShape, Settings};
+use noble_core::store::SettingsStore;
 use serde_json::Value;
 
 use crate::error::{AppError, Result};
@@ -106,18 +108,37 @@ pub fn undo_all(journal: &Mutex<Journal>) -> (Vec<RestoreEntry>, Vec<AppError>) 
     (restored, errors)
 }
 
+/// Switches off everything that changes Windows, otherwise the app would change it again.
+pub fn switch_off(settings: &mut Settings) {
+    settings.appearance.cursor.shape = CursorShape::System;
+    settings.dock.hide_taskbar = false;
+    settings.night_light.enabled = false;
+    settings.startup.autostart = false;
+}
+
 /// `--restore` without a user interface. Returns the exit code.
 pub fn run_headless(data: PathBuf) -> i32 {
-    let journal = match Journal::open(&data) {
-        Ok(journal) => Mutex::new(journal),
-        Err(error) => {
-            eprintln!("{error}");
-            return 1;
-        }
-    };
-    let (_, errors) = undo_all(&journal);
+    // Two processes must not work with the same files, and a running app would hide the taskbar again.
+    if !crate::app::end_running() {
+        eprintln!("NobleDesktop is still running");
+        return 1;
+    }
+    let errors = restore_offline(&data).unwrap_or_else(|error| vec![error]);
     for error in &errors {
         eprintln!("{error}");
     }
     i32::from(!errors.is_empty())
+}
+
+fn restore_offline(data: &Path) -> Result<Vec<AppError>> {
+    let (_, mut errors) = undo_all(&Mutex::new(Journal::open(data)?));
+    let mut settings = SettingsStore::open(data)?;
+    let mut next = settings.get().clone();
+    switch_off(&mut next);
+    if next != *settings.get() {
+        if let Err(error) = settings.replace(next) {
+            errors.push(error.into());
+        }
+    }
+    Ok(errors)
 }

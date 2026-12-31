@@ -39,6 +39,8 @@ export interface Commands {
 
   // Clipboard history
   clip_list: [{ query: string; limit: number }, ClipEntry[]];
+  /** Copies a password or token. The history does not record it. */
+  copy_secret: [{ text: string }, void];
   clip_copy: [{ id: string }, void];
   /** Copies, hides the flyout and sends Ctrl+V to the previously focused window. */
   clip_paste: [{ id: string }, void];
@@ -118,11 +120,15 @@ export interface Commands {
   open_recorder: [None, void];
   /** Areas of the calling window that accept the mouse. Everything else is click-through. */
   set_hit_regions: [{ regions: Rect[] }, void];
+  /** Gives the keyboard to the calling desk window. A click does not do that there. */
+  focus_window: [None, void];
   /** Dock only: visible size, so the window and the reserved screen edge fit. */
   dock_resize: [{ width: number; height: number }, void];
   set_edit_mode: [{ on: boolean }, void];
   /** Global hotkeys rest while the user records a new one. */
   hotkeys_pause: [{ on: boolean }, void];
+  /** Combinations in the settings that another program holds, so they do nothing. */
+  hotkeys_taken: [None, string[]];
 
   // Restore
   restore_list: [None, RestoreEntry[]];
@@ -150,7 +156,9 @@ export interface Events {
   /** Pointer in CSS pixels relative to the monitor of the receiving window. */
   pointer: { x: number; y: number; idleMs: number };
   platforms: Platform[];
-  /** True when live visuals should stop (fullscreen app, battery, turbo, covered). */
+  /** Sent after every registration of the hotkeys, see `hotkeys_taken`. */
+  'hotkeys:taken': string[];
+  /** True when live visuals should stop (fullscreen app, battery, turbo, covered). Repeated every few seconds. */
   'visuals:paused': boolean;
   /** Short message the companion shows in a speech bubble. */
   say: { text: string; ms: number };

@@ -11,9 +11,9 @@ use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, AppState};
 use crate::worker::Worker;
-use crate::{actions, commands, hotkeys, services, sync, tray, windows, worker};
+use crate::{actions, commands, hotkeys, media, messages, services, sync, tray, windows, worker};
 
-const IDENTIFIER: &str = "io.github.onenoblesoul.nobledesktop";
+pub const IDENTIFIER: &str = "io.github.onenoblesoul.nobledesktop";
 
 /// Folder for settings and data. Also needed without a running app, so it is not taken from Tauri.
 pub fn data_dir() -> PathBuf {
@@ -26,6 +26,11 @@ pub fn data_dir() -> PathBuf {
         .or_else(|| std::env::home_dir().map(|home| home.join(".local/share")))
         .unwrap_or_else(std::env::temp_dir);
     base.join(if cfg!(windows) { "NobleDesktop" } else { IDENTIFIER })
+}
+
+/// Ends the app when it is running and waits until it has cleaned up. False when it does not react.
+pub fn end_running() -> bool {
+    noble_win::instance::end_running(IDENTIFIER, Duration::from_secs(10))
 }
 
 pub fn run(request: Request) -> tauri::Result<()> {
@@ -41,6 +46,7 @@ pub fn run(request: Request) -> tauri::Result<()> {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .register_asynchronous_uri_scheme_protocol(media::SCHEME, media::serve)
         .invoke_handler(commands::handler())
         .setup(move |app| {
             if first == Request::Quit {
@@ -54,6 +60,9 @@ pub fn run(request: Request) -> tauri::Result<()> {
             if matches!(event, WindowEvent::Destroyed) {
                 let state = window.state::<AppState>();
                 lock(&state.hits).remove(window.label());
+                if window.label() == "overlay-0" {
+                    lock(&state.runtime).can_speak = false;
+                }
                 if window.label() == windows::HUB {
                     // It may have closed in the middle of recording a hotkey.
                     hotkeys::register(window.app_handle(), &state.settings());
@@ -85,10 +94,14 @@ fn setup(app: &AppHandle, request: Request) -> Result<(), Box<dyn std::error::Er
             log!("{}: {error}", change.id());
         }
     }
+    sync::adopt_autostart(&state);
     let settings = state.settings();
     tray::create(app)?;
     sync::apply(app, None, &settings);
     services::start(app);
+    messages::delete_marked(app);
+    let handle = app.clone();
+    noble_win::instance::announce(IDENTIFIER, move || quit(&handle));
     match request {
         Request::Autostart => {}
         Request::Open(None) if settings.onboarded && settings.startup.start_hidden => {}
@@ -117,7 +130,9 @@ fn leave(app: &AppHandle) {
             log!("{}: {error}", change.id());
         }
     }
-    let _ = noble_win::desktop::refresh_static_wallpaper();
+    for (label, window) in app.webview_windows() {
+        windows::uncover(&label, &window);
+    }
     state.save_focus();
     if let Err(error) = state.save_clips() {
         log!("clipboard: {error}");

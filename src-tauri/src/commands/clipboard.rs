@@ -30,9 +30,9 @@ fn copy(state: &AppState, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn changed(app: &AppHandle, state: &AppState, removed: &[String]) -> Result<()> {
-    state.remove_clip_images(removed);
-    state.save_clips()?;
+fn deleted(app: &AppHandle, state: &AppState, images: &[String]) -> Result<()> {
+    state.remove_clip_images(images);
+    state.save_clips_for_good()?;
     app.emit("clipboard", ())?;
     Ok(())
 }
@@ -40,6 +40,11 @@ fn changed(app: &AppHandle, state: &AppState, removed: &[String]) -> Result<()> 
 #[tauri::command]
 pub async fn clip_list(state: State<'_, AppState>, query: String, limit: usize) -> Result<Vec<ClipEntry>> {
     Ok(lock(&state.clips).list(&query, limit).into_iter().cloned().collect())
+}
+
+#[tauri::command]
+pub async fn copy_secret(text: String) -> Result<()> {
+    Ok(noble_win::clipboard::write_secret(&text)?)
 }
 
 #[tauri::command]
@@ -62,19 +67,21 @@ pub async fn clip_paste(app: AppHandle, id: String) -> Result<()> {
 #[tauri::command]
 pub async fn clip_pin(app: AppHandle, state: State<'_, AppState>, id: String, pinned: bool) -> Result<()> {
     lock(&state.clips).pin(&id, pinned);
-    changed(&app, &state, &[])
+    state.save_clips()?;
+    app.emit("clipboard", ())?;
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn clip_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
     let removed = lock(&state.clips).delete(&id);
-    changed(&app, &state, &removed)
+    deleted(&app, &state, &removed)
 }
 
 #[tauri::command]
 pub async fn clip_clear(app: AppHandle, state: State<'_, AppState>, keep_pinned: bool) -> Result<()> {
     let removed = lock(&state.clips).clear(keep_pinned);
-    changed(&app, &state, &removed)
+    deleted(&app, &state, &removed)
 }
 
 #[tauri::command]

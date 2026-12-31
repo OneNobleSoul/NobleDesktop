@@ -3,13 +3,14 @@
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use noble_core::clipboard as history;
 use noble_core::focus::{FocusPhase, FocusState};
 use noble_core::guard::{GuardStep, GuardWindow};
 use noble_core::model::{CompanionBehavior, FocusMode, GuardAction, ModuleId, Settings};
 use noble_win::clipboard::{ClipContent, ClipEvent};
+use noble_win::media::MediaState;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
@@ -19,7 +20,7 @@ use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, now_local, now_ms, now_wall, AppState, HitRect};
 use crate::windows::{self, enabled, handle, monitor_index, FLYOUT, HUB};
-use crate::{actions, sync, worker};
+use crate::{actions, messages, sync, worker};
 
 /// Runs `step` until the app ends. `step` returns the pause before the next run.
 fn every(app: &AppHandle, name: &str, mut step: impl FnMut(&AppHandle) -> Duration + Send + 'static) {
@@ -67,18 +68,22 @@ struct PointerEvent {
 struct Pointer {
     last: (i32, i32),
     still: u32,
+    /// Window handles. Asking for them takes a detour over the main thread.
+    handles: HashMap<String, isize>,
 }
 
 impl Pointer {
     fn step(&mut self, app: &AppHandle) -> Duration {
+        remember_foreground(app);
         let layers: Vec<_> = app
             .webview_windows()
             .into_iter()
             .filter(|(label, _)| {
                 ["desk-", "overlay-", "wallpaper-"].iter().any(|p| label.starts_with(p))
-                    || [windows::DOCK, windows::FLYOUT].contains(&label.as_str())
+                    || [windows::DOCK, windows::FLYOUT, windows::RECORDER].contains(&label.as_str())
             })
             .collect();
+        self.handles.retain(|label, _| layers.iter().any(|(l, _)| l == label));
         if layers.is_empty() {
             return Duration::from_millis(500);
         }
@@ -90,15 +95,18 @@ impl Pointer {
         let tell = moved || self.still.is_multiple_of(30);
         let state = app.state::<AppState>();
         for (label, window) in layers {
-            let (Ok(origin), Ok(size), Ok(scale)) = (window.inner_position(), window.inner_size(), window.scale_factor()) else {
+            let hwnd = *self.handles.entry(label.clone()).or_insert_with(|| handle(&window));
+            let Some((area, scale)) = noble_win::desktop::client_area(hwnd) else {
+                // Closed, or created again under the same name.
+                self.handles.remove(&label);
                 continue;
             };
-            let x = f64::from(position.0 - origin.x) / scale;
-            let y = f64::from(position.1 - origin.y) / scale;
+            let x = f64::from(position.0 - area.x) / scale;
+            let y = f64::from(position.1 - area.y) / scale;
             if !label.starts_with("wallpaper-") {
-                update_click_through(&state, &label, handle(&window), x, y);
+                update_click_through(&state, &label, hwnd, x, y);
             }
-            let near = x >= -64.0 && y >= -64.0 && x <= f64::from(size.width) / scale + 64.0 && y <= f64::from(size.height) / scale + 64.0;
+            let near = x >= -64.0 && y >= -64.0 && x <= f64::from(area.w) / scale + 64.0 && y <= f64::from(area.h) / scale + 64.0;
             let follows = label.starts_with("overlay-") || label.starts_with("wallpaper-");
             if tell && near && follows {
                 let _ = app.emit_to(
@@ -117,13 +125,22 @@ impl Pointer {
     }
 }
 
+/// Never holds a lock while it changes a window. Windows asks the thread of that window, and the
+/// thread may wait for the lock.
 fn update_click_through(state: &AppState, label: &str, hwnd: isize, x: f64, y: f64) {
-    let everywhere = label.starts_with("desk-") && lock(&state.runtime).edit_mode;
-    let mut hits = lock(&state.hits);
-    let hit = hits.entry(label.to_owned()).or_default();
-    let through = !everywhere && !inside(&hit.regions, x, y);
-    if hit.through != Some(through) && noble_win::desktop::set_click_through(hwnd, through).is_ok() {
-        hit.through = Some(through);
+    let through = {
+        let mut hits = lock(&state.hits);
+        let hit = hits.entry(label.to_owned()).or_default();
+        let through = !inside(&hit.regions, x, y);
+        if hit.through.replace(through) == Some(through) {
+            return;
+        }
+        through
+    };
+    if noble_win::desktop::set_click_through(hwnd, through).is_err() {
+        if let Some(hit) = lock(&state.hits).get_mut(label) {
+            hit.through = None;
+        }
     }
 }
 
@@ -139,8 +156,14 @@ struct Desktop {
     platforms_hash: u64,
     paused: HashMap<String, bool>,
     fullscreen: Vec<bool>,
+    /// Last time every window was told whether to pause.
+    told: Option<Instant>,
+    /// The taskbar that knows our reserved edge.
+    taskbar: isize,
     ticks: u32,
     monitors_hash: u64,
+    /// Last attempt to put a lost window back. Not in a loop, in case Windows refuses.
+    repaired: Option<Instant>,
 }
 
 fn hash_json<T: Serialize>(value: &T) -> u64 {
@@ -195,32 +218,36 @@ impl Desktop {
     fn pauses(&mut self, app: &AppHandle, settings: &Settings) {
         let monitors = windows::monitors(app);
         let state = app.state::<AppState>();
-        let battery = noble_win::power::battery();
-        let saving = settings.performance.pause_on_battery && battery.present && !battery.charging;
+        let saving = settings.performance.pause_on_battery && noble_win::power::on_battery();
         let (turbo, turbo_auto) = {
             let runtime = lock(&state.runtime);
             (runtime.turbo, runtime.turbo_auto)
         };
         let fullscreen: Vec<bool> = monitors.iter().map(noble_win::appwindows::is_fullscreen).collect();
+        // Repeated, because a window that is still loading does not hear it.
+        let again = self.told.is_none_or(|at| at.elapsed() > Duration::from_secs(2));
+        if again {
+            self.told = Some(Instant::now());
+        }
         for (label, window) in app.webview_windows() {
-            let index = match label.as_str() {
-                windows::DOCK => 0,
-                other => match monitor_index(other) {
-                    Some(index) if !other.starts_with("message-") => index,
-                    _ => continue,
-                },
-            };
-            let full = fullscreen.get(index).copied().unwrap_or(false);
-            let was_full = self.fullscreen.get(index).copied().unwrap_or(false);
-            let on_top = label == windows::DOCK || label.starts_with("overlay-");
-            if on_top && full != was_full {
-                // A window above a game would cost it the direct path to the screen.
-                let _ = if full { window.hide() } else { window.show() };
+            if messages::is_message_window(&label) {
+                continue;
             }
-            let covered =
-                !on_top && settings.performance.pause_when_covered && monitors.get(index).is_some_and(noble_win::appwindows::is_covered);
+            // Hub and panels are not bound to a monitor.
+            let index = if label == windows::DOCK { Some(0) } else { monitor_index(&label) };
+            let at = |list: &[bool]| index.and_then(|i| list.get(i)).copied().unwrap_or(false);
+            let (full, was_full) = (at(&fullscreen), at(&self.fullscreen));
+            let on_top = label == windows::DOCK || label.starts_with("overlay-");
+            // Hidden on every check, because a change of the resolution shows them again.
+            if on_top && (full || was_full) {
+                // A window above a game would cost it the direct path to the screen.
+                let _ = windows::set_visible(&window, !full);
+            }
+            let covered = !on_top
+                && settings.performance.pause_when_covered
+                && index.and_then(|i| monitors.get(i)).is_some_and(noble_win::appwindows::is_covered);
             let paused = saving || covered || (turbo && settings.turbo.pause_visuals) || (full && settings.performance.pause_on_fullscreen);
-            if self.paused.insert(label.clone(), paused) != Some(paused) {
+            if self.paused.insert(label.clone(), paused) != Some(paused) || again {
                 let _ = app.emit_to(label.as_str(), "visuals:paused", paused);
             }
         }
@@ -237,16 +264,26 @@ impl Desktop {
     fn health(&mut self, app: &AppHandle, settings: &Settings) {
         let hash = hash_json(&windows::monitors(app));
         let monitors_changed = std::mem::replace(&mut self.monitors_hash, hash) != hash;
-        let detached = app
-            .webview_windows()
-            .iter()
-            .any(|(label, w)| label.starts_with("wallpaper-") && handle(w) != 0 && !noble_win::desktop::is_attached(handle(w)));
-        // When Explorer ends it takes its child windows along.
+        let detached = cfg!(windows)
+            && app.webview_windows().iter().any(|(label, window)| {
+                let hwnd = handle(window);
+                (label.starts_with("wallpaper-") && !noble_win::desktop::is_attached(hwnd))
+                    || (label.starts_with("desk-") && !noble_win::desktop::is_desk_window(hwnd))
+            });
+        // When Explorer ends it takes these windows along.
         let missing = cfg!(windows)
-            && enabled(settings, ModuleId::Wallpaper)
             && !lock(&app.state::<AppState>().runtime).hidden
-            && app.get_webview_window("wallpaper-0").is_none();
-        if monitors_changed || detached || missing {
+            && [(ModuleId::Wallpaper, "wallpaper-0"), (ModuleId::Widgets, "desk-0")]
+                .into_iter()
+                .any(|(module, label)| enabled(settings, module) && app.get_webview_window(label).is_none());
+        // A new taskbar means that Explorer was restarted. It has forgotten the edge of the dock.
+        let taskbar = noble_win::taskbar::id();
+        let restarted = taskbar != 0 && ![0, taskbar].contains(&std::mem::replace(&mut self.taskbar, taskbar));
+        let lost = (detached || missing) && self.repaired.is_none_or(|at| at.elapsed() > Duration::from_secs(3));
+        if lost {
+            self.repaired = Some(Instant::now());
+        }
+        if monitors_changed || lost || restarted {
             windows::reconcile(app);
             crate::dock::layout(app);
         }
@@ -260,15 +297,6 @@ impl Desktop {
     }
 }
 
-/// Current pause state for a window that has just been loaded.
-pub fn repeat_pause(app: &AppHandle, label: &str) {
-    let settings = app.state::<AppState>().settings();
-    let turbo = lock(&app.state::<AppState>().runtime).turbo;
-    let battery = noble_win::power::battery();
-    let paused = (settings.performance.pause_on_battery && battery.present && !battery.charging) || (turbo && settings.turbo.pause_visuals);
-    let _ = app.emit_to(label, "visuals:paused", paused);
-}
-
 // Clock: focus timer and guard ------------------------------------------------
 
 #[derive(Serialize, Clone)]
@@ -277,8 +305,28 @@ struct Say {
     ms: u32,
 }
 
+/// Shows a speech bubble, after the start as soon as the overlay is there.
 pub fn say(app: &AppHandle, text: String) {
-    let _ = app.emit_to("overlay-0", "say", Say { text, ms: 6000 });
+    let state = app.state::<AppState>();
+    let mut runtime = lock(&state.runtime);
+    runtime.speech.push(text);
+}
+
+fn speak(app: &AppHandle) {
+    let texts = {
+        let state = app.state::<AppState>();
+        let mut runtime = lock(&state.runtime);
+        if !runtime.can_speak {
+            // Nobody wants to read a long list once the companion comes back.
+            let old = runtime.speech.len().saturating_sub(5);
+            runtime.speech.drain(..old);
+            return;
+        }
+        std::mem::take(&mut runtime.speech)
+    };
+    for text in texts {
+        let _ = app.emit_to("overlay-0", "say", Say { text, ms: 6000 });
+    }
 }
 
 pub fn focus_state(app: &AppHandle) -> FocusState {
@@ -302,13 +350,13 @@ pub fn start_focus(app: &AppHandle, mode: FocusMode, label: &str) -> FocusState 
 /// Remembers the app the user works in, so the clipboard history can paste there.
 /// Clicks on the dock or a panel do not count.
 pub fn remember_foreground(app: &AppHandle) {
-    if let Some(window) = noble_win::appwindows::foreground().filter(|w| w.pid != std::process::id()) {
-        lock(&app.state::<AppState>().runtime).paste_target = window.hwnd;
+    if let Some(window) = noble_win::appwindows::foreground_of_others() {
+        lock(&app.state::<AppState>().runtime).paste_target = window;
     }
 }
 
 fn clock(app: &AppHandle) {
-    remember_foreground(app);
+    speak(app);
     let state = app.state::<AppState>();
     let settings = state.settings();
     let today = now_local().date().to_julian_day();
@@ -321,7 +369,7 @@ fn clock(app: &AppHandle) {
         focus_changed(app);
         if !change.missed {
             let (title, body) = phase_text(change.to, crate::tray::is_german(&settings));
-            notify(app, title, body);
+            notify(app, title, body, settings.focus.sound);
         }
     }
     if enabled(&settings, ModuleId::Guard) {
@@ -378,8 +426,12 @@ fn guard(app: &AppHandle, settings: &Settings) {
     }
 }
 
-pub fn notify(app: &AppHandle, title: &str, body: &str) {
-    if let Err(error) = app.notification().builder().title(title).body(body).show() {
+pub fn notify(app: &AppHandle, title: &str, body: &str, sound: bool) {
+    let mut builder = app.notification().builder().title(title).body(body);
+    if sound {
+        builder = builder.sound("Default");
+    }
+    if let Err(error) = builder.show() {
         log!("notification: {error}");
     }
 }
@@ -388,7 +440,8 @@ pub fn notify(app: &AppHandle, title: &str, body: &str) {
 
 #[derive(Default)]
 struct Plan {
-    rule: Option<String>,
+    /// Run of the last rule that was applied, see `schedule::run_key`.
+    run: Option<String>,
     ticks: u32,
 }
 
@@ -415,11 +468,19 @@ impl Plan {
         let now = now_wall();
         let minutes = u16::from(now.hour()) * 60 + u16::from(now.minute());
         let rule = noble_core::schedule::active_rule(&settings.auto_look, now.weekday().number_from_monday(), minutes);
-        let id = rule.map(|r| r.id.clone());
-        if id == self.rule {
+        let run = rule
+            .map(|r| noble_core::schedule::run_key(r, now.date(), minutes))
+            .unwrap_or_default();
+        let file = app.state::<AppState>().paths.auto_look_file();
+        // The first time this is the run from before the app was restarted.
+        let last = self.run.get_or_insert_with(|| std::fs::read_to_string(&file).unwrap_or_default());
+        if *last == run {
             return;
         }
-        self.rule = id;
+        if let Err(error) = std::fs::write(&file, &run) {
+            log!("look by time: {error}");
+        }
+        *last = run;
         if let Some(rule) = rule.filter(|r| settings.active_look.as_deref() != Some(r.look_id.as_str())) {
             if let Err(error) = actions::apply_look(app, &rule.look_id, &[]) {
                 log!("look by time: {error}");
@@ -449,7 +510,7 @@ fn reminders(app: &AppHandle) -> Result<()> {
     };
     let _ = app.emit("items", crate::commands::items::Changed { kind: "reminders" });
     for reminder in due {
-        notify(app, "NobleDesktop", &reminder.text);
+        notify(app, "NobleDesktop", &reminder.text, true);
         let _ = app.emit_to(
             "overlay-0",
             "reminder:due",
@@ -477,6 +538,7 @@ pub fn apply_night_light(app: &AppHandle) {
     } else {
         restore::remember(&state.journal, Change::NightLight, "", serde_json::Value::Null)
             .and_then(|()| Ok(noble_win::display::set_gamma(Some(&noble_core::night::gamma_ramp(kelvin, 1.0)))?))
+            .inspect(|()| crate::watchdog::start())
     };
     if let Err(error) = result {
         // Expected on displays without gamma support, for example over remote desktop.
@@ -491,7 +553,34 @@ struct Meters {
     sampler: noble_win::stats::Sampler,
     ticks: u32,
     audio_hash: u64,
-    media_hash: u64,
+    media: Option<Playing>,
+}
+
+/// What the windows know about the player. They move the position on by themselves.
+struct Playing {
+    state: MediaState,
+    told: Instant,
+    /// Some players send the new title before the new cover, so the cover is only trusted
+    /// after a while.
+    since: Instant,
+}
+
+impl Playing {
+    fn same_track(&self, now: &MediaState) -> bool {
+        let old = &self.state;
+        (&old.title, &old.artist, &old.album, &old.app) == (&now.title, &now.artist, &now.album, &now.app)
+    }
+
+    /// True when the windows would show something wrong without news.
+    fn is_outdated_by(&self, now: &MediaState) -> bool {
+        let old = &self.state;
+        let passed = if old.playing { self.told.elapsed().as_millis() as u64 } else { 0 };
+        !self.same_track(now)
+            || (old.available, old.playing, old.duration_ms) != (now.available, now.playing, now.duration_ms)
+            || old.art != now.art
+            // Live streams have no length, and nobody shows a position for them.
+            || (now.duration_ms > 0 && (old.position_ms + passed).abs_diff(now.position_ms) > 2000)
+    }
 }
 
 impl Meters {
@@ -515,11 +604,18 @@ impl Meters {
             }
         }
         if enabled(&settings, ModuleId::Media) {
-            if let Ok(media) = noble_win::media::state() {
-                let hash = hash_json(&media);
-                if hash != self.media_hash {
-                    self.media_hash = hash;
-                    let _ = app.emit("media", media);
+            let settled = self.media.as_ref().filter(|p| p.since.elapsed() > Duration::from_secs(5));
+            if let Ok(media) = noble_win::media::state(settled.map(|p| &p.state)) {
+                let last = self.media.as_ref();
+                if last.is_none_or(|p| p.is_outdated_by(&media)) {
+                    let now = Instant::now();
+                    let since = last.filter(|p| p.same_track(&media)).map_or(now, |p| p.since);
+                    let _ = app.emit("media", &media);
+                    self.media = Some(Playing {
+                        state: media,
+                        told: now,
+                        since,
+                    });
                 }
             }
         }
@@ -613,6 +709,37 @@ fn prune_clips(app: &AppHandle, settings: &Settings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_is_told_only_when_something_changed() {
+        let state = MediaState {
+            available: true,
+            title: "Nachtzug".into(),
+            playing: true,
+            position_ms: 10_000,
+            duration_ms: 200_000,
+            ..Default::default()
+        };
+        let started = Instant::now().checked_sub(Duration::from_secs(4)).unwrap();
+        let known = Playing {
+            state: state.clone(),
+            told: started,
+            since: started,
+        };
+        let with = |change: fn(&mut MediaState)| {
+            let mut now = MediaState {
+                position_ms: 14_000,
+                ..state.clone()
+            };
+            change(&mut now);
+            known.is_outdated_by(&now)
+        };
+        assert!(!with(|_| {}), "the song just went on");
+        assert!(with(|now| now.position_ms = 90_000), "the user jumped");
+        assert!(with(|now| now.playing = false));
+        assert!(with(|now| now.title = "Leise".into()));
+        assert!(with(|now| now.art = "data:".into()));
+    }
 
     #[test]
     fn hit_test_uses_all_regions() {

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use noble_core::model::{DockEdge, ModuleId, Settings};
 use noble_win::monitors::{Monitor, Rect};
-use tauri::webview::WebviewWindowBuilder;
+use tauri::webview::{Color, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow};
 
 use crate::error::{AppError, Result};
@@ -27,6 +27,9 @@ pub const RECORDER: &str = "recorder";
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
 --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required";
 
+/// Colour of a window until its page has loaded, which would be white otherwise.
+const NIGHT: Color = Color(12, 14, 26, 255);
+
 pub fn enabled(settings: &Settings, module: ModuleId) -> bool {
     settings.modules.get(&module).copied().unwrap_or(true)
 }
@@ -40,6 +43,55 @@ pub fn handle(window: &WebviewWindow) -> isize {
         let _ = window;
         0
     }
+}
+
+/// Shows or hides a borderless window. The toolkit would write its own window styles each time,
+/// and the layers would lose their place on the desktop and let no more clicks through.
+pub fn set_visible(window: &WebviewWindow, on: bool) -> Result<()> {
+    match handle(window) {
+        0 if on => window.show()?,
+        0 => window.hide()?,
+        hwnd => noble_win::desktop::set_visible(hwnd, on)?,
+    }
+    Ok(())
+}
+
+/// Gives the keyboard focus to a borderless window. The toolkit takes them for hidden.
+pub fn focus(window: &WebviewWindow) -> Result<()> {
+    match handle(window) {
+        0 => window.set_focus()?,
+        hwnd => noble_win::desktop::focus(hwnd)?,
+    }
+    Ok(())
+}
+
+/// The toolkit says no as soon as the web view inside has the focus.
+fn is_focused(window: &WebviewWindow) -> bool {
+    match handle(window) {
+        0 => window.is_focused().unwrap_or(false),
+        hwnd => noble_win::appwindows::is_foreground(hwnd),
+    }
+}
+
+/// Lets the user type into a widget without raising it above the open windows.
+pub fn focus_desk(app: &AppHandle, label: &str) {
+    let label = label.to_owned();
+    worker::queue(app, move |app| {
+        let monitors = monitors(app);
+        let Some(window) = app.get_webview_window(&label) else { return };
+        let Some(monitor) = monitor_index(&label).and_then(|i| monitors.get(i)) else {
+            return;
+        };
+        let lower = || place(&window, monitor);
+        let result = focus(&window).and_then(|()| lower()).and_then(|()| {
+            // Windows may raise the window a moment after it got the focus.
+            std::thread::sleep(Duration::from_millis(60));
+            lower()
+        });
+        if let Err(error) = result {
+            log!("focus {label}: {error}");
+        }
+    });
 }
 
 /// Layer windows a desktop with these settings needs.
@@ -90,6 +142,7 @@ pub fn reconcile(app: &AppHandle) {
                 if label == DOCK {
                     noble_win::taskbar::appbar_unregister(handle(&window));
                 }
+                uncover(&label, &window);
                 let _ = window.destroy();
                 lock(&state.hits).remove(&label);
             }
@@ -108,6 +161,13 @@ pub fn reconcile(app: &AppHandle) {
             }
         }
     });
+}
+
+/// Hides a wallpaper window before it is closed, otherwise its last frame would stay on the desktop.
+pub fn uncover(label: &str, window: &WebviewWindow) {
+    if label.starts_with("wallpaper-") {
+        let _ = noble_win::desktop::detach_wallpaper(handle(window));
+    }
 }
 
 /// Monitors from Windows, or from the toolkit where `noble_win` has no answer.
@@ -163,27 +223,18 @@ fn create_layer(app: &AppHandle, label: &str, monitor: &Monitor) -> Result<()> {
     let view = label.split('-').next().unwrap_or(label);
     let query = format!("view={view}&monitor={}", monitor.index);
     let window = match view {
-        // Files dropped on the shelf widget arrive through the native handler of the desk.
+        // Files dropped on the shelf arrive through the native handler of desk and dock.
         "desk" => bare(app, label, &query).build()?,
-        "wallpaper" => bare(app, label, &query).transparent(false).focusable(false).build()?,
-        "overlay" => bare(app, label, &query)
+        "wallpaper" => bare(app, label, &query)
+            .transparent(false)
+            .background_color(NIGHT)
             .focusable(false)
-            .always_on_top(true)
-            .disable_drag_drop_handler()
             .build()?,
-        _ => bare(app, label, &query)
-            .always_on_top(true)
-            .inner_size(400.0, 80.0)
-            .disable_drag_drop_handler()
-            .build()?,
+        "overlay" => bare(app, label, &query).focusable(false).always_on_top(true).build()?,
+        _ => bare(app, label, &query).always_on_top(true).inner_size(400.0, 80.0).build()?,
     };
     place(&window, monitor)?;
-    window.show()?;
-    // Showing can reorder windows, so the desk goes back to the bottom afterwards.
-    if view == "desk" {
-        place(&window, monitor)?;
-    }
-    Ok(())
+    set_visible(&window, true)
 }
 
 /// Moves a layer window to its monitor and into its layer.
@@ -197,20 +248,34 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
         } else {
             monitor.bounds()
         };
-        if label != DOCK {
+        if is_layer(label) && label != DOCK {
             window.set_position(tauri::PhysicalPosition::new(area.x, area.y))?;
             window.set_size(tauri::PhysicalSize::new(area.w.max(1) as u32, area.h.max(1) as u32))?;
         }
         return Ok(());
     }
-    if label.starts_with("wallpaper-") {
-        noble_win::desktop::attach_wallpaper(hwnd, &monitor.bounds())?;
-    } else if label.starts_with("desk-") {
-        noble_win::desktop::make_desk_window(hwnd, &monitor.work_area())?;
-    } else if label.starts_with("overlay-") {
-        noble_win::desktop::make_overlay_window(hwnd, &monitor.bounds())?;
+    // On the way to a monitor with another scale the toolkit resizes the window once more,
+    // so the second round sets the final size.
+    for _ in 0..2 {
+        if label.starts_with("wallpaper-") {
+            noble_win::desktop::attach_wallpaper(hwnd, &monitor.bounds())?;
+        } else if label.starts_with("desk-") {
+            noble_win::desktop::make_desk_window(hwnd, &monitor.work_area())?;
+        } else if label.starts_with("overlay-") {
+            noble_win::desktop::make_overlay_window(hwnd, &monitor.bounds())?;
+        } else {
+            noble_win::desktop::make_panel(hwnd)?;
+        }
     }
+    forget_click_through(window);
     Ok(())
+}
+
+/// The next step of the pointer service decides again whether clicks go through.
+fn forget_click_through(window: &WebviewWindow) {
+    if let Some(hit) = lock(&window.state::<AppState>().hits).get_mut(window.label()) {
+        hit.through = None;
+    }
 }
 
 /// Rectangle of the dock or a panel: centred on its edge, inside the work area. It touches the edge,
@@ -228,9 +293,12 @@ pub fn dock_rect(edge: DockEdge, width: f64, height: f64, monitor: &Monitor, are
     }
 }
 
+/// Moves first: on a monitor with another scale the toolkit adapts the size by itself.
 pub fn set_rect(window: &WebviewWindow, rect: Rect) -> Result<()> {
+    let position = tauri::PhysicalPosition::new(rect.x, rect.y);
+    window.set_position(position)?;
     window.set_size(tauri::PhysicalSize::new(rect.w.max(1) as u32, rect.h.max(1) as u32))?;
-    window.set_position(tauri::PhysicalPosition::new(rect.x, rect.y))?;
+    window.set_position(position)?;
     Ok(())
 }
 
@@ -249,7 +317,7 @@ pub fn open_hub(app: &AppHandle, page: Option<String>) {
                     .prevent_overflow()
                     .decorations(false)
                     .shadow(true)
-                    .disable_drag_drop_handler()
+                    .background_color(NIGHT)
                     .build()
             }
         };
@@ -271,7 +339,7 @@ pub fn hide_flyout(app: &AppHandle) -> Result<()> {
     if let Some(window) = app.get_webview_window(FLYOUT) {
         if window.is_visible()? {
             *lock(&LAST_HIDDEN) = Some((window.title().unwrap_or_default(), Instant::now()));
-            window.hide()?;
+            set_visible(&window, false)?;
         }
     }
     Ok(())
@@ -296,9 +364,8 @@ fn show_flyout(app: &AppHandle, id: &'static str) -> Result<()> {
     crate::services::remember_foreground(app);
     let window = match app.get_webview_window(FLYOUT) {
         Some(window) => {
-            if window.is_visible()? && window.is_focused()? && window.title().unwrap_or_default() == id {
-                window.hide()?;
-                return Ok(());
+            if window.is_visible()? && is_focused(&window) && window.title().unwrap_or_default() == id {
+                return set_visible(&window, false);
             }
             window
         }
@@ -313,10 +380,13 @@ fn show_flyout(app: &AppHandle, id: &'static str) -> Result<()> {
     window.emit_to(FLYOUT, "flyout:show", id)?;
     let monitors = monitors(app);
     let monitor = monitor_under_pointer(&monitors).ok_or_else(|| AppError::msg("no monitor found"))?;
-    set_rect(&window, flyout_rect(id, state.settings().appearance.dock.edge, monitor))?;
-    window.show()?;
-    window.set_focus()?;
-    Ok(())
+    let rect = flyout_rect(id, state.settings().appearance.dock.edge, monitor);
+    set_rect(&window, rect)?;
+    place(&window, monitor)?;
+    set_visible(&window, true)?;
+    // The scale of another monitor may only arrive once the window is visible.
+    set_rect(&window, rect)?;
+    focus(&window)
 }
 
 /// Panels open next to the dock, the palette in the upper part of the screen.
@@ -339,28 +409,32 @@ pub fn monitor_under_pointer(monitors: &[Monitor]) -> Option<&Monitor> {
 
 pub fn open_recorder(app: &AppHandle) {
     worker::queue(app, |app| {
+        let Some(monitor) = monitors(app).into_iter().next() else { return };
         let result = match app.get_webview_window(RECORDER) {
-            Some(window) => window.show().and_then(|()| window.set_focus()),
+            Some(window) => Ok(window),
             None => {
-                let Some(monitor) = monitors(app).into_iter().next() else { return };
                 let area = monitor.work_area();
                 let px = |css: f64| (css * monitor.scale).round() as i32;
                 let (w, h) = (px(440.0), px(220.0));
                 bare(app, RECORDER, "view=recorder")
                     .always_on_top(true)
                     .focused(true)
+                    // The bar does not belong into the recording.
+                    .content_protected(true)
                     .build()
+                    .map_err(AppError::from)
                     .and_then(|window| {
-                        window.set_size(tauri::PhysicalSize::new(w as u32, h as u32))?;
-                        window.set_position(tauri::PhysicalPosition::new(
-                            area.x + (area.w - w) / 2,
-                            area.bottom() - h - px(96.0),
-                        ))?;
-                        window.show()
+                        let rect = Rect::new(area.x + (area.w - w) / 2, area.bottom() - h - px(96.0), w, h);
+                        set_rect(&window, rect).map(|()| window)
                     })
             }
         };
-        if let Err(error) = result {
+        let shown = result.and_then(|window| {
+            place(&window, &monitor)?;
+            set_visible(&window, true)?;
+            focus(&window)
+        });
+        if let Err(error) = shown {
             log!("recorder: {error}");
         }
     });

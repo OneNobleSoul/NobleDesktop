@@ -8,6 +8,7 @@ mod dock;
 mod error;
 mod hotkeys;
 mod log;
+mod media;
 mod messages;
 mod restore;
 mod services;
@@ -29,6 +30,8 @@ fn main() {
     std::process::exit(match cli::parse(&args) {
         Ok(Request::Help) => print(cli::HELP),
         Ok(Request::Version) => print(concat!("NobleDesktop ", env!("CARGO_PKG_VERSION"))),
+        // Elsewhere the second process hands this over like all the other requests.
+        Ok(Request::Quit) if cfg!(windows) => i32::from(!app::end_running()),
         Ok(Request::Restore) => restore::run_headless(app::data_dir()),
         Ok(Request::Watch(pid)) => watchdog::run(pid, &app::data_dir()),
         Ok(request) => match app::run(request) {
