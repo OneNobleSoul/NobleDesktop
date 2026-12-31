@@ -25,9 +25,6 @@ pub const RECORDER: &str = "recorder";
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
 --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required";
 
-/// Gap between dock and screen edge in CSS pixels.
-const DOCK_MARGIN: f64 = 8.0;
-
 pub fn enabled(settings: &Settings, module: ModuleId) -> bool {
     settings.modules.get(&module).copied().unwrap_or(true)
 }
@@ -56,8 +53,11 @@ fn wanted(settings: &Settings, monitors: usize, hidden: bool) -> BTreeSet<String
         if enabled(settings, ModuleId::Widgets) {
             labels.insert(format!("desk-{index}"));
         }
-        // The companion lives on the first monitor, effects are everywhere.
-        if enabled(settings, ModuleId::Effects) || (index == 0 && enabled(settings, ModuleId::Companion)) {
+        // Effects are everywhere. The companion and its speech bubbles live on the first monitor.
+        let speaks = [ModuleId::Companion, ModuleId::Guard, ModuleId::Reminders]
+            .into_iter()
+            .any(|m| enabled(settings, m));
+        if enabled(settings, ModuleId::Effects) || (index == 0 && speaks) {
             labels.insert(format!("overlay-{index}"));
         }
     }
@@ -92,7 +92,9 @@ pub fn reconcile(app: &AppHandle) {
                 lock(&state.hits).remove(&label);
             }
         }
-        for label in wanted {
+        // The desk is placed relative to the wallpaper, so that one has to exist first.
+        let (first, rest): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|label| label.starts_with("wallpaper-"));
+        for label in first.into_iter().chain(rest) {
             let monitor = monitor_index(&label).and_then(|i| monitors.get(i)).or(monitors.first());
             let Some(monitor) = monitor else { continue };
             let result = match app.get_webview_window(&label) {
@@ -209,21 +211,18 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
     Ok(())
 }
 
-/// Rectangle of the dock window: centred on its edge, inside the work area.
+/// Rectangle of the dock window: centred on its edge, inside the work area. It touches the edge,
+/// because the visible gap is part of the window and catches the pointer.
 pub fn dock_rect(edge: DockEdge, width: f64, height: f64, monitor: &Monitor, area: Rect) -> Rect {
     let px = |css: f64| (css * monitor.scale).round() as i32;
-    let (w, h, gap) = (
-        px(width).clamp(1, area.w.max(1)),
-        px(height).clamp(1, area.h.max(1)),
-        px(DOCK_MARGIN),
-    );
+    let (w, h) = (px(width).clamp(1, area.w.max(1)), px(height).clamp(1, area.h.max(1)));
     let centre_x = area.x + (area.w - w) / 2;
     let centre_y = area.y + (area.h - h) / 2;
     match edge {
-        DockEdge::Bottom => Rect::new(centre_x, area.bottom() - h - gap, w, h),
-        DockEdge::Top => Rect::new(centre_x, area.y + gap, w, h),
-        DockEdge::Left => Rect::new(area.x + gap, centre_y, w, h),
-        DockEdge::Right => Rect::new(area.right() - w - gap, centre_y, w, h),
+        DockEdge::Bottom => Rect::new(centre_x, area.bottom() - h, w, h),
+        DockEdge::Top => Rect::new(centre_x, area.y, w, h),
+        DockEdge::Left => Rect::new(area.x, centre_y, w, h),
+        DockEdge::Right => Rect::new(area.right() - w, centre_y, w, h),
     }
 }
 
@@ -397,7 +396,14 @@ mod tests {
         let less = wanted(&settings, 2, false);
         assert!(less.contains("overlay-0"), "the companion still needs the first overlay");
         assert!(!less.contains("overlay-1"));
-        settings.modules.insert(ModuleId::Companion, false);
+        for module in [ModuleId::Companion, ModuleId::Guard] {
+            settings.modules.insert(module, false);
+        }
+        assert!(
+            wanted(&settings, 2, false).contains("overlay-0"),
+            "reminders need a place for their bubble"
+        );
+        settings.modules.insert(ModuleId::Reminders, false);
         assert!(!wanted(&settings, 2, false).contains("overlay-0"));
     }
 
@@ -407,10 +413,10 @@ mod tests {
         let area = m.work_area();
         let bottom = dock_rect(DockEdge::Bottom, 600.0, 80.0, &m, area);
         assert_eq!((bottom.w, bottom.h), (900, 120));
-        assert_eq!(bottom.bottom(), area.bottom() - 12);
+        assert_eq!(bottom.bottom(), area.bottom());
         assert_eq!(bottom.x, (1920 - 900) / 2);
         let left = dock_rect(DockEdge::Left, 80.0, 600.0, &m, area);
-        assert_eq!(left.x, 12);
+        assert_eq!(left.x, area.x);
         let huge = dock_rect(DockEdge::Bottom, 9000.0, 80.0, &m, area);
         assert_eq!(huge.w, area.w);
     }

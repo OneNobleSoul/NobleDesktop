@@ -149,7 +149,8 @@ impl Desktop {
     fn step(&mut self, app: &AppHandle) -> Duration {
         let settings = app.state::<AppState>().settings();
         self.ticks = self.ticks.wrapping_add(1);
-        let roams = enabled(&settings, ModuleId::Companion) && settings.appearance.companion.behavior == CompanionBehavior::Roam;
+        // A sleeping companion stays in its corner and needs no window edges.
+        let roams = enabled(&settings, ModuleId::Companion) && settings.appearance.companion.behavior != CompanionBehavior::Sleep;
         if roams {
             self.platforms(app);
         }
@@ -170,7 +171,8 @@ impl Desktop {
         };
         let platforms = noble_win::appwindows::platforms(&monitor);
         let hash = hash_json(&platforms);
-        if hash != self.platforms_hash {
+        // Repeated every two seconds, because the overlay forgets them when it reloads.
+        if hash != self.platforms_hash || self.ticks.is_multiple_of(20) {
             self.platforms_hash = hash;
             let _ = app.emit_to("overlay-0", "platforms", platforms);
         }
