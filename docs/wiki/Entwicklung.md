@@ -1,0 +1,26 @@
+# Entwicklung
+
+Die Architektur steht in
+[docs/ARCHITECTURE.md](https://github.com/OneNobleSoul/NobleDesktop/blob/main/docs/ARCHITECTURE.md).
+
+```bash
+npm ci
+npm run dev        # Vorschau im Browser mit simuliertem Desktop: http://localhost:1420
+npm run check      # Typen
+npm test           # UI-Tests
+cargo test --workspace
+npm run tauri dev  # die echte App, unter Windows
+npm run tauri build
+```
+
+Gebraucht werden Node 22, Rust (stable) und unter Windows die Visual Studio Build Tools mit C++.
+
+`tools/smoke.ps1` installiert ein Setup, startet die App, macht Screenshots und deinstalliert
+wieder. Am besten in einer virtuellen Maschine ausführen.
+
+Das Wiki entsteht aus `docs/wiki`. Änderungen gehören dorthin, sonst überschreibt sie der nächste Lauf.
+
+---
+
+> [!NOTE]
+> **KI-generiert:** Diese Seite hat eine KI (Claude) geschrieben, um Arbeit zu sparen. Sie wird noch überarbeitet und kann Fehler enthalten. Im Zweifel gilt der Code.
