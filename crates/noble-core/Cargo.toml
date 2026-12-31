@@ -14,4 +14,8 @@ thiserror.workspace = true
 time = { version = "0.3", features = ["serde", "macros", "formatting", "parsing"] }
 
 [dev-dependencies]
+png = "0.18"
 tempfile = "3"
+
+[lints]
+workspace = true
