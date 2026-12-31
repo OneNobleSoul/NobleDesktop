@@ -40,6 +40,35 @@ looks               built-in looks as JSON, embedded at build time
 | `recorder` | recorder | small topmost bar while recording |
 | `message-ID` | remote page | WhatsApp, Telegram and so on. No access to any command |
 
+Rules for the backend that are easy to break:
+
+- `show()` and `hide()` of the window library write all styles anew. The layers would lose their
+  place in the desktop and appear in Alt+Tab. Use `windows::set_visible()` for them.
+- Never hold a lock of `AppState` across a call that touches one of our own windows. Windows asks
+  the main thread, and the main thread may be waiting for that lock.
+- Explorer can restart at any time and takes its child windows along. `Desktop::health()` in
+  `services.rs` puts them back.
+
+## Files of the user
+
+Pictures and videos reach the UI through the scheme `media` (`src-tauri/src/media.rs`). The backend
+publishes a single file under a random address, and message windows are refused. There is no access
+to folders.
+
+JSON files are written to a temporary file first and keep a `.bak` copy. `store::read_with()` falls
+back to it when the file is damaged. Whoever deletes user data also renews the copy.
+
+## Processes
+
+| Process | Purpose |
+| --- | --- |
+| `nobledesktop` | the app, one per user session |
+| `nobledesktop --watch <pid>` | runs while something in Windows is changed and restores it if the app dies |
+| `nobledesktop --write-hosts` | short elevated copy that only writes the block list |
+
+`--quit` and the installer end the app through a named event (`noble-win/src/instance.rs`) and wait
+until it has put everything back.
+
 ## Time in scenes
 
 Wallpaper and the glass behind widgets are drawn in different windows. Both derive the scene
