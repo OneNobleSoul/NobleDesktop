@@ -21,6 +21,8 @@ pub fn hotkey(app: &AppHandle, action: &str) {
         "shelf" => windows::toggle_flyout(app, "shelf"),
         "mixer" => windows::toggle_flyout(app, "mixer"),
         "focus" => toggle_focus(app),
+        "quick" => windows::toggle_flyout(app, "quick"),
+        "board" => windows::open_hub(app, Some("board".into())),
         "nextLook" => report("next look", next_look(app)),
         "hideAll" => toggle_hidden(app),
         _ => {}

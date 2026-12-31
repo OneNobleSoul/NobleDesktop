@@ -18,7 +18,7 @@ export const tasks = (): Task[] =>
 
 export const notes = (): Note[] => [
   {
-    id: 'n', title: pick('Wochenende', 'Weekend'), color: '', pinned: true, createdAt: 0, updatedAt: 0,
+    id: 'n', title: pick('Wochenende', 'Weekend'), color: '', pinned: true, createdAt: 0, updatedAt: 0, day: '', stage: 'none', cover: '',
     body: pick('Wanderung um den See\n\n- [x] Route laden\n- [ ] Thermoskanne\n- [ ] **Karten** einpacken', 'Hike around the lake\n\n- [x] Download route\n- [ ] Thermos\n- [ ] Pack the **cards**'),
   },
 ];
@@ -47,7 +47,7 @@ export const clips = (): ClipEntry[] =>
   ).map(([kind, text], i) => ({ id: String(i), kind, text, image: '', width: 0, height: 0, sourceApp: '', pinned: i === 2, createdAt: Date.now() - i * 4e5 }));
 
 export const audio = (): AudioState => ({
-  available: true, device: pick('Lautsprecher', 'Speakers'), volume: 0.62, muted: false,
+  available: true, device: pick('Lautsprecher', 'Speakers'), volume: 0.62, muted: false, mic: { available: true, device: '', volume: 0.8, muted: false },
   sessions: [
     { id: 'a', name: pick('Musik', 'Music'), process: '', exe: '', volume: 0.8, muted: false, active: true },
     { id: 'b', name: 'Browser', process: '', exe: '', volume: 0.45, muted: false, active: true },

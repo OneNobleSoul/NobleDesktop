@@ -20,6 +20,7 @@
     shelf: ['Ablage', 'Shelf'],
     mixer: ['Lautstärke', 'Volume'],
     palette: ['Suchen und starten', 'Search and launch'],
+    quick: ['Schnelleinstellungen', 'Quick settings'],
     failed: ['Dieser Bereich lässt sich gerade nicht laden.', 'This panel cannot be loaded right now.'],
   });
   const panels: Record<FlyoutId, () => Promise<{ default: Component<PanelProps> }>> = {
@@ -27,6 +28,7 @@
     shelf: () => import('./shelf/ShelfPanel.svelte'),
     mixer: () => import('./mixer/MixerPanel.svelte'),
     palette: () => import('./palette/PalettePanel.svelte'),
+    quick: () => import('./quick/QuickPanel.svelte'),
   };
   const isPanel = (id: string | null): id is FlyoutId => id !== null && Object.hasOwn(panels, id);
 
@@ -117,6 +119,7 @@
   .clipboard { width: 440px; height: 580px; }
   .shelf { width: 440px; height: 440px; }
   .mixer { width: 400px; }
+  .quick { width: 380px; }
   .palette { width: 660px; }
   .box > :global(.panel) { display: flex; flex-direction: column; width: 100%; min-height: 0; }
   /* Lists need a calmer ground than widgets. Opaque materials have an opacity of 1 and stay as they are. */

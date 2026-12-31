@@ -7,17 +7,19 @@
   import { openTab } from '../../parts/tabs';
   import General from './General.svelte';
   import Hotkeys from './Hotkeys.svelte';
+  import Island from './Island.svelte';
   import Modules from './Modules.svelte';
   import Privacy from './Privacy.svelte';
   import Restore from './Restore.svelte';
+  import SearchFolders from './SearchFolders.svelte';
 
   const t = translator({
     title: ['Einstellungen', 'Settings'],
-    general: ['Allgemein', 'General'], modules: ['Funktionen', 'Features'], keys: ['Tastenkürzel', 'Hotkeys'], performance: ['Leistung', 'Performance'],
+    general: ['Allgemein', 'General'], modules: ['Funktionen', 'Features'], keys: ['Tastenkürzel', 'Hotkeys'], island: ['Insel', 'Island'], search: ['Suche', 'Search'], performance: ['Leistung', 'Performance'],
     privacy: ['Datenschutz', 'Privacy'], restore: ['Wiederherstellen', 'Restore'],
     performanceTitle: ['Bewegte Hintergründe', 'Moving wallpapers'],
   });
-  const tabs = $derived((['general', 'modules', 'keys', 'performance', 'privacy', 'restore'] as const).map((id) => ({ id, label: t(id) })));
+  const tabs = $derived((['general', 'modules', 'keys', 'island', 'search', 'performance', 'privacy', 'restore'] as const).map((id) => ({ id, label: t(id) })));
   const tab = $derived(openTab('settings', tabs));
 </script>
 
@@ -25,6 +27,7 @@
   <Tabs page="settings" label={t('title')} {tabs} current={tab} />
   <div class="body">
     {#if tab === 'general'}<General />{:else if tab === 'modules'}<Modules />{:else if tab === 'keys'}<Hotkeys />
+    {:else if tab === 'island'}<Island />{:else if tab === 'search'}<SearchFolders />
     {:else if tab === 'performance'}<Section title={t('performanceTitle')} id="performance"><PerformanceRows /></Section>
     {:else if tab === 'privacy'}<Privacy />{:else}<Restore />{/if}
   </div>

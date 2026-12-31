@@ -25,7 +25,7 @@ pub enum Request {
     Version,
 }
 
-pub const FLYOUTS: [&str; 4] = ["clipboard", "shelf", "mixer", "palette"];
+pub const FLYOUTS: [&str; 5] = ["clipboard", "shelf", "mixer", "palette", "quick"];
 
 pub const HELP: &str = "NobleDesktop
 
@@ -34,7 +34,7 @@ pub const HELP: &str = "NobleDesktop
   nobledesktop --next-look           apply the next look
   nobledesktop --focus [pomodoro|sprint|deep]
   nobledesktop --turbo <on|off>
-  nobledesktop --flyout <clipboard|shelf|mixer|palette>
+  nobledesktop --flyout <clipboard|shelf|mixer|palette|quick>
   nobledesktop --quit                end the running app
   nobledesktop --restore             put back everything changed in Windows
   nobledesktop --version";

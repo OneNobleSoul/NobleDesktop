@@ -11,6 +11,7 @@
   import { MARGIN, metrics } from './dock/layout';
   import Flyout from './flyout/Flyout.svelte';
   import { open as openPage } from './hub/state/hub.svelte';
+  import Island from './island/Island.svelte';
   import Overlay from './overlay/Overlay.svelte';
   import BrowserContent from './preview/BrowserContent.svelte';
   import { insets, platforms, pressed, workArea } from './preview/desktop';
@@ -84,8 +85,9 @@
   });
 
   const shortcuts: Partial<Record<HotkeyAction, () => void>> = {
-    ...Object.fromEntries((['palette', 'clipboard', 'shelf', 'mixer'] as const).map((id) => [id, () => call('flyout_toggle', { id })])),
+    ...Object.fromEntries((['palette', 'clipboard', 'shelf', 'mixer', 'quick'] as const).map((id) => [id, () => call('flyout_toggle', { id })])),
     focus: () => void attempt(() => call('focus_toggle')),
+    board: () => openHub('board'),
   };
   function keys(e: KeyboardEvent): void {
     for (const [name, run] of Object.entries(shortcuts)) {
@@ -136,6 +138,7 @@
       {#key flyout}<Flyout panel={flyout.id} onclose={() => (flyout = null)} />{/key}
     </div>
   {/if}
+  {#if enabled('island')}<div class="layer"><Island /></div>{/if}
   <div class="layer"><Overlay /></div>
 </div>
 

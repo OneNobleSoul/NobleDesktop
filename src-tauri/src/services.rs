@@ -23,7 +23,7 @@ use crate::windows::{self, enabled, handle, monitor_index, FLYOUT, HUB};
 use crate::{actions, messages, sync, worker};
 
 /// Runs `step` until the app ends. `step` returns the pause before the next run.
-fn every(app: &AppHandle, name: &str, mut step: impl FnMut(&AppHandle) -> Duration + Send + 'static) {
+pub fn every(app: &AppHandle, name: &str, mut step: impl FnMut(&AppHandle) -> Duration + Send + 'static) {
     let app = app.clone();
     let spawned = std::thread::Builder::new().name(name.into()).spawn(move || loop {
         let pause = step(&app);
@@ -51,6 +51,11 @@ pub fn start(app: &AppHandle) {
     let mut meters = Meters::default();
     every(app, "meters", move |app| meters.step(app));
     clipboard(app);
+    crate::island::start(app);
+    crate::quick::start(app);
+    crate::files::start(app);
+    crate::boards::start(app);
+    crate::downloads::start(app);
 }
 
 // Pointer ---------------------------------------------------------------------

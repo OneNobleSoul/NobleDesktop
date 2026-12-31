@@ -20,4 +20,11 @@ export const moduleInfos: ModuleInfo[] = [
   { id: 'nightLight', name: { de: 'Nachtlicht', en: 'Night light' }, text: { de: 'Macht das Bild am Abend wärmer.', en: 'Makes the screen warmer in the evening.' }, page: 'focus', tab: 'night' },
   { id: 'recorder', name: { de: 'Bildschirmaufnahme', en: 'Screen recording' }, text: { de: 'Nimmt Bildschirm oder Fenster als Video auf.', en: 'Records the screen or a window as video.' }, page: 'capture', tab: 'record' },
   { id: 'media', name: { de: 'Musiksteuerung', en: 'Music control' }, text: { de: 'Zeigt und steuert, was gerade läuft.', en: 'Shows and controls what is playing.' }, page: 'widgets' },
+  { id: 'island', name: { de: 'Insel', en: 'Island' }, text: { de: 'Musik, Anrufe und Aufgaben am oberen Bildschirmrand.', en: 'Music, calls and tasks at the top of the screen.' }, page: 'settings', tab: 'island' },
+  { id: 'quick', name: { de: 'Schnelleinstellungen', en: 'Quick settings' }, text: { de: 'WLAN, Bluetooth, Helligkeit und Ausschalten an einem Ort.', en: 'Wi-Fi, Bluetooth, brightness and power in one place.' }, page: 'settings', tab: 'keys' },
+  { id: 'files', name: { de: 'Dateisuche', en: 'File search' }, text: { de: 'Findet Dateien in deinen Ordnern über ihren Namen.', en: 'Finds files in your folders by name.' }, page: 'settings', tab: 'search' },
+  { id: 'board', name: { de: 'Pinnwand', en: 'Board' }, text: { de: 'Bilder sammeln, zeichnen und Ideen anheften.', en: 'Collect pictures, draw and pin ideas.' }, page: 'board' },
+  { id: 'lyrics', name: { de: 'Songtexte', en: 'Lyrics' }, text: { de: 'Fragt lrclib.net nach dem Text. Dafür gehen Titel und Interpret an den Dienst.', en: 'Asks lrclib.net for the words. Title and artist are sent to that service.' }, page: 'settings', tab: 'island' },
+  { id: 'notifications', name: { de: 'Windows-Benachrichtigungen', en: 'Windows notifications' }, text: { de: 'Zeigt Benachrichtigungen anderer Programme. Sie bleiben auf diesem PC.', en: 'Shows notifications of other programs. They stay on this PC.' }, page: 'settings', tab: 'island' },
+  { id: 'downloads', name: 'Downloads', text: { de: 'Speichert Videos und Ton über yt-dlp.', en: 'Saves videos and sound with yt-dlp.' }, page: 'downloads' },
 ];

@@ -11,7 +11,7 @@ use crate::state::{lock, AppState, Unread};
 use crate::{media, messages, windows};
 
 /// Pages of the hub, `HubPage` in the UI.
-const PAGES: [&str; 15] = [
+const PAGES: [&str; 17] = [
     "looks",
     "wallpaper",
     "surface",
@@ -20,6 +20,8 @@ const PAGES: [&str; 15] = [
     "dock",
     "focus",
     "notes",
+    "board",
+    "downloads",
     "capture",
     "cleanup",
     "disk",

@@ -19,6 +19,7 @@ pub enum Kind {
     Reminders,
     Reading,
     Shelf,
+    Habits,
 }
 
 impl Kind {
@@ -29,6 +30,7 @@ impl Kind {
             Kind::Reminders => "reminders",
             Kind::Reading => "reading",
             Kind::Shelf => "shelf",
+            Kind::Habits => "habits",
         }
     }
 }
@@ -56,6 +58,7 @@ pub async fn items_list(state: State<'_, AppState>, kind: Kind) -> Result<Value>
         Kind::Notes => to_json(lock(&items.notes).list()),
         Kind::Reminders => to_json(lock(&items.reminders).list()),
         Kind::Reading => to_json(lock(&items.reading).list()),
+        Kind::Habits => to_json(lock(&items.habits).list()),
         Kind::Shelf => {
             let mut list = lock(&items.shelf).list().to_vec();
             for item in &mut list {
@@ -75,6 +78,7 @@ pub async fn items_save(app: AppHandle, state: State<'_, AppState>, kind: Kind, 
         Kind::Reminders => save(&items.reminders, item),
         Kind::Reading => save(&items.reading, item),
         Kind::Shelf => save(&items.shelf, item),
+        Kind::Habits => save(&items.habits, item),
     }?;
     app.emit("items", Changed { kind: kind.name() })?;
     Ok(saved)
@@ -89,6 +93,7 @@ pub async fn items_delete(app: AppHandle, state: State<'_, AppState>, kind: Kind
         Kind::Reminders => lock(&items.reminders).delete(&id)?,
         Kind::Reading => lock(&items.reading).delete(&id)?,
         Kind::Shelf => lock(&items.shelf).delete(&id)?,
+        Kind::Habits => lock(&items.habits).delete(&id)?,
     };
     app.emit("items", Changed { kind: kind.name() })?;
     Ok(())

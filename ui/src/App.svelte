@@ -13,6 +13,7 @@
     flyout: () => import('./views/flyout/Flyout.svelte'),
     overlay: () => import('./views/overlay/Overlay.svelte'),
     wallpaper: () => import('./views/wallpaper/Wallpaper.svelte'),
+    island: () => import('./views/island/Island.svelte'),
     recorder: () => import('./views/recorder/Recorder.svelte'),
     preview: () => import('./views/Preview.svelte'),
   };

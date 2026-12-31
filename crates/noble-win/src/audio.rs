@@ -14,6 +14,34 @@ pub struct AudioState {
     pub volume: f32,
     pub muted: bool,
     pub sessions: Vec<AudioSession>,
+    pub mic: MicState,
+}
+
+/// The microphone Windows uses for calls.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct MicState {
+    pub available: bool,
+    pub device: String,
+    pub volume: f32,
+    pub muted: bool,
+}
+
+/// A program is listening to a microphone, which usually means a call.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct CallState {
+    pub active: bool,
+    pub name: String,
+    pub exe: String,
+    /// Unix milliseconds of the first time it was noticed.
+    pub since: i64,
+}
+
+pub fn set_mic(_volume: Option<f32>, _muted: Option<bool>) -> Result<()> {
+    Err(WinError::Unsupported)
+}
+
+pub fn call() -> Result<CallState> {
+    Err(WinError::Unsupported)
 }
 
 /// All sound of one program. Programs often open several sessions, they are shown as one.

@@ -28,7 +28,7 @@ export const useClips = source<ClipEntry[]>({
 });
 
 export const useAudio = source<AudioState>({
-  initial: { available: false, device: '', volume: 0, muted: false, sessions: [] },
+  initial: { available: false, device: '', volume: 0, muted: false, sessions: [], mic: { available: false, device: '', volume: 0, muted: false } },
   load: () => call('audio_state'),
   listen: (set) => on('audio', set),
   sample: sample.audio,

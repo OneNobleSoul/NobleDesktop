@@ -70,6 +70,8 @@ fn available(settings: &Settings, action: &str) -> bool {
         "shelf" => enabled(settings, ModuleId::Shelf),
         "mixer" => enabled(settings, ModuleId::Mixer),
         "focus" => enabled(settings, ModuleId::Focus),
+        "quick" => enabled(settings, ModuleId::Quick),
+        "board" => enabled(settings, ModuleId::Board),
         _ => true,
     }
 }

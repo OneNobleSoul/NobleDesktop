@@ -4,7 +4,7 @@
 //! to `.corrupt` instead of being overwritten, so nothing the user wrote is lost for good.
 
 use crate::merge::merge_patch;
-use crate::model::{Note, ReadingItem, Reminder, Settings, ShelfItem, Task};
+use crate::model::{Habit, Note, ReadingItem, Reminder, Settings, ShelfItem, Task};
 use crate::reminders::{is_date, parse_local};
 use crate::sanitize::{is_absolute_path, is_hex_color, is_id, is_web_url, sanitize_settings};
 use crate::{CoreError, Result};
@@ -298,6 +298,7 @@ pub trait Item: Clone + Default + Serialize + DeserializeOwned {
 }
 
 const MAX_TITLE: usize = 500;
+const MAX_HABIT_GOAL: u32 = 100;
 const MAX_NOTE: usize = 200_000;
 const MAX_COLOR_NAME: usize = 32;
 const MAX_FILE_NAME: usize = 260;
@@ -375,6 +376,59 @@ impl Item for Note {
         let is_name = self.color.len() <= MAX_COLOR_NAME && is_id(&self.color);
         if !self.color.is_empty() && !is_name && !is_hex_color(&self.color) {
             return Err(invalid("color: a name or #rrggbb is expected"));
+        }
+        if !self.day.is_empty() && !is_date(&self.day) {
+            return Err(invalid("day: a date like 2026-12-31 is expected"));
+        }
+        if !is_cover(&self.cover) {
+            return Err(invalid("cover: scene:<id>:<seed> or file:<path> is expected"));
+        }
+        Ok(())
+    }
+}
+
+fn is_cover(cover: &str) -> bool {
+    match cover.split_once(':') {
+        None => cover.is_empty(),
+        Some(("scene", scene)) => scene
+            .split_once(':')
+            .is_some_and(|(id, seed)| is_id(id) && !seed.is_empty() && seed.len() <= 12 && seed.bytes().all(|b| b.is_ascii_digit())),
+        Some(("file", path)) => is_absolute_path(path),
+        Some(_) => false,
+    }
+}
+
+impl Item for Habit {
+    /// New habits go to the end of the list.
+    fn blank(now_ms: i64) -> Self {
+        Self {
+            goal: 1,
+            order: now_ms as f64,
+            ..Self::default()
+        }
+    }
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn set_id(&mut self, id: String) {
+        self.id = id;
+    }
+    fn stamp(&mut self, previous: Option<&Self>, now_ms: i64) {
+        self.created_at = created_at(self.created_at, previous.map(|p| p.created_at), now_ms);
+    }
+    fn validate(&self) -> Result<()> {
+        check_title("title", &self.title)?;
+        if !self.icon.is_empty() && !is_id(&self.icon) {
+            return Err(invalid("icon: a name is expected"));
+        }
+        if !self.color.is_empty() && !is_hex_color(&self.color) {
+            return Err(invalid("color: #rrggbb is expected"));
+        }
+        if !(1..=MAX_HABIT_GOAL).contains(&self.goal) {
+            return Err(invalid("goal: 1 to 100 is expected"));
+        }
+        if let Some(day) = self.log.keys().find(|day| !is_date(day)) {
+            return Err(invalid(&format!("log: {day} is not a date")));
         }
         Ok(())
     }

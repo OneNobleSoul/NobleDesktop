@@ -2,20 +2,26 @@
 
 mod actions;
 mod app;
+mod boards;
 mod cli;
 mod commands;
 mod dock;
+mod downloads;
 mod error;
+mod files;
 mod hotkeys;
+mod island;
 mod log;
 mod media;
 mod messages;
+mod quick;
 mod restore;
 mod services;
 mod state;
 mod sync;
 mod tray;
 mod watchdog;
+mod web;
 mod windows;
 mod worker;
 

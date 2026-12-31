@@ -3,11 +3,17 @@
 //! All commands are `async`, so they run beside the main thread and a slow one
 //! never freezes a window. A new command also has to be listed in `build.rs`.
 
+pub mod board;
 pub mod clipboard;
 pub mod desktop;
+pub mod downloads;
+pub mod files;
+pub mod island;
 pub mod items;
 pub mod looks;
 pub mod maintenance;
+pub mod pictures;
+pub mod quick;
 pub mod recorder;
 pub mod settings;
 pub mod shell;
@@ -94,6 +100,42 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         shell::open_hub,
         shell::flyout_toggle,
         shell::flyout_hide,
+        island::media_seek,
+        island::mic_set,
+        island::call_state,
+        quick::quick_state,
+        quick::radio_set,
+        quick::brightness_set,
+        quick::power_action,
+        quick::taskbar_peek,
+        quick::open_windows_settings,
+        quick::notifications_state,
+        quick::notifications_request,
+        quick::notifications_clear,
+        files::files_search,
+        files::files_state,
+        files::files_rescan,
+        files::file_open,
+        board::board_list,
+        board::board_load,
+        board::board_save,
+        board::board_delete,
+        board::board_inbox,
+        board::board_image_add,
+        board::board_image_url,
+        board::board_image_save,
+        board::board_image_copy,
+        board::board_export,
+        pictures::board_image_cutout,
+        pictures::board_image_enlarge,
+        pictures::web_open,
+        downloads::dl_tools,
+        downloads::dl_install,
+        downloads::dl_probe,
+        downloads::dl_start,
+        downloads::dl_cancel,
+        downloads::dl_list,
+        downloads::dl_clear,
         shell::quit,
     ]
 }

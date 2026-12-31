@@ -47,7 +47,7 @@ vi.mock('$lib/ipc', async (original) => {
   };
 });
 
-const note = (id: string, part: Partial<Note> = {}): Note => ({ id, title: 'Alt', body: 'Text', color: '', pinned: false, createdAt: 1, updatedAt: 1, ...part });
+const note = (id: string, part: Partial<Note> = {}): Note => ({ id, title: 'Alt', body: 'Text', color: '', pinned: false, createdAt: 1, updatedAt: 1, day: '', stage: 'none', cover: '', ...part });
 /** A change made by another window. */
 const elsewhere = (id: string, part: Partial<Note>) => {
   disk.notes = disk.notes.map((n) => (n.id === id ? { ...n, ...part, updatedAt: ++disk.time } : n));

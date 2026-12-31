@@ -164,7 +164,21 @@ str_enum!(
         Messages,
         NightLight,
         Recorder,
-        Media
+        Media,
+        /// Bar at the top edge with music, calls, tasks and more.
+        Island,
+        /// Quick settings.
+        Quick,
+        /// Search for files in the palette.
+        Files,
+        /// Mood boards.
+        Board,
+        /// Song texts from lrclib.net.
+        Lyrics,
+        /// Notifications of Windows in quick settings and island.
+        Notifications,
+        /// Downloads with yt-dlp.
+        Downloads
     }
 );
 
@@ -650,6 +664,52 @@ pub struct StartupSettings {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+pub struct IslandSettings {
+    /// Opens when the pointer rests at the top edge. Otherwise it needs a click.
+    pub hover: bool,
+    /// Announces new messages, reminders and notifications.
+    pub announce: bool,
+    /// Shrinks to a thin line above maximized windows.
+    pub quiet_when_covered: bool,
+}
+
+impl Default for IslandSettings {
+    fn default() -> Self {
+        Self {
+            hover: true,
+            announce: true,
+            quiet_when_covered: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FileSearchSettings {
+    /// Folders to search. Empty means the personal folders of the user.
+    pub folders: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DownloadSettings {
+    /// Empty means `Videos\\NobleDesktop`.
+    pub folder: String,
+    /// H.264 and AAC, so editing programs can open the file.
+    pub compatible: bool,
+}
+
+impl Default for DownloadSettings {
+    fn default() -> Self {
+        Self {
+            folder: String::new(),
+            compatible: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub version: u32,
     pub onboarded: bool,
@@ -673,13 +733,19 @@ pub struct Settings {
     pub hotkeys: BTreeMap<String, String>,
     pub recorder: RecorderSettings,
     pub startup: StartupSettings,
+    pub island: IslandSettings,
+    pub files: FileSearchSettings,
+    pub downloads: DownloadSettings,
 }
 
-pub const HOTKEY_ACTIONS: [(&str, &str); 7] = [
+/// `Ctrl+Alt` is `AltGr`. Letters that write a character on a German keyboard (Q, E, M) stay free.
+pub const HOTKEY_ACTIONS: [(&str, &str); 9] = [
     ("palette", "Ctrl+Alt+Space"),
     ("clipboard", "Ctrl+Alt+V"),
     ("shelf", "Ctrl+Alt+S"),
-    ("mixer", "Ctrl+Alt+M"),
+    ("mixer", "Ctrl+Alt+A"),
+    ("quick", "Ctrl+Alt+C"),
+    ("board", "Ctrl+Alt+B"),
     ("focus", "Ctrl+Alt+F"),
     ("nextLook", "Ctrl+Alt+L"),
     ("hideAll", "Ctrl+Alt+H"),
@@ -688,13 +754,35 @@ pub const HOTKEY_ACTIONS: [(&str, &str); 7] = [
 impl Default for Settings {
     fn default() -> Self {
         use ModuleId::*;
-        // Guard and Messages change how other apps behave or load remote pages, so they start off.
+        // Guard and Messages change how other apps behave or load remote pages, Lyrics tells a
+        // service what is playing and Notifications reads what other apps show. They start off.
         let modules = [
-            Wallpaper, Widgets, Dock, Effects, Companion, Cursor, Clipboard, Shelf, Mixer, Focus, Guard, Reminders, Messages, NightLight,
-            Recorder, Media,
+            Wallpaper,
+            Widgets,
+            Dock,
+            Effects,
+            Companion,
+            Cursor,
+            Clipboard,
+            Shelf,
+            Mixer,
+            Focus,
+            Guard,
+            Reminders,
+            Messages,
+            NightLight,
+            Recorder,
+            Media,
+            Island,
+            Quick,
+            Files,
+            Board,
+            Lyrics,
+            Notifications,
+            Downloads,
         ]
         .into_iter()
-        .map(|m| (m, !matches!(m, Guard | Messages)))
+        .map(|m| (m, !matches!(m, Guard | Messages | Lyrics | Notifications)))
         .collect();
         let service = |id: &str, name: &str, url: &str| MessageService {
             id: id.into(),
@@ -726,6 +814,9 @@ impl Default for Settings {
             hotkeys: HOTKEY_ACTIONS.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             recorder: RecorderSettings::default(),
             startup: StartupSettings::default(),
+            island: IslandSettings::default(),
+            files: FileSearchSettings::default(),
+            downloads: DownloadSettings::default(),
         }
     }
 }
@@ -747,6 +838,18 @@ pub struct Task {
     pub done_at: i64,
 }
 
+str_enum!(
+    /// How far the plan behind a note is.
+    NoteStage {
+        #[default]
+        None,
+        Idea,
+        Doing,
+        Ready,
+        Done
+    }
+);
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Note {
@@ -758,6 +861,29 @@ pub struct Note {
     pub pinned: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Day in the week plan, `YYYY-MM-DD` or empty.
+    pub day: String,
+    pub stage: NoteStage,
+    /// Picture on top: `scene:<id>:<seed>`, `file:<path>` or empty.
+    pub cover: String,
+}
+
+/// Something the user wants to do every day. Drinking water is a habit with a goal of several times.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Habit {
+    pub id: String,
+    pub title: String,
+    /// Name of a glyph the UI knows, for example `heart` or `drop`.
+    pub icon: String,
+    /// `#rrggbb`, or empty for the accent colour.
+    pub color: String,
+    /// Times per day, at least 1.
+    pub goal: u32,
+    /// `YYYY-MM-DD` to the count of that day.
+    pub log: BTreeMap<String, u32>,
+    pub order: f64,
+    pub created_at: i64,
 }
 
 str_enum!(Repeat {

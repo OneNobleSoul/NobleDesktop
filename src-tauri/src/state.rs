@@ -9,7 +9,7 @@ use noble_core::focus::FocusTimer;
 use noble_core::guard::GuardState;
 use noble_core::journal::Journal;
 use noble_core::looks::LookStore;
-use noble_core::model::{Appearance, ClipEntry, Note, ReadingItem, Reminder, Settings, ShelfItem, Task};
+use noble_core::model::{Appearance, ClipEntry, Habit, Note, ReadingItem, Reminder, Settings, ShelfItem, Task};
 use noble_core::store::{read_with, renew_backup, Collection, SettingsStore};
 use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, PrimitiveDateTime};
@@ -71,6 +71,7 @@ pub struct Items {
     pub reminders: Mutex<Collection<Reminder>>,
     pub reading: Mutex<Collection<ReadingItem>>,
     pub shelf: Mutex<Collection<ShelfItem>>,
+    pub habits: Mutex<Collection<Habit>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -172,6 +173,7 @@ impl AppState {
                 reminders: Mutex::new(Collection::open(data, "reminders")?),
                 reading: Mutex::new(Collection::open(data, "reading")?),
                 shelf: Mutex::new(Collection::open(data, "shelf")?),
+                habits: Mutex::new(Collection::open(data, "habits")?),
             },
             clips: Mutex::new(clips),
             focus: Mutex::new(

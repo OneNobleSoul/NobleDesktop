@@ -43,6 +43,11 @@ pub fn control(action: MediaAction) -> Result<()> {
     imp::control(action)
 }
 
+/// Jumps to a position in the current title.
+pub fn seek(_position_ms: i64) -> Result<()> {
+    Err(crate::WinError::Unsupported)
+}
+
 /// Position data of a player in ticks of 100 ns, as Windows reports it.
 #[cfg(any(windows, test))]
 #[derive(Debug, Clone, Copy, Default)]

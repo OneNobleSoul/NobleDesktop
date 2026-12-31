@@ -4,6 +4,7 @@
 import { defaultSettings } from './defaults';
 import type { Args, Backend, Commands, Events, Result } from './ipc';
 import { builtinLooks } from './looks';
+import { featureMocks } from './mock/features';
 import type {
   Appearance, AppWindow, AudioState, CleanupCategory, ClipEntry, Collections, DiskNode, FocusMode, FocusState,
   InstalledApp, Look, MediaState, RestoreEntry, Settings, StartApp, SystemStats,
@@ -48,8 +49,8 @@ export function createMock(): Backend {
       { id: 't3', title: 'Einkaufen: Kaffee, Brot', done: false, due: '', order: 3, createdAt: now, doneAt: 0 },
     ],
     notes: [
-      { id: 'n1', title: 'Ideen', body: '# Ideen\n\n- Look für den Herbst\n- **Dock** links ausprobieren\n', color: '', pinned: true, createdAt: now, updatedAt: now },
-      { id: 'n2', title: 'WLAN Werkstatt', body: 'Router steht hinter dem Regal.', color: '', pinned: false, createdAt: now - 864e5, updatedAt: now - 864e5 },
+      { id: 'n1', title: 'Ideen', body: '# Ideen\n\n- Look für den Herbst\n- **Dock** links ausprobieren\n', color: '', pinned: true, createdAt: now, updatedAt: now, day: iso(today), stage: 'doing', cover: 'scene:sakuraHills:7' },
+      { id: 'n2', title: 'WLAN Werkstatt', body: 'Router steht hinter dem Regal.', color: '', pinned: false, createdAt: now - 864e5, updatedAt: now - 864e5, day: '', stage: 'none', cover: '' },
     ],
     reminders: [{ id: 'r1', text: 'Wasser trinken', at: `${iso(today)}T15:00`, repeat: 'weekdays', enabled: true, lastFired: 0 }],
     reading: [
@@ -59,6 +60,11 @@ export function createMock(): Backend {
     shelf: [
       { id: 's1', name: 'Entwurf.pdf', path: 'C:\\Users\\Demo\\Documents\\Entwurf.pdf', isDir: false, size: 2.4 * MB, addedAt: now, exists: true },
       { id: 's2', name: 'Fotos', path: 'C:\\Users\\Demo\\Pictures\\Fotos', isDir: true, size: 0, addedAt: now, exists: true },
+    ],
+    habits: [
+      { id: 'water', title: 'Wasser', icon: 'drop', color: '', goal: 8, log: { [iso(today)]: 5 }, order: 1, createdAt: now },
+      { id: 'h1', title: 'Lesen', icon: 'heart', color: '#f5a65b', goal: 1, log: { [iso(today)]: 1 }, order: 2, createdAt: now },
+      { id: 'h2', title: 'Rücken dehnen', icon: 'star', color: '#a48bf5', goal: 1, log: {}, order: 3, createdAt: now },
     ],
   };
 
@@ -95,6 +101,7 @@ export function createMock(): Backend {
       { id: 'a2', name: 'Google Chrome', process: 'chrome.exe', exe: windows[0]!.exe, volume: 0.45, muted: false, active: true },
       { id: 'a3', name: 'Systemsounds', process: '', exe: '', volume: 0.3, muted: true, active: false },
     ],
+    mic: { available: true, device: 'Mikrofon (Demo)', volume: 0.8, muted: false },
   };
   const media: MediaState = { available: true, title: 'Nachtzug', artist: 'Demo-Orchester', album: 'Leise Städte', app: 'spotify.exe', playing: true, positionMs: 74_000, durationMs: 213_000, art: '' };
 
@@ -231,7 +238,7 @@ export function createMock(): Backend {
     items_save: ({ kind, item }) => {
       const list = store[kind] as { id: string }[];
       const i = list.findIndex((x) => x.id === item.id);
-      const blank = { createdAt: Date.now(), updatedAt: Date.now(), done: false, read: false, pinned: false, enabled: true, repeat: 'none', due: '', body: '', color: '', order: Date.now(), doneAt: 0, lastFired: 0 };
+      const blank = { createdAt: Date.now(), updatedAt: Date.now(), done: false, read: false, pinned: false, enabled: true, repeat: 'none', due: '', body: '', color: '', day: '', stage: 'none', cover: '', icon: '', goal: 1, log: {}, order: Date.now(), doneAt: 0, lastFired: 0 };
       const saved = { ...(i >= 0 ? list[i] : blank), ...item, id: item.id || uid(), ...(kind === 'notes' && { updatedAt: Date.now() }) };
       if (i >= 0) list[i] = saved;
       else list.push(saved);
@@ -307,6 +314,15 @@ export function createMock(): Backend {
       else media.positionMs = 0;
       emit('media', media);
     },
+    media_seek: ({ positionMs }) => {
+      media.positionMs = positionMs;
+      emit('media', media);
+    },
+    mic_set: ({ volume, muted }) => {
+      Object.assign(audio.mic, { volume: volume ?? audio.mic.volume, muted: muted ?? audio.mic.muted });
+      emit('audio', audio);
+    },
+    ...featureMocks(emit, params.get('empty') !== null),
 
     stats_get: stats,
     focus_state: () => ({ ...focus }),

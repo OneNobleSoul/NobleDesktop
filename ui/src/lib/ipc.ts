@@ -3,10 +3,12 @@
 // src-tauri/src/commands, the browser simulation in mock.ts.
 
 import type {
-  AppearancePart, AppWindow, AudioState, BlockerState, CleanupCategory, CleanupResult, ClipEntry,
-  CollectionName, Collections, DiskNode, DiskProgress, Env, FlyoutId, FocusMode, FocusState,
-  GuardWarning, HubPage, InstalledApp, Look, MediaState, Platform, Rect, RestoreEntry, Settings,
-  StartApp, SystemStats, TurboState, UnreadState,
+  AppearancePart, AppWindow, AudioState, BlockerState, BoardDoc, BoardImage, BoardInfo, CallState,
+  CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, DiskNode, DiskProgress,
+  Download, DownloadInfo, DownloadQuality, DownloadTools, Env, FileHit, FileIndexState, FileKind,
+  FlyoutId, FocusMode, FocusState, GuardWarning, HubPage, InstalledApp, Look, MediaState,
+  NotificationState, Platform, PowerAction, QuickState, RadioKind, Rect, RestoreEntry, Settings,
+  StartApp, SystemStats, TurboState, UnreadState, WindowsSettingsPage,
 } from './types';
 
 type None = Record<string, never>;
@@ -73,6 +75,66 @@ export interface Commands {
   audio_set_session: [{ id: string; volume?: number; muted?: boolean }, void];
   media_state: [None, MediaState];
   media_control: [{ action: 'playPause' | 'next' | 'previous' }, void];
+  media_seek: [{ positionMs: number }, void];
+  /** The microphone Windows uses for calls. */
+  mic_set: [{ volume?: number; muted?: boolean }, void];
+  call_state: [None, CallState];
+
+  // Quick settings
+  quick_state: [None, QuickState];
+  radio_set: [{ kind: RadioKind; on: boolean }, void];
+  brightness_set: [{ level: number }, void];
+  power_action: [{ action: PowerAction }, void];
+  /** Shows the hidden taskbar for a few seconds, to reach the icons next to its clock. */
+  taskbar_peek: [None, void];
+  open_windows_settings: [{ page: WindowsSettingsPage }, void];
+  notifications_state: [None, NotificationState];
+  /** Asks Windows for permission. */
+  notifications_request: [None, NotificationState];
+  /** Removes them from Windows as well. Null means all. */
+  notifications_clear: [{ ids: number[] | null }, void];
+
+  // File search. Only names are read, and nothing leaves the PC.
+  files_search: [{ query: string; /** Null means every kind. */ kind: FileKind | null; limit: number }, FileHit[]];
+  files_state: [None, FileIndexState];
+  files_rescan: [None, void];
+  /** Opens a file or folder with its default program. */
+  file_open: [{ path: string }, void];
+
+  // Mood boards
+  board_list: [None, BoardInfo[]];
+  board_load: [{ id: string }, BoardDoc];
+  /** Creates the board when the id is empty. */
+  board_save: [{ doc: BoardDoc }, BoardInfo];
+  board_delete: [{ id: string }, void];
+  /** Pictures that arrived from the web window. Every picture is returned only once. */
+  board_inbox: [None, BoardImage[]];
+  /** Copies a picture into the folder of the boards. `data` is a data URL. */
+  board_image_add: [{ path?: string; data?: string; source: string }, BoardImage];
+  /** Address a webview can load. */
+  board_image_url: [{ file: string }, string];
+  /** Opens a save dialog. Null when cancelled. */
+  board_image_save: [{ file: string; name: string }, string | null];
+  board_image_copy: [{ file: string }, void];
+  /** Removes the background on this PC and returns a new picture. */
+  board_image_cutout: [{ file: string }, BoardImage];
+  /** Twice the size, sharpened. Returns a new picture. */
+  board_image_enlarge: [{ file: string }, BoardImage];
+  /** Saves a picture of the whole board (PNG as data URL) through a dialog. */
+  board_export: [{ name: string; data: string }, string | null];
+  /** Opens a separate window with a web page. Pictures from there land in the inbox. */
+  web_open: [{ url: string }, void];
+
+  // Downloads with yt-dlp, which the user installs separately
+  dl_tools: [None, DownloadTools];
+  /** Starts the installation with winget in a visible console window. */
+  dl_install: [None, void];
+  dl_probe: [{ url: string }, DownloadInfo];
+  dl_start: [{ info: DownloadInfo; quality: DownloadQuality }, Download];
+  dl_cancel: [{ id: string }, void];
+  dl_list: [None, Download[]];
+  /** Removes finished entries from the list. The files stay. */
+  dl_clear: [None, void];
 
   // System
   stats_get: [None, SystemStats];
@@ -120,7 +182,7 @@ export interface Commands {
   open_recorder: [None, void];
   /** Areas of the calling window that accept the mouse. Everything else is click-through. */
   set_hit_regions: [{ regions: Rect[] }, void];
-  /** Gives the keyboard to the calling desk window. A click does not do that there. */
+  /** Gives the keyboard to the calling desk window or the island. A click does not do that there. */
   focus_window: [None, void];
   /** Dock only: visible size, so the window and the reserved screen edge fit. */
   dock_resize: [{ width: number; height: number }, void];
@@ -145,6 +207,13 @@ export interface Events {
   windows: AppWindow[];
   audio: AudioState;
   media: MediaState;
+  call: CallState;
+  /** True while a maximized or fullscreen window is in front on the monitor of the island. */
+  'island:quiet': boolean;
+  notifications: NotificationState;
+  files: FileIndexState;
+  'board:inbox': null;
+  downloads: Download[];
   stats: SystemStats;
   focus: FocusState;
   turbo: TurboState;

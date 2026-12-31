@@ -14,6 +14,7 @@ const MAX_RULES: usize = 50;
 const MAX_PINNED: usize = 100;
 const MAX_SERVICES: usize = 20;
 const MAX_LIST: usize = 200;
+const MAX_FOLDERS: usize = 32;
 const MAX_DOMAINS: usize = 2000;
 const MAX_NAME: usize = 100;
 const MAX_FILE_NAME: usize = 260;
@@ -52,6 +53,9 @@ pub fn sanitize_settings(settings: &mut Settings) {
     sanitize_hotkeys(settings);
     settings.recorder.fps = settings.recorder.fps.clamp(10, 120);
     clear_relative_path(&mut settings.recorder.folder);
+    clear_relative_path(&mut settings.downloads.folder);
+    settings.files.folders.retain(|folder| is_absolute_path(folder));
+    settings.files.folders.truncate(MAX_FOLDERS);
 }
 
 /// The part a look controls. Also used for look files from other people.

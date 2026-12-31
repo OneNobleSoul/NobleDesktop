@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Note } from '$lib/types';
 import { excerpt, findNotes, noteTitle, prefix, wrap } from './list';
 
-const note = (id: string, over: Partial<Note>): Note => ({ id, title: '', body: '', color: '', pinned: false, createdAt: 0, updatedAt: 0, ...over });
+const note = (id: string, over: Partial<Note>): Note => ({ id, title: '', body: '', color: '', pinned: false, createdAt: 0, updatedAt: 0, day: '', stage: 'none', cover: '', ...over });
 
 describe('list', () => {
   it('takes title and excerpt from the text', () => {

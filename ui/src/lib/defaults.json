@@ -18,7 +18,14 @@
     "messages": false,
     "nightLight": true,
     "recorder": true,
-    "media": true
+    "media": true,
+    "island": true,
+    "quick": true,
+    "files": true,
+    "board": true,
+    "lyrics": false,
+    "notifications": false,
+    "downloads": true
   },
   "activeLook": null,
   "appearance": {
@@ -167,12 +174,14 @@
     }
   ],
   "hotkeys": {
+    "board": "Ctrl+Alt+B",
     "clipboard": "Ctrl+Alt+V",
     "focus": "Ctrl+Alt+F",
     "hideAll": "Ctrl+Alt+H",
-    "mixer": "Ctrl+Alt+M",
+    "mixer": "Ctrl+Alt+A",
     "nextLook": "Ctrl+Alt+L",
     "palette": "Ctrl+Alt+Space",
+    "quick": "Ctrl+Alt+C",
     "shelf": "Ctrl+Alt+S"
   },
   "recorder": {
@@ -184,5 +193,17 @@
   "startup": {
     "autostart": false,
     "startHidden": false
+  },
+  "island": {
+    "hover": true,
+    "announce": true,
+    "quietWhenCovered": true
+  },
+  "files": {
+    "folders": []
+  },
+  "downloads": {
+    "folder": "",
+    "compatible": true
   }
 }
