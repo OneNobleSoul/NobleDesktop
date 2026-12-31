@@ -154,7 +154,7 @@ export interface Env {
   /** True in the browser preview, where system features are simulated. */
   demo: boolean;
 }
-export interface AppWindow { hwnd: number; title: string; process: string; exe: string; minimized: boolean; focused: boolean }
+export interface AppWindow { hwnd: number; title: string; process: string; exe: string; appId: string; minimized: boolean; focused: boolean }
 export interface StartApp { id: string; name: string; target: string }
 export interface AudioSession { id: string; name: string; process: string; exe: string; volume: number; muted: boolean; active: boolean }
 export interface AudioState { available: boolean; device: string; volume: number; muted: boolean; sessions: AudioSession[] }

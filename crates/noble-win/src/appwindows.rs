@@ -20,6 +20,8 @@ pub struct AppWindow {
     pub process: String,
     /// Full path of the program. Empty when Windows denies access.
     pub exe: String,
+    /// See [`crate::processes::app_id`]. Empty for classic programs.
+    pub app_id: String,
     pub minimized: bool,
     pub focused: bool,
 }
@@ -372,12 +374,14 @@ mod imp {
             .filter(|w| process_id(*w) != std::process::id() && is_app(*w))
             .filter_map(|window| {
                 let title = Some(title(window)).filter(|title| !title.is_empty())?;
-                let (process, exe) = program(app_process(window));
+                let pid = app_process(window);
+                let (process, exe) = program(pid);
                 Some(AppWindow {
                     hwnd: window.0 as isize,
                     title,
                     process,
                     exe,
+                    app_id: crate::processes::app_id(pid).unwrap_or_default(),
                     minimized: is_minimized(window),
                     focused: window == focused,
                 })
@@ -1306,11 +1310,11 @@ mod tests {
             title: "T".into(),
             process: "p.exe".into(),
             exe: "C:\\p.exe".into(),
+            app_id: "P_1!App".into(),
             minimized: false,
             focused: true,
         };
-        let expected =
-            serde_json::json!({ "hwnd": 5, "title": "T", "process": "p.exe", "exe": "C:\\p.exe", "minimized": false, "focused": true });
+        let expected = serde_json::json!({ "hwnd": 5, "title": "T", "process": "p.exe", "exe": "C:\\p.exe", "appId": "P_1!App", "minimized": false, "focused": true });
         assert_eq!(serde_json::to_value(window).unwrap(), expected);
         let platform = PlatformRect {
             hwnd: 5,

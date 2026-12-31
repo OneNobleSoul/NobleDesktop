@@ -3,7 +3,7 @@ import type { AppWindow, PinnedApp, StartApp } from '$lib/types';
 import { belongs, buildApps, clickAction, move, pinFrom } from './groups';
 
 const win = (hwnd: number, process: string, extra: Partial<AppWindow> = {}): AppWindow => ({
-  hwnd, title: process, process, exe: `C:\\Apps\\${process}`, minimized: false, focused: false, ...extra,
+  hwnd, title: process, process, exe: `C:\\Apps\\${process}`, appId: '', minimized: false, focused: false, ...extra,
 });
 const pin = (name: string, target = `C:\\Start\\${name}.lnk`): PinnedApp => ({ id: name, name, target });
 const apps: StartApp[] = [pin('Google Chrome'), pin('Visual Studio Code'), pin('Visual Studio')];
@@ -38,6 +38,12 @@ describe('belongs', () => {
     expect(belongs(notepad, win(1, 'notepad++.exe', { exe: '' }))).toBe(true);
     // An id that only looks like a file name says nothing about the path.
     expect(belongs(entry('Tool', 'Company.Tool.exe'), at('C:\\Apps\\tool.exe'))).toBe(true);
+  });
+  it('trusts the id of a store app more than names', () => {
+    const paint = win(1, 'mspaint.exe', { appId: 'Microsoft.Paint_8wekyb3d8bbwe!App' });
+    expect(belongs(pin('Bilder', 'shell:AppsFolder\\microsoft.paint_8wekyb3d8bbwe!app'), paint)).toBe(true);
+    expect(belongs(pin('Paint', 'shell:AppsFolder\\Other.Paint_1!App'), paint)).toBe(false);
+    expect(belongs(pin('Paint'), paint)).toBe(true);
   });
   it.each([
     ['CalculatorApp.exe', ['Rechner', 'Calculator'], 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'],

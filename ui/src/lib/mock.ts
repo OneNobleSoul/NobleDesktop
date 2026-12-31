@@ -73,9 +73,9 @@ export function createMock(): Backend {
   ];
 
   let windows: AppWindow[] = [
-    { hwnd: 1, title: 'NobleDesktop – GitHub', process: 'chrome.exe', exe: 'C:\\Program Files\\Google\\Chrome\\chrome.exe', minimized: false, focused: true },
-    { hwnd: 2, title: 'model.rs – Visual Studio Code', process: 'code.exe', exe: 'C:\\Program Files\\VS Code\\Code.exe', minimized: false, focused: false },
-    { hwnd: 3, title: 'Musik', process: 'spotify.exe', exe: 'C:\\Users\\Demo\\Spotify\\Spotify.exe', minimized: true, focused: false },
+    { hwnd: 1, title: 'NobleDesktop – GitHub', process: 'chrome.exe', exe: 'C:\\Program Files\\Google\\Chrome\\chrome.exe', appId: '', minimized: false, focused: true },
+    { hwnd: 2, title: 'model.rs – Visual Studio Code', process: 'code.exe', exe: 'C:\\Program Files\\VS Code\\Code.exe', appId: '', minimized: false, focused: false },
+    { hwnd: 3, title: 'Musik', process: 'spotify.exe', exe: 'C:\\Users\\Demo\\Spotify\\Spotify.exe', appId: '', minimized: true, focused: false },
   ];
   const apps: StartApp[] = ['Explorer', 'Google Chrome', 'Visual Studio Code', 'Spotify', 'Terminal', 'Rechner', 'Paint', 'Obsidian', 'Steam', 'Discord'].map((name) => ({
     id: name.toLowerCase().replaceAll(' ', '-'), name, target: `C:\\Start\\${name}.lnk`,

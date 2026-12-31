@@ -52,6 +52,12 @@ pub fn exe_path(pid: u32) -> Option<PathBuf> {
     imp::exe_path(pid)
 }
 
+/// Id of an app from the store, as the start menu has it behind `shell:AppsFolder\\`.
+/// `None` for classic programs.
+pub fn app_id(pid: u32) -> Option<String> {
+    imp::app_id(pid)
+}
+
 /// Product name a program states about itself, for example `Google Chrome` for `chrome.exe`.
 pub fn friendly_name(exe: &Path) -> Option<String> {
     imp::friendly_name(exe)
@@ -120,6 +126,7 @@ mod imp {
     use windows::core::{w, Owned, BOOL, HSTRING, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE, HWND, LPARAM, WPARAM};
     use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    use windows::Win32::Storage::Packaging::Appx::{GetApplicationUserModelId, APPLICATION_USER_MODEL_ID_MAX_LENGTH};
     use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -185,6 +192,20 @@ mod imp {
             QueryFullProcessImageNameW(*process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut length).ok()?;
         }
         Some(OsString::from_wide(&buffer[..length as usize]).into())
+    }
+
+    pub fn app_id(pid: u32) -> Option<String> {
+        let mut buffer = [0; APPLICATION_USER_MODEL_ID_MAX_LENGTH as usize + 1];
+        let mut length = buffer.len() as u32;
+        // SAFETY: the handle is closed by the guard, `length` is the size of the buffer.
+        unsafe {
+            let process = Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?);
+            GetApplicationUserModelId(*process, &mut length, Some(PWSTR(buffer.as_mut_ptr())))
+                .ok()
+                .ok()?;
+        }
+        // The length includes the final zero.
+        String::from_utf16(&buffer[..(length as usize).checked_sub(1)?]).ok()
     }
 
     pub fn friendly_name(exe: &Path) -> Option<String> {
@@ -279,6 +300,12 @@ mod imp {
         const HELPER: &str = "NOBLE_HELPER_WINDOW";
 
         #[test]
+        fn classic_programs_have_no_app_id() {
+            assert_eq!(app_id(std::process::id()), None);
+            assert_eq!(app_id(0), None);
+        }
+
+        #[test]
         fn knows_its_own_path() {
             assert_eq!(exe_path(std::process::id()).unwrap(), std::env::current_exe().unwrap());
             assert_eq!(exe_path(u32::MAX - 3), None);
@@ -369,6 +396,10 @@ mod imp {
     }
 
     pub fn exe_path(_pid: u32) -> Option<PathBuf> {
+        None
+    }
+
+    pub fn app_id(_pid: u32) -> Option<String> {
         None
     }
 

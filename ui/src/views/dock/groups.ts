@@ -61,11 +61,13 @@ const fileName = (path: string): string => (path.split(/[\\/]/).pop() ?? path).r
 const squash = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}+]/gu, '');
 
 /** Identifies the program of a window. */
-export const windowKey = (w: AppWindow): string => (w.exe || w.process).toLowerCase();
+export const windowKey = (w: AppWindow): string => (w.appId || w.exe || w.process).toLowerCase();
 
 /** True when a start menu entry or pinned app belongs to the program of a window. */
 export function belongs(app: { name: string; target: string }, w: AppWindow): boolean {
   const target = app.target.toLowerCase().replace(APPS_FOLDER, '');
+  // Both sides know the id of a store app, so nothing has to be guessed.
+  if (w.appId && target.includes('!')) return target === w.appId.toLowerCase();
   const program = PROGRAM.exec(target);
   if (program && w.exe) {
     // Two different exe files are two programs, even when their names are alike.
@@ -81,6 +83,9 @@ export function belongs(app: { name: string; target: string }, w: AppWindow): bo
   if (names.some((n) => squash(n) === known)) return true;
   return !GENERIC.has(known) && names.some((n) => n.toLowerCase().split(/[^\p{L}\p{N}+]+/u).includes(known));
 }
+
+/** Windows refuses to start the exe of a store app directly. */
+const startTarget = (w: AppWindow): string => (w.appId ? `shell:AppsFolder\\${w.appId}` : w.exe);
 
 function displayName(w: AppWindow, apps: StartApp[]): string {
   const known = apps.find((a) => belongs(a, w));
@@ -115,7 +120,7 @@ export function buildApps(windows: AppWindow[], pinned: PinnedApp[], apps: Start
   if (!showRunning) return out;
   for (const key of order) {
     const list = running.get(key);
-    if (list) out.push({ key, name: displayName(list[0]!, apps), target: list[0]!.exe, windows: list, pinned: null });
+    if (list) out.push({ key, name: displayName(list[0]!, apps), target: startTarget(list[0]!), windows: list, pinned: null });
   }
   return out;
 }
