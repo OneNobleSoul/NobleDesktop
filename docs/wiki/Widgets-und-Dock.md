@@ -8,7 +8,8 @@ Taskleistensymbols **Widgets anordnen** wählen oder im Hauptfenster auf der Sei
 
 Es gibt unter anderem Uhr, Analoguhr, Weltuhr, Kalender, Countdown, Wetter, Mondphase, Aufgaben,
 Notiz, Erinnerungen, Leseliste, Fokus-Timer, Medien, Lautstärke, Systemwerte, Netzwerk, Laufwerke,
-Zwischenablage, Ablage, Nachrichten, Foto und Schnellstarter.
+Zwischenablage, Ablage, Nachrichten, Foto, Schnellstarter, Gewohnheiten, Wasser, Pinnwand und einen
+Satz für jeden Tag.
 
 Das Wetter ist aus, bis du einen Ort auswählst. Die Daten kommen von [Open-Meteo](https://open-meteo.com).
 

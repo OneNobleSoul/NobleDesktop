@@ -11,9 +11,11 @@ ohne Konto und ohne Telemetrie.
 | [[Installation]] | Voraussetzungen, Installieren, Entfernen |
 | [[Looks]] | Fertige Looks, eigene Looks, Zeitplan |
 | [[Widgets-und-Dock]] | Widgets anordnen, Dock statt Taskleiste |
+| [[Insel-und-Schnelleinstellungen]] | Musik, Anrufe, WLAN, Helligkeit, Ausschalten |
+| [[Pinnwand-und-Notizen]] | Bilder sammeln, zeichnen, die Woche planen |
 | [[Begleiter]] | Katzen und andere Tiere auf dem Desktop |
-| [[Fokus]] | Timer, Sprints für ADHS, Wächter, Websperre, Nachtlicht |
-| [[Werkzeuge]] | Zwischenablage, Ablage, Aufräumen, Speicherplatz, Aufnahme |
+| [[Fokus]] | Timer, Sprints für ADHS, Gewohnheiten, Wächter, Websperre, Nachtlicht |
+| [[Werkzeuge]] | Dateisuche, Downloads, Zwischenablage, Ablage, Aufräumen, Aufnahme |
 | [[Tastenkürzel-und-Befehle]] | Kürzel und Kommandozeile |
 | [[Datenschutz-und-Sicherheit]] | Was gespeichert wird und was nicht |
 | [[Fehlersuche]] | Wenn etwas nicht stimmt |

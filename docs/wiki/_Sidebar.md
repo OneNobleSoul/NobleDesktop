@@ -3,6 +3,8 @@
 - [[Installation]]
 - [[Looks]]
 - [[Widgets-und-Dock]]
+- [[Insel-und-Schnelleinstellungen]]
+- [[Pinnwand-und-Notizen]]
 - [[Begleiter]]
 - [[Fokus]]
 - [[Werkzeuge]]

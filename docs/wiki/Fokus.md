@@ -8,6 +8,12 @@
 | Sprint | sehr kurze Runden, etwa bei ADHS oder wenn der Anfang schwerfällt |
 | Tief | eine lange Phase ohne Unterbrechung |
 
+## Gewohnheiten
+
+Auf der Seite **Fokus** legst du unter **Gewohnheiten** fest, was du täglich tun willst und wie oft. Abhaken
+geht dort und im Widget. Heute unterbricht eine Serie erst, wenn der Tag vorbei ist. Das Wasser-Widget
+ist eine Gewohnheit mit acht Bechern am Tag.
+
 ## Wächter
 
 Der Wächter erkennt Ablenkungen am Fenstertitel oder am Programm. Der Begleiter warnt zuerst. Danach

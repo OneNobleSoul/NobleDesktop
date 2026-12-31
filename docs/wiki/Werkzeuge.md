@@ -6,7 +6,13 @@
 - **Ablage** (`Strg+Alt+S`): Dateien kurz parken und woanders wieder herausziehen. Die Dateien
   bleiben, wo sie sind.
 - **Lautstärke** (`Strg+Alt+A`): Lautstärke für jedes Programm einzeln.
-- **Suche** (`Strg+Alt+Leertaste`): Programme, Looks und Befehle.
+- **Suche** (`Strg+Alt+Leertaste`): Programme, Dateien, Looks und Befehle. `Enter` öffnet eine Datei,
+  `Strg+Enter` zeigt sie im Ordner, `Strg+P` kopiert den Pfad, `Strg+S` legt sie in die Ablage. Mit
+  `Tab` wechselst du zwischen Ordnern, Bildern, Musik und so weiter. Gelesen werden nur Name, Größe und
+  Datum. Welche Ordner dazugehören, steht unter **Einstellungen > Suche**.
+- **Downloads:** Link einfügen, Qualität wählen, fertig. Das macht
+  [yt-dlp](https://github.com/yt-dlp/yt-dlp). Es gehört nicht zu NobleDesktop, die Seite installiert
+  es auf Wunsch über winget. Lade nur herunter, was du darfst.
 - **Aufnahme:** Bildschirm mit oder ohne Ton aufnehmen. Dateien landen in `Videos\NobleDesktop`.
 - **Aufräumen:** zeigt erst, was gelöscht würde, und löscht nur die ausgewählten Bereiche.
 - **Speicherplatz:** zeigt als Kacheln, welche Ordner groß sind.

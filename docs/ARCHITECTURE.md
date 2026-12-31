@@ -7,6 +7,7 @@ NobleDesktop is a Tauri 2 app: a Rust backend and one Svelte 5 bundle that serve
 
 ```
 crates/noble-core   platform independent logic, tested on any system
+crates/noble-image  pictures: format check, cutting out, enlarging
 crates/noble-win    Win32/WinRT calls, plus stubs so everything compiles elsewhere
 src-tauri           app shell: windows, commands, tray, hotkeys, command line
 ui                  Svelte UI. `?view=` selects the window
@@ -22,8 +23,9 @@ looks               built-in looks as JSON, embedded at build time
 3. `crates/noble-core/src/model.rs` and `ui/src/lib/types.ts` mirror each other.
 4. Before NobleDesktop changes something in Windows it records the old value in the
    restore journal. `restore_all` and the uninstaller put it back.
-5. Nothing leaves the PC except: weather requests to Open-Meteo (off by default), message
-   services the user opens, and links the user clicks. No telemetry, no account.
+5. Nothing leaves the PC except: weather requests to Open-Meteo and song data to lrclib.net (both
+   off by default), message services and web pages the user opens, downloads the user starts, and
+   links the user clicks. No telemetry, no account.
 6. No third-party artwork. Wallpapers are shaders, companions and cursors are drawn in code.
 7. Colours come from the CSS variables in `theme.ts`, texts from `translator()` in German and English.
 
@@ -36,9 +38,11 @@ looks               built-in looks as JSON, embedded at build time
 | `desk-N` | desk | bottom of the z-order, widgets, click-through outside of widgets |
 | `overlay-N` | overlay | topmost, effects and companion, click-through outside of the companion |
 | `dock` | dock | topmost, reserves a screen edge as app bar unless it hides itself |
-| `flyout` | flyout | clipboard, shelf, mixer and palette, hides when it loses focus |
+| `island` | island | topmost at the top centre of the main monitor, click-through outside of the capsule or panel |
+| `flyout` | flyout | clipboard, shelf, mixer, palette and quick settings, hides when it loses focus |
 | `recorder` | recorder | small topmost bar while recording |
 | `message-ID` | remote page | WhatsApp, Telegram and so on. No access to any command |
+| `web` | remote page | pictures for the boards. Own profile, no access to any command |
 
 Rules for the backend that are easy to break:
 
@@ -48,6 +52,20 @@ Rules for the backend that are easy to break:
   the main thread, and the main thread may be waiting for that lock.
 - Explorer can restart at any time and takes its child windows along. `Desktop::health()` in
   `services.rs` puts them back.
+
+## Remote pages
+
+`messages::is_remote_window()` has to be true for every window that shows a page from the web. Such
+windows are in no capability, get no events and no files from the scheme `media`.
+
+The window `web` runs `src-tauri/src/web.js`, which offers a button on pictures and starts a normal
+download. `web.rs` checks the finished file (content, size, rate) before `boards::receive()` takes it.
+
+## Helpers from outside
+
+Downloads use yt-dlp and ffmpeg of the user. `noble_win::tools` finds them and runs them in a job
+object that ends with the app. Links are passed after `--`, and the configuration and plugins of the
+user are ignored. `noble-core/src/downloads` builds the arguments and reads the output.
 
 ## Files of the user
 

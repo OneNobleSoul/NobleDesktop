@@ -22,12 +22,16 @@ passende Mauszeiger, dazu Werkzeuge für den Alltag. Lokal, ohne Konto, ohne Tel
   Widgets gemeinsam wechseln, auch nach Zeitplan. Eigene Looks lassen sich speichern und teilen.
 - **Live-Hintergründe** als Shader, dazu eigene Bilder und Videos. Sie pausieren bei verdeckenden
   Fenstern, Spielen und im Akkubetrieb.
-- **Widgets** für Zeit, Wetter, Aufgaben, Notizen, Medien, System und mehr.
-- **Dock**, das die Taskleiste ersetzen kann.
+- **Widgets** für Zeit, Wetter, Aufgaben, Gewohnheiten, Medien, System und mehr.
+- **Dock**, das die Taskleiste ersetzen kann, mit Schnelleinstellungen für WLAN, Ton und Helligkeit.
+- **Insel** am oberen Bildschirmrand: Musik, Songtext, Anrufe, Nachrichten und Timer.
+- **Pinnwand** zum Bildersammeln und Zeichnen, mit Freistellen auf dem eigenen PC.
+- **Notizen**, die sich als Woche planen lassen.
 - **Begleiter:** Katzen, Füchse, Shiba, Kaninchen und Roter Panda laufen über deine Fenster.
 - **Fokus:** Timer, Sprints für ADHS, Ablenkungsschutz und Webseiten-Blocker.
-- **Werkzeuge:** verschlüsselter Zwischenablage-Verlauf, Dateiablage, Lautstärke je Programm,
-  Bildschirmaufnahme, Aufräumen, Speicherplatz, Deinstallieren, Nachtlicht und Turbo-Modus.
+- **Werkzeuge:** Dateisuche, verschlüsselter Zwischenablage-Verlauf, Dateiablage, Lautstärke je
+  Programm, Bildschirmaufnahme, Downloads mit yt-dlp, Aufräumen, Speicherplatz, Deinstallieren,
+  Nachtlicht und Turbo-Modus.
 
 Jede Funktion ist einzeln abschaltbar.
 

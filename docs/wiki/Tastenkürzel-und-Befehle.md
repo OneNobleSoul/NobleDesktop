@@ -6,6 +6,8 @@
 | `Strg+Alt+V` | Zwischenablage |
 | `Strg+Alt+S` | Ablage |
 | `Strg+Alt+A` | Lautstärke |
+| `Strg+Alt+C` | Schnelleinstellungen |
+| `Strg+Alt+B` | Pinnwand |
 | `Strg+Alt+F` | Fokus starten oder anhalten |
 | `Strg+Alt+L` | nächster Look |
 | `Strg+Alt+H` | alles ausblenden |
@@ -20,7 +22,7 @@ nobledesktop --look <id>
 nobledesktop --next-look
 nobledesktop --focus [pomodoro|sprint|deep]
 nobledesktop --turbo <on|off>
-nobledesktop --flyout <clipboard|shelf|mixer|palette>
+nobledesktop --flyout <clipboard|shelf|mixer|palette|quick>
 nobledesktop --quit
 nobledesktop --restore
 nobledesktop --version

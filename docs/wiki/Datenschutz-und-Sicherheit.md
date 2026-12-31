@@ -9,6 +9,11 @@ Es gibt keine Telemetrie und keine Update-Prüfung. Nur diese Funktionen brauche
   verbindet er sich danach bei jedem Start, damit ungelesene Nachrichten gezählt werden. Das endet,
   wenn du ihn ausschaltest oder entfernst. In diesen Fenstern prüft SmartScreen von Microsoft die
   Adressen, wie im Browser Edge.
+- Songtexte, wenn du sie einschaltest: Titel, Interpret, Album und Länge der Lieder gehen an lrclib.net
+- Bilder aus dem Netz für die Pinnwand: die Seiten, die du selbst öffnest. Das Fenster hat ein eigenes
+  Browserprofil und keinen Zugriff auf Funktionen von NobleDesktop
+- Downloads: yt-dlp ruft die Adresse ab, die du einfügst. Für die Installation nutzt winget die
+  Quellen von Microsoft und GitHub
 - Links, die du anklickst
 
 Die eigenen Fenster laufen in WebView2, dem Browser-Baustein von Windows. Welche Daten Microsoft
@@ -19,15 +24,20 @@ dafür selbst erhebt, legen die Diagnoseeinstellungen von Windows fest.
 | Daten | Ort | Schutz |
 | --- | --- | --- |
 | Verlauf der Zwischenablage mit Bildern | `%APPDATA%\NobleDesktop` | verschlüsselt mit Windows DPAPI für dein Benutzerkonto |
-| Einstellungen, Notizen, Aufgaben, Erinnerungen, Leseliste, Ablage | `%APPDATA%\NobleDesktop` | Klartext als JSON |
+| Einstellungen, Notizen, Aufgaben, Gewohnheiten, Erinnerungen, Leseliste, Ablage | `%APPDATA%\NobleDesktop` | Klartext als JSON |
+| Pinnwände mit ihren Bildern | `%APPDATA%\NobleDesktop\boards` | Klartext, Bilder als normale Dateien |
+| Anmeldungen und Cookies im Fenster für Bilder aus dem Netz | `%APPDATA%\NobleDesktop\web` | wie in einem Browserprofil |
 | Fehlermeldungen in `nobledesktop.log` | `%APPDATA%\NobleDesktop` | Klartext |
 | Anmeldungen der Nachrichtendienste | `%APPDATA%\NobleDesktop\messages` | wie in einem Browserprofil |
-| Browserprofil der eigenen Fenster, darin das letzte Wetter | `%LOCALAPPDATA%\io.github.onenoblesoul.nobledesktop` | Klartext |
+| Browserprofil der eigenen Fenster, darin das letzte Wetter und bis zu 40 Songtexte | `%LOCALAPPDATA%\io.github.onenoblesoul.nobledesktop` | Klartext |
 | Bildschirmaufnahmen | `Videos\NobleDesktop` | keiner, normale Videodateien |
 
 Neben vielen Dateien liegt eine Kopie mit der Endung `.bak`. Sie rettet die Daten, wenn eine Datei
 beschädigt wird. Löschst du etwas, verschwindet es auch aus der Kopie. Entfernst du einen
 Nachrichtendienst, löscht die App auch seine Anmeldung auf diesem PC.
+
+Die Dateisuche merkt sich Namen, Größe und Datum nur im Arbeitsspeicher. Benachrichtigungen von Windows
+bleiben ebenfalls dort. Beides kommt in keine Datei.
 
 DPAPI schützt vor anderen Benutzern und beim Kopieren der Datei. Programme, die unter deinem
 Konto laufen, können die Daten trotzdem lesen.

@@ -11,6 +11,13 @@ Grafiktreiber aktualisieren. Danach NobleDesktop über das Symbol in der Tasklei
 Vermutlich benutzt es schon ein anderes Programm. Die Einstellungen zeigen das neben dem Kürzel. Dort
 ein anderes wählen.
 
+**Ein Download klappt nicht mehr.**
+Webseiten ändern sich oft. Such auf der Seite **Downloads** nach einem Update von yt-dlp.
+
+**Die Benachrichtigungen bleiben leer.**
+In den Windows-Einstellungen unter **Datenschutz und Sicherheit > Benachrichtigungen** den Zugriff
+erlauben, auch für Desktop-Apps.
+
 **Ein Spiel ruckelt.**
 Im Vollbild pausiert NobleDesktop von selbst. Bei randlosen Fenstern hilft der Turbo-Modus.
 
