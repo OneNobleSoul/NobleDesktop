@@ -98,6 +98,13 @@ pub fn is_covered(monitor: &Monitor) -> bool {
     imp::is_covered(monitor)
 }
 
+/// True when a window reaches the middle of the upper edge, so its title bar or its tabs lie
+/// there: maximized, snapped and fullscreen windows. `reach` is measured from the middle to both
+/// sides in CSS pixels.
+pub fn is_top_taken(monitor: &Monitor, reach: f64) -> bool {
+    imp::is_top_taken(monitor, reach)
+}
+
 /// Closes the current browser tab. Returns false without pressing anything when the window
 /// lost the focus or shows a different title by now, so the wrong tab is never closed.
 pub fn send_ctrl_w(hwnd: isize, expected_title: &str) -> Result<bool> {
@@ -202,6 +209,18 @@ fn shows_fullscreen(surfaces: &[Surface], monitor: &Monitor) -> bool {
     false
 }
 
+/// A window that merely lies near the edge is not meant, the user can move that one.
+#[cfg(any(windows, test))]
+fn takes_top(surfaces: &[Surface], monitor: &Monitor, reach: f64) -> bool {
+    let work = monitor.work_area();
+    let middle = work.x + work.w / 2;
+    let reach = (reach * monitor.scale) as i32;
+    surfaces.iter().filter(|s| s.app).any(|window| {
+        let r = window.rect;
+        r.y <= work.y + GAP && r.bottom() > work.y + GAP && r.x < middle + reach && r.right() > middle - reach
+    })
+}
+
 /// Removes window after window from the work area and checks whether something is left.
 #[cfg(any(windows, test))]
 fn covers_work_area(surfaces: &[Surface], monitor: &Monitor) -> bool {
@@ -262,7 +281,7 @@ fn ctrl_chord(key: u16, held: &[u16]) -> Vec<(u16, bool)> {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::{bring_to_front, ex_style, process_id, window};
+pub(crate) use imp::{bring_to_front, class_name, ex_style, process_id, window};
 
 #[cfg(not(windows))]
 mod imp {
@@ -305,6 +324,10 @@ mod imp {
     }
 
     pub fn is_covered(_: &Monitor) -> bool {
+        false
+    }
+
+    pub fn is_top_taken(_: &Monitor, _: f64) -> bool {
         false
     }
 
@@ -424,6 +447,10 @@ mod imp {
 
     pub fn is_covered(monitor: &Monitor) -> bool {
         covers_work_area(&surfaces(), monitor)
+    }
+
+    pub fn is_top_taken(monitor: &Monitor, reach: f64) -> bool {
+        takes_top(&surfaces(), monitor, reach)
     }
 
     pub fn foreground() -> Option<Foreground> {
@@ -1271,6 +1298,26 @@ mod tests {
         assert!(covers_work_area(&[left, top_right, bottom_right], &screen()));
         assert!(!covers_work_area(&[left, top_right], &screen()));
         assert!(!covers_work_area(&[], &screen()));
+    }
+
+    #[test]
+    fn title_bars_at_the_top_are_noticed() {
+        const REACH: f64 = 200.0;
+        let taken = |window: Surface| takes_top(&[window], &screen(), REACH);
+        let maximized = surface(1, screen().work_area());
+        assert!(taken(maximized));
+        assert!(taken(surface(1, Rect::new(0, 0, 960, 1040))), "snapped to the left half");
+        assert!(taken(surface(1, Rect::new(-8, -8, 1936, 1056))), "with the invisible frame");
+        assert!(!taken(surface(1, Rect::new(300, 80, 1200, 700))), "a window below the edge");
+        assert!(!taken(surface(1, Rect::new(0, 0, 700, 520))), "a corner");
+        assert!(!taken(Surface { app: false, ..maximized }), "the desktop or the taskbar");
+        assert!(!taken(surface(1, Rect::new(1920, 0, 1920, 1080))), "another monitor");
+        assert!(!takes_top(&[], &screen(), REACH));
+        let sharp = Monitor { scale: 2.0, ..screen() };
+        assert!(
+            takes_top(&[surface(1, Rect::new(0, 0, 700, 520))], &sharp, REACH),
+            "the reach grows with the scale"
+        );
     }
 
     #[test]

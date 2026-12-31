@@ -83,9 +83,30 @@ pub fn open_path(path: &str) -> Result<()> {
     }
 }
 
+/// Opens a file or folder the way Explorer does, programs and scripts included. Only for files
+/// the user picked by name.
+pub fn open_file(path: &str) -> Result<()> {
+    const NO_ASSOCIATION: i32 = 0x8007_0483_u32 as i32;
+    let path = existing(path, Network::Allowed)?;
+    // Programs look for their files in the current folder.
+    let folder = path.rfind('\\').filter(|_| !Path::new(&path).is_dir()).map(|end| &path[..=end]);
+    match imp::open(&path, folder) {
+        Err(WinError::Api { code, .. }) if code == NO_ASSOCIATION => imp::open_with(&path),
+        result => result,
+    }
+}
+
 /// Opens a web page in the default browser.
 pub fn open_url(url: &str) -> Result<()> {
     imp::open(checked_url(url)?, None)
+}
+
+/// Opens a page of the Windows settings, for example `bluetooth`.
+pub fn open_settings(page: &str) -> Result<()> {
+    if page.is_empty() || !page.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') {
+        return Err(WinError::Invalid("this is no page of the Windows settings".into()));
+    }
+    imp::open(&format!("ms-settings:{page}"), None)
 }
 
 fn launch_file(path: &str) -> Result<()> {
@@ -203,6 +224,10 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn open_with(_: &str) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
     pub fn icon_png(_: &str, _: u32) -> Result<Vec<u8>> {
         Err(WinError::Unsupported)
     }
@@ -217,7 +242,7 @@ mod imp {
     use super::{to_straight_rgba, Result, StartApp, APPS_FOLDER};
     use crate::clipboard::{encode_png, Image};
     use crate::WinError;
-    use windows::core::{Owned, HRESULT, HSTRING, PCWSTR};
+    use windows::core::{w, Owned, HRESULT, HSTRING, PCWSTR};
     use windows::Win32::Foundation::{ERROR_CANCELLED, SIZE};
     use windows::Win32::Graphics::Gdi::{
         GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC,
@@ -289,12 +314,23 @@ mod imp {
 
     /// Opens whatever Windows associates with `file`. Callers have checked it.
     pub fn open(file: &str, folder: Option<&str>) -> Result<()> {
+        execute(PCWSTR::null(), file, folder)
+    }
+
+    /// Lets the user choose a program for the file.
+    pub fn open_with(file: &str) -> Result<()> {
+        execute(w!("openas"), file, None)
+    }
+
+    /// A verb of null means the default action.
+    fn execute(verb: PCWSTR, file: &str, folder: Option<&str>) -> Result<()> {
         let _com = Com::init();
         let (file, folder) = (HSTRING::from(file), folder.map(HSTRING::from));
         let mut info = SHELLEXECUTEINFOW {
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
             // We report errors ourselves, and the calling thread may end right after this.
             fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
+            lpVerb: verb,
             lpFile: PCWSTR(file.as_ptr()),
             lpDirectory: folder.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr())),
             nShow: SW_SHOWNORMAL.0,
@@ -400,7 +436,7 @@ mod imp {
 
     #[cfg(test)]
     mod tests {
-        use super::super::{icon_png, launch, open_path, reveal, start_apps, Network};
+        use super::super::{icon_png, launch, open_file, open_path, reveal, start_apps, Network};
         use super::*;
         use crate::appwindows;
         use crate::appwindows::testing::{desktop_lock, wait_until};
@@ -435,6 +471,7 @@ mod imp {
             for missing in [system_file("does-not-exist.exe"), "does-not-exist.exe".into()] {
                 assert!(launch(&missing).is_err());
                 assert!(open_path(&missing).is_err());
+                assert!(open_file(&missing).is_err());
                 assert!(reveal(&missing).is_err());
                 assert!(icon_png(&missing, 32).is_err());
             }

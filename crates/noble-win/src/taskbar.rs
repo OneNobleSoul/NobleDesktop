@@ -31,6 +31,17 @@ pub fn is_visible() -> bool {
     imp::is_visible()
 }
 
+/// Lets a hidden taskbar slide out. It covers the apps and does not move them, where Windows plays
+/// along. [`hide`] ends this again. Takes up to a second, so call it from a background thread.
+pub fn reveal() -> Result<()> {
+    imp::reveal()
+}
+
+/// True while the pointer is on a taskbar, its hidden icons or a menu.
+pub fn is_in_use() -> bool {
+    imp::is_in_use()
+}
+
 /// Reserves a strip at a screen edge, so maximized windows leave it free. Returns the strip
 /// that Windows granted next to the taskbar and other app bars. The window itself does not
 /// move. Call this again with new values to change the strip.
@@ -53,6 +64,14 @@ pub fn id() -> isize {
 /// `wParam` 1 asks to call [`appbar_register`] again. 0 outside of Windows.
 pub fn appbar_message() -> u32 {
     imp::appbar_message()
+}
+
+/// A taskbar that hid itself leaves only a thin line on the screen.
+#[cfg(any(windows, test))]
+fn is_exposed(bar: Rect, monitor: Rect) -> bool {
+    let shown = |start: i32, end: i32, from: i32, to: i32| i64::from((end.min(to) - start.max(from)).max(0));
+    let area = shown(bar.x, bar.right(), monitor.x, monitor.right()) * shown(bar.y, bar.bottom(), monitor.y, monitor.bottom());
+    area * 2 > i64::from(bar.w) * i64::from(bar.h)
 }
 
 /// The strip of `area` along one edge.
@@ -111,6 +130,14 @@ mod imp {
         true
     }
 
+    pub fn reveal() -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn is_in_use() -> bool {
+        false
+    }
+
     pub fn appbar_register(_: isize, _: DockEdge, _: i32, _: &Monitor) -> Result<Rect> {
         Err(WinError::Unsupported)
     }
@@ -128,22 +155,33 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::{check_thickness, strip, DockEdge, Monitor, Rect, Result};
-    use crate::appwindows::window;
-    use crate::WinError;
+    use super::{check_thickness, is_exposed, strip, DockEdge, Monitor, Rect, Result};
+    use crate::appwindows::{bring_to_front, class_name, window};
+    use crate::{monitors, WinError};
     use std::iter::successors;
+    use std::time::Duration;
     use windows::core::{w, PCWSTR};
-    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
     use windows::Win32::UI::Shell::{
         SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
         ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, IsWindowVisible, RegisterWindowMessageW, ShowWindowAsync, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNA,
+        FindWindowExW, GetAncestor, GetCursorPos, GetWindowRect, IsWindowVisible, RegisterWindowMessageW, ShowWindowAsync, WindowFromPoint,
+        GA_ROOT, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNA,
     };
 
     const PRIMARY: PCWSTR = w!("Shell_TrayWnd");
     const SECONDARY: PCWSTR = w!("Shell_SecondaryTrayWnd");
+
+    /// The taskbars, the hidden icons of Windows 10 and 11, and menus.
+    const PARTS: [&str; 5] = [
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "NotifyIconOverflowWindow",
+        "TopLevelWindowForOverflowXamlIsland",
+        "#32768",
+    ];
 
     pub fn autohide() -> bool {
         send(ABM_GETSTATE, &mut APPBARDATA::default()) as u32 & ABS_AUTOHIDE != 0
@@ -159,12 +197,57 @@ mod imp {
     }
 
     pub fn show(autohide: bool) -> Result<()> {
-        let bar = bars(PRIMARY)
-            .next()
-            .ok_or_else(|| WinError::Invalid("the taskbar was not found".into()))?;
+        let bar = primary()?;
         set_visible(all_bars(), SW_SHOWNA);
         set_autohide(bar, autohide);
         Ok(())
+    }
+
+    pub fn reveal() -> Result<()> {
+        let bar = primary()?;
+        set_visible(all_bars(), SW_SHOWNA);
+        // Explorer shows it a moment later, and a hidden window cannot take the focus.
+        for _ in 0..10 {
+            // SAFETY: the function accepts any handle.
+            if unsafe { IsWindowVisible(bar) }.as_bool() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        // It slides out for the keyboard focus, and away again without it.
+        bring_to_front(bar);
+        std::thread::sleep(Duration::from_millis(600));
+        if !on_screen(bar) {
+            set_autohide(bar, false);
+        }
+        Ok(())
+    }
+
+    fn on_screen(bar: HWND) -> bool {
+        let mut rect = RECT::default();
+        // SAFETY: the pointer is valid, the function accepts any handle.
+        if unsafe { GetWindowRect(bar, &mut rect) }.is_err() {
+            return false;
+        }
+        monitors::list().iter().any(|monitor| is_exposed(rect.into(), monitor.bounds()))
+    }
+
+    pub fn is_in_use() -> bool {
+        let mut point = POINT::default();
+        // SAFETY: the pointer is valid, the other functions accept any handle.
+        let window = unsafe {
+            if GetCursorPos(&mut point).is_err() {
+                return false;
+            }
+            GetAncestor(WindowFromPoint(point), GA_ROOT)
+        };
+        PARTS.contains(&class_name(window).as_str())
+    }
+
+    fn primary() -> Result<HWND> {
+        bars(PRIMARY)
+            .next()
+            .ok_or_else(|| WinError::Invalid("the taskbar was not found".into()))
     }
 
     pub fn is_visible() -> bool {
@@ -307,6 +390,20 @@ mod imp {
         }
 
         #[test]
+        #[ignore = "hides the real taskbar for a moment"]
+        fn the_hidden_taskbar_slides_out() {
+            let _desktop = desktop_lock();
+            let before = autohide();
+            hide().unwrap();
+            std::thread::sleep(Duration::from_secs(1));
+            let result = reveal();
+            let (shown, kept_autohide) = (primary().is_ok_and(on_screen), autohide());
+            show(before).unwrap();
+            println!("covers the apps: {kept_autohide}, pointer on it: {}", is_in_use());
+            assert!(result.is_ok() && shown);
+        }
+
+        #[test]
         fn refuses_bad_values() {
             let monitor = monitors::list().remove(0);
             assert!(appbar_register(0, DockEdge::Bottom, 64, &monitor).is_err());
@@ -352,6 +449,17 @@ mod tests {
     use super::*;
 
     const AREA: Rect = Rect::new(-1920, 100, 1920, 1080);
+
+    #[test]
+    fn a_taskbar_that_slid_away_is_not_exposed() {
+        let bar = |y| Rect::new(-1920, y, 1920, 48);
+        assert!(is_exposed(bar(1132), AREA));
+        assert!(is_exposed(bar(1150), AREA), "still moving, but mostly there");
+        assert!(!is_exposed(bar(1178), AREA), "two pixels are left");
+        assert!(!is_exposed(bar(2000), AREA));
+        assert!(!is_exposed(Rect::new(-3000, 100, 48, 1080), AREA), "left of the monitor");
+        assert!(!is_exposed(Rect::new(0, 0, 0, 0), AREA));
+    }
 
     #[test]
     fn strips_touch_their_edge() {

@@ -1,5 +1,6 @@
-//! Power plans and battery.
+//! Power plans, battery, and locking or switching off the PC.
 
+use crate::quick::PowerAction;
 use crate::Result;
 use serde::Serialize;
 
@@ -39,6 +40,11 @@ pub fn on_battery() -> bool {
     imp::on_battery()
 }
 
+/// Waits until the PC is awake again when it sleeps, so call it from a background thread.
+pub(crate) fn perform(action: PowerAction) -> Result<()> {
+    imp::perform(action)
+}
+
 /// Reads the fields of `SYSTEM_POWER_STATUS`, where 255 means unknown.
 #[cfg(any(windows, test))]
 fn battery_from(flags: u8, percent: u8) -> Battery {
@@ -56,14 +62,25 @@ fn battery_from(flags: u8, percent: u8) -> Battery {
 
 #[cfg(windows)]
 mod imp {
-    use super::{battery_from, Battery};
+    use super::{battery_from, Battery, PowerAction};
     use crate::{Result, WinError};
-    use windows::core::{Owned, GUID, HRESULT};
-    use windows::Win32::Foundation::{ERROR_SUCCESS, HLOCAL, WIN32_ERROR};
-    use windows::Win32::System::Power::{
-        GetSystemPowerStatus, PowerEnumerate, PowerGetActiveScheme, PowerReadFriendlyName, PowerSetActiveScheme, ACCESS_SCHEME,
-        SYSTEM_POWER_STATUS,
+    use std::time::Duration;
+    use windows::core::{Error, Owned, GUID, HRESULT};
+    use windows::Win32::Foundation::{GetLastError, ERROR_SUCCESS, HANDLE, HLOCAL, LPARAM, LUID, WIN32_ERROR, WPARAM};
+    use windows::Win32::Security::{
+        AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES, SE_PRIVILEGE_ENABLED, SE_SHUTDOWN_NAME, TOKEN_ADJUST_PRIVILEGES,
+        TOKEN_PRIVILEGES, TOKEN_QUERY,
     };
+    use windows::Win32::System::Power::{
+        GetPwrCapabilities, GetSystemPowerStatus, PowerEnumerate, PowerGetActiveScheme, PowerReadFriendlyName, PowerSetActiveScheme,
+        SetSuspendState, ACCESS_SCHEME, SYSTEM_POWER_CAPABILITIES, SYSTEM_POWER_STATUS,
+    };
+    use windows::Win32::System::Shutdown::{
+        ExitWindowsEx, LockWorkStation, EWX_HYBRID_SHUTDOWN, EWX_LOGOFF, EWX_POWEROFF, EWX_REBOOT, EWX_SHUTDOWN, EXIT_WINDOWS_FLAGS,
+        SHTDN_REASON_FLAG_PLANNED,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, HWND_BROADCAST, SC_MONITORPOWER, WM_SYSCOMMAND};
 
     /// The plan has the same id on every Windows installation.
     const HIGH_PERFORMANCE: GUID = GUID::from_u128(0x8c5e7fda_e8bf_4a96_9a85_a6e23a8c635c);
@@ -103,6 +120,81 @@ mod imp {
 
     pub fn on_battery() -> bool {
         status().is_some_and(|status| status.ACLineStatus == OFFLINE)
+    }
+
+    pub fn perform(action: PowerAction) -> Result<()> {
+        match action {
+            // SAFETY: no arguments.
+            PowerAction::Lock => unsafe { LockWorkStation() }.map_err(WinError::api("LockWorkStation")),
+            PowerAction::Sleep => sleep(),
+            PowerAction::SignOut => exit(EWX_LOGOFF),
+            PowerAction::Restart => exit(EWX_REBOOT),
+            PowerAction::Shutdown if fast_startup() => exit(EWX_SHUTDOWN | EWX_POWEROFF | EWX_HYBRID_SHUTDOWN),
+            PowerAction::Shutdown => exit(EWX_SHUTDOWN | EWX_POWEROFF),
+        }
+    }
+
+    fn exit(how: EXIT_WINDOWS_FLAGS) -> Result<()> {
+        if how != EWX_LOGOFF {
+            allow_shutdown()?;
+        }
+        // SAFETY: takes plain numbers.
+        unsafe { ExitWindowsEx(how, SHTDN_REASON_FLAG_PLANNED) }.map_err(WinError::api("ExitWindowsEx"))
+    }
+
+    fn sleep() -> Result<()> {
+        // A hand that still moves the mouse would wake the PC at once.
+        std::thread::sleep(Duration::from_millis(500));
+        let mut can = SYSTEM_POWER_CAPABILITIES::default();
+        // SAFETY: writes into the struct.
+        let known = unsafe { GetPwrCapabilities(&mut can) };
+        if can.AoAc {
+            // PCs with modern standby fall asleep when the screen goes off.
+            // SAFETY: posting does not wait and passes no pointers. 2 stands for off.
+            return unsafe { PostMessageW(Some(HWND_BROADCAST), WM_SYSCOMMAND, WPARAM(SC_MONITORPOWER as usize), LPARAM(2)) }
+                .map_err(WinError::api("PostMessageW"));
+        }
+        if known && !(can.SystemS1 || can.SystemS2 || can.SystemS3) {
+            return Err(WinError::Invalid("this PC does not support sleep".into()));
+        }
+        allow_shutdown()?;
+        // SAFETY: takes plain values.
+        if unsafe { SetSuspendState(false, false, false) } {
+            Ok(())
+        } else {
+            Err(WinError::api("SetSuspendState")(Error::from_thread()))
+        }
+    }
+
+    /// Windows asks for this privilege before the PC sleeps, restarts or switches off.
+    pub fn allow_shutdown() -> Result<()> {
+        let mut token = HANDLE::default();
+        let mut id = LUID::default();
+        // SAFETY: the pointers are valid and the handle is closed by `Owned`.
+        unsafe {
+            OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token)
+                .map_err(WinError::api("OpenProcessToken"))?;
+            let token = Owned::new(token);
+            LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, &mut id).map_err(WinError::api("LookupPrivilegeValueW"))?;
+            let wanted = TOKEN_PRIVILEGES {
+                PrivilegeCount: 1,
+                Privileges: [LUID_AND_ATTRIBUTES {
+                    Luid: id,
+                    Attributes: SE_PRIVILEGE_ENABLED,
+                }],
+            };
+            AdjustTokenPrivileges(*token, false, Some(&wanted), 0, None, None).map_err(WinError::api("AdjustTokenPrivileges"))?;
+            // The call also succeeds when the user does not have the privilege.
+            check("AdjustTokenPrivileges", GetLastError())
+        }
+    }
+
+    /// Whether the user lets Windows shut down the faster way, which is the default.
+    fn fast_startup() -> bool {
+        windows_registry::LOCAL_MACHINE
+            .open(r"SYSTEM\CurrentControlSet\Control\Session Manager\Power")
+            .and_then(|key| key.get_u32("HiberbootEnabled"))
+            .is_ok_and(|on| on == 1)
     }
 
     fn status() -> Option<SYSTEM_POWER_STATUS> {
@@ -150,8 +242,12 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::Battery;
+    use super::{Battery, PowerAction};
     use crate::{Result, WinError};
+
+    pub fn perform(_action: PowerAction) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
 
     pub fn active_scheme() -> Result<(String, String)> {
         Err(WinError::Unsupported)
@@ -213,6 +309,12 @@ mod tests {
         for bad in ["", "high", "8c5e7fda-e8bf-4a96-9a85", "00000000-0000-0000-0000-000000000000"] {
             assert!(set_scheme(bad).is_err(), "{bad}");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_shutdown_privilege_is_granted() {
+        imp::allow_shutdown().unwrap();
     }
 
     #[cfg(windows)]

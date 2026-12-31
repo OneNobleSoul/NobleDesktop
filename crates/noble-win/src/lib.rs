@@ -25,6 +25,7 @@ pub mod secret;
 pub mod stats;
 pub mod system;
 pub mod taskbar;
+pub mod tools;
 pub mod uninstall;
 
 pub use error::{Result, WinError};

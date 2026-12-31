@@ -77,6 +77,16 @@ pub fn set_visible(hwnd: isize, on: bool) -> Result<()> {
     imp::set_visible(hwnd, on)
 }
 
+/// True while a mouse button is held down, for example during a drag.
+pub fn is_button_down() -> bool {
+    imp::is_button_down()
+}
+
+/// False while a window is hidden, for example above a fullscreen app.
+pub fn is_visible(hwnd: isize) -> bool {
+    imp::is_visible(hwnd)
+}
+
 /// Gives the keyboard focus to one of our windows.
 pub fn focus(hwnd: isize) -> Result<()> {
     imp::focus(hwnd)
@@ -140,6 +150,14 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn is_button_down() -> bool {
+        false
+    }
+
+    pub fn is_visible(_: isize) -> bool {
+        true
+    }
+
     pub fn focus(_: isize) -> Result<()> {
         Err(WinError::Unsupported)
     }
@@ -169,14 +187,16 @@ mod imp {
     use windows::Win32::Foundation::{SetLastError, COLORREF, ERROR_SUCCESS, HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::MapWindowPoints;
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, FindWindowW, GetAncestor, GetClientRect, GetWindow, GetWindowLongPtrW, RegisterWindowMessageW, SendMessageTimeoutW,
-        SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync, SystemParametersInfoW,
-        GA_PARENT, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, GW_OWNER, HWND_BOTTOM, HWND_TOP, HWND_TOPMOST,
-        LWA_ALPHA, SET_WINDOW_POS_FLAGS, SMTO_ABORTIFHUNG, SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE,
-        WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-        WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+        FindWindowExW, FindWindowW, GetAncestor, GetClientRect, GetWindow, GetWindowLongPtrW, IsWindowVisible, RegisterWindowMessageW,
+        SendMessageTimeoutW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
+        SystemParametersInfoW, GA_PARENT, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, GW_OWNER, HWND_BOTTOM, HWND_TOP,
+        HWND_TOPMOST, LWA_ALPHA, SET_WINDOW_POS_FLAGS, SMTO_ABORTIFHUNG, SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE,
+        WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+        WS_THICKFRAME,
     };
 
     const PROGMAN: PCWSTR = w!("Progman");
@@ -270,6 +290,18 @@ mod imp {
         // SAFETY: the function accepts any handle. It posts the change to the thread of the window.
         let _ = unsafe { ShowWindowAsync(window(hwnd)?, if on { SW_SHOWNA } else { SW_HIDE }) };
         Ok(())
+    }
+
+    pub fn is_button_down() -> bool {
+        // SAFETY: takes a plain number. The top bit tells whether the button is down.
+        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+            .into_iter()
+            .any(|button| unsafe { GetAsyncKeyState(i32::from(button.0)) } < 0)
+    }
+
+    pub fn is_visible(hwnd: isize) -> bool {
+        // SAFETY: the function accepts any handle.
+        window(hwnd).is_ok_and(|window| unsafe { IsWindowVisible(window) }.as_bool())
     }
 
     pub fn focus(hwnd: isize) -> Result<()> {

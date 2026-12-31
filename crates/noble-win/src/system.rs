@@ -10,10 +10,32 @@ pub fn wait_for_exit(pid: u32) {
     imp::wait_for_exit(pid);
 }
 
+/// Runs long work on this thread without getting in the way of other programs, neither on the
+/// processor nor on the disk.
+pub fn quietly<T>(work: impl FnOnce() -> T) -> T {
+    imp::set_quiet(true);
+    let result = work();
+    imp::set_quiet(false);
+    result
+}
+
 #[cfg(windows)]
 mod imp {
     use windows::core::Owned;
-    use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, OpenProcess, SetThreadPriority, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE, THREAD_MODE_BACKGROUND_BEGIN,
+        THREAD_MODE_BACKGROUND_END,
+    };
+
+    pub fn set_quiet(on: bool) {
+        let mode = if on {
+            THREAD_MODE_BACKGROUND_BEGIN
+        } else {
+            THREAD_MODE_BACKGROUND_END
+        };
+        // SAFETY: the handle of the own thread is always valid. If it fails the work runs as usual.
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), mode) };
+    }
 
     /// `GetVersionEx` lies to programs without a matching manifest, the registry does not.
     pub fn os_build() -> Option<u32> {
@@ -41,6 +63,8 @@ mod imp {
     }
 
     pub fn wait_for_exit(_pid: u32) {}
+
+    pub fn set_quiet(_on: bool) {}
 }
 
 #[cfg(all(test, windows))]

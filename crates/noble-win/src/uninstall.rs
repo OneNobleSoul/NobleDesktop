@@ -205,6 +205,9 @@ fn msi_removal(program: &str, args: &str) -> Option<String> {
 }
 
 #[cfg(windows)]
+pub(crate) use imp::expand;
+
+#[cfg(windows)]
 mod imp {
     use super::{icon_exe, is_product_code, is_system_part, iso_date, split_command, InstalledApp, Launch, Lookup};
     use crate::folders::{system_dir, windows_dir};
@@ -338,7 +341,7 @@ mod imp {
     }
 
     /// Replaces variables like `%ProgramFiles%`. Unknown ones stay as they are.
-    fn expand(text: &str) -> String {
+    pub(crate) fn expand(text: &str) -> String {
         const MAX_COMMAND: usize = 32_768;
         if !text.contains('%') {
             return text.to_owned();

@@ -13,6 +13,7 @@ pub enum Folder {
     Documents,
     Downloads,
     Pictures,
+    Music,
     Videos,
     LocalAppData,
     RoamingAppData,
@@ -24,6 +25,20 @@ pub enum Folder {
 /// Current location of a known folder. It does not have to exist.
 pub fn path(folder: Folder) -> Result<PathBuf> {
     imp::path(folder)
+}
+
+/// Where people keep their files, also when the folders were moved, for example into OneDrive.
+/// Some of them may not exist.
+pub fn personal() -> Vec<PathBuf> {
+    use Folder::*;
+    let mut folders = Vec::new();
+    for folder in [Desktop, Documents, Downloads, Pictures, Music, Videos] {
+        // Two of them can share one place.
+        if let Some(path) = path(folder).ok().filter(|path| !folders.contains(path)) {
+            folders.push(path);
+        }
+    }
+    folders
 }
 
 /// `C:\Windows`, also in a remote desktop session where each user has a private one.
@@ -85,9 +100,9 @@ mod imp {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
     use windows::Win32::UI::Shell::{
-        FOLDERID_CommonStartMenu, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Pictures,
-        FOLDERID_Profile, FOLDERID_ProgramData, FOLDERID_RoamingAppData, FOLDERID_StartMenu, FOLDERID_Videos, SHGetKnownFolderPath,
-        KF_FLAG_DONT_VERIFY,
+        FOLDERID_CommonStartMenu, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Music,
+        FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_ProgramData, FOLDERID_RoamingAppData, FOLDERID_StartMenu, FOLDERID_Videos,
+        SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY,
     };
 
     /// Longest path Windows supports, in UTF-16 units.
@@ -100,6 +115,7 @@ mod imp {
             Folder::Documents => FOLDERID_Documents,
             Folder::Downloads => FOLDERID_Downloads,
             Folder::Pictures => FOLDERID_Pictures,
+            Folder::Music => FOLDERID_Music,
             Folder::Videos => FOLDERID_Videos,
             Folder::LocalAppData => FOLDERID_LocalAppData,
             Folder::RoamingAppData => FOLDERID_RoamingAppData,
@@ -220,6 +236,7 @@ mod tests {
             Documents,
             Downloads,
             Pictures,
+            Music,
             Videos,
             LocalAppData,
             RoamingAppData,
@@ -231,6 +248,7 @@ mod tests {
             assert!(path.is_absolute(), "{folder:?}: {}", path.display());
         }
         assert!(system_dir().unwrap().starts_with(windows_dir().unwrap()));
+        assert!(personal().contains(&path(Music).unwrap()));
     }
 
     #[cfg(windows)]

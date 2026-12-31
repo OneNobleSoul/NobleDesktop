@@ -43,10 +43,13 @@ pub fn control(action: MediaAction) -> Result<()> {
     imp::control(action)
 }
 
-/// Jumps to a position in the current title.
-pub fn seek(_position_ms: i64) -> Result<()> {
-    Err(crate::WinError::Unsupported)
+/// Jumps to a position in the current title. Not every player allows it.
+pub fn seek(position_ms: i64) -> Result<()> {
+    imp::seek(position_ms)
 }
+
+#[cfg(any(windows, test))]
+const TICKS_PER_MS: i64 = 10_000;
 
 /// Position data of a player in ticks of 100 ns, as Windows reports it.
 #[cfg(any(windows, test))]
@@ -66,8 +69,7 @@ impl Timeline {
     /// Position and duration in milliseconds. Many players report the position only
     /// every few seconds, so the time since then is added.
     fn at(self, now: i64) -> (u64, u64) {
-        const TICKS_PER_MS: i64 = 10_000;
-        let duration = self.end.saturating_sub(self.start).max(0);
+        let duration = self.duration();
         let elapsed = if self.updated > 0 {
             now.saturating_sub(self.updated).max(0) as f64 * self.rate
         } else {
@@ -76,6 +78,16 @@ impl Timeline {
         let position = self.position.saturating_sub(self.start).saturating_add(elapsed as i64).max(0);
         let position = if duration > 0 { position.min(duration) } else { position };
         ((position / TICKS_PER_MS) as u64, (duration / TICKS_PER_MS) as u64)
+    }
+
+    /// The time a player expects for a position in milliseconds, inside of the title.
+    fn seek_to(self, position_ms: i64) -> i64 {
+        let ticks = position_ms.max(0).saturating_mul(TICKS_PER_MS).min(self.duration());
+        self.start.saturating_add(ticks)
+    }
+
+    fn duration(self) -> i64 {
+        self.end.saturating_sub(self.start).max(0)
     }
 }
 
@@ -93,6 +105,9 @@ fn image_type(bytes: &[u8]) -> Option<&'static str> {
 }
 
 #[cfg(windows)]
+pub(crate) use imp::{read_image, wait};
+
+#[cfg(windows)]
 mod imp {
     use super::{image_type, MediaAction, MediaState, Timeline};
     use crate::audio::ComGuard;
@@ -105,10 +120,9 @@ mod imp {
     use windows::core::{RuntimeType, HSTRING};
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession as Player, GlobalSystemMediaTransportControlsSessionManager as Manager,
-        GlobalSystemMediaTransportControlsSessionMediaProperties as Properties,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     };
-    use windows::Storage::Streams::DataReader;
+    use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
     use windows::Win32::Foundation::{ERROR_TIMEOUT, REGDB_E_CLASSNOTREG};
     use windows::Win32::System::Com::COINIT_MULTITHREADED;
     use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
@@ -117,7 +131,7 @@ mod imp {
 
     /// A player that hangs must not block us forever.
     const TIMEOUT: Duration = Duration::from_secs(2);
-    const MAX_ART_BYTES: u64 = 2 * 1024 * 1024;
+    const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
 
     pub fn state(known: Option<&MediaState>) -> Result<MediaState> {
         let _com = ComGuard::new(COINIT_MULTITHREADED)?;
@@ -129,19 +143,39 @@ mod imp {
 
     pub fn control(action: MediaAction) -> Result<()> {
         let _com = ComGuard::new(COINIT_MULTITHREADED)?;
-        let player = current_player()?.ok_or_else(|| WinError::Invalid("nothing is playing".into()))?;
-        let accepted = match action {
+        let player = active_player()?;
+        send(match action {
             MediaAction::PlayPause => player.TryTogglePlayPauseAsync(),
             MediaAction::Next => player.TrySkipNextAsync(),
             MediaAction::Previous => player.TrySkipPreviousAsync(),
+        })
+    }
+
+    pub fn seek(position_ms: i64) -> Result<()> {
+        let _com = ComGuard::new(COINIT_MULTITHREADED)?;
+        let player = active_player()?;
+        let timeline = timeline(&player, 0.0).map_err(WinError::api("reading the media player"))?;
+        // A live stream has no length and no position to go to.
+        if timeline.duration() == 0 {
+            return Err(not_supported());
         }
-        .and_then(wait)
-        .map_err(WinError::api("controlling the media player"))?;
-        if accepted {
-            Ok(())
-        } else {
-            Err(WinError::Invalid("the media player does not support this".into()))
+        send(player.TryChangePlaybackPositionAsync(timeline.seek_to(position_ms)))
+    }
+
+    fn active_player() -> Result<Player> {
+        current_player()?.ok_or_else(|| WinError::Invalid("nothing is playing".into()))
+    }
+
+    /// Waits for the answer of the player to a command.
+    fn send(command: windows::core::Result<IAsyncOperation<bool>>) -> Result<()> {
+        match command.and_then(wait).map_err(WinError::api("controlling the media player"))? {
+            true => Ok(()),
+            false => Err(not_supported()),
         }
+    }
+
+    fn not_supported() -> WinError {
+        WinError::Invalid("the media player does not support this".into())
     }
 
     /// `None` when nothing plays, or on Windows editions without the media features.
@@ -179,7 +213,7 @@ mod imp {
         let track = |s: &MediaState| (s.title.clone(), s.artist.clone(), s.album.clone(), s.app.clone());
         state.art = match known.filter(|k| !k.art.is_empty() && track(k) == track(&state)) {
             Some(known) => known.art.clone(),
-            None => read_art(&properties).unwrap_or_default(),
+            None => properties.Thumbnail().ok().and_then(|art| read_image(&art)).unwrap_or_default(),
         };
         Ok(state)
     }
@@ -222,9 +256,10 @@ mod imp {
         }
     }
 
-    fn read_art(properties: &Properties) -> Option<String> {
-        let stream = wait(properties.Thumbnail().ok()?.OpenReadAsync().ok()?).ok()?;
-        let size = stream.Size().ok().filter(|size| (1..=MAX_ART_BYTES).contains(size))? as u32;
+    /// Loads a picture another program provides, as data URL.
+    pub(crate) fn read_image(picture: &IRandomAccessStreamReference) -> Option<String> {
+        let stream = wait(picture.OpenReadAsync().ok()?).ok()?;
+        let size = stream.Size().ok().filter(|size| (1..=MAX_IMAGE_BYTES).contains(size))? as u32;
         let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
         let loaded = wait(reader.LoadAsync(size).ok()?).ok()?;
         let mut image = vec![0; loaded.min(size) as usize];
@@ -237,7 +272,7 @@ mod imp {
     }
 
     /// Waits for a WinRT call, but not longer than [`TIMEOUT`].
-    fn wait<T: RuntimeType + 'static>(operation: IAsyncOperation<T>) -> windows::core::Result<T> {
+    pub(crate) fn wait<T: RuntimeType + 'static>(operation: IAsyncOperation<T>) -> windows::core::Result<T> {
         let (done, finished) = mpsc::channel();
         operation.SetCompleted(&AsyncOperationCompletedHandler::new(move |_, _| {
             // Nobody listens any more after a timeout.
@@ -264,6 +299,10 @@ mod imp {
     pub fn control(_action: MediaAction) -> Result<()> {
         Err(WinError::Unsupported)
     }
+
+    pub fn seek(_position_ms: i64) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
 }
 
 #[cfg(test)]
@@ -286,6 +325,18 @@ mod tests {
         assert_eq!(Timeline { rate: 2.0, ..playing }.at(1005 * SECOND), (20_000, 200_000));
         assert_eq!(playing.at(9999 * SECOND), (200_000, 200_000));
         assert_eq!(playing.at(0), (10_000, 200_000));
+    }
+
+    #[test]
+    fn seeking_stays_inside_of_the_title() {
+        let part = Timeline {
+            start: 60 * SECOND,
+            end: 90 * SECOND,
+            ..Default::default()
+        };
+        assert_eq!(part.seek_to(10_000), 70 * SECOND);
+        assert_eq!(part.seek_to(-5), 60 * SECOND);
+        assert_eq!(part.seek_to(i64::MAX), 90 * SECOND);
     }
 
     #[test]
