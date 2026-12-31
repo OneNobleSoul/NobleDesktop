@@ -48,7 +48,7 @@
 </div>
 
 <style>
-  .text { max-width: 76ch; padding-bottom: 32px; overflow-y: auto; font-size: 16px; line-height: 1.65; }
+  .text { padding-bottom: 32px; font-size: 16px; line-height: 1.65; }
   .text > :global(* + *) { margin-top: 14px; }
   .h1 { font: 700 24px/1.3 var(--font-display); }
   .h2 { font: 680 20px/1.3 var(--font-display); }
