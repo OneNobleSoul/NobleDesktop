@@ -21,6 +21,24 @@ windows = "0.62"
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
 
+# The picture model is unusably slow without optimisation.
+[profile.dev.package.tract-core]
+opt-level = 3
+[profile.dev.package.tract-data]
+opt-level = 3
+[profile.dev.package.tract-hir]
+opt-level = 3
+[profile.dev.package.tract-linalg]
+opt-level = 3
+[profile.dev.package.tract-nnef]
+opt-level = 3
+[profile.dev.package.tract-onnx]
+opt-level = 3
+[profile.dev.package.ndarray]
+opt-level = 3
+[profile.dev.package.matrixmultiply]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

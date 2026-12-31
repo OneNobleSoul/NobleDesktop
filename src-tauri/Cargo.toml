@@ -28,5 +28,9 @@ base64 = "0.22"
 time = { version = "0.3", features = ["local-offset", "formatting", "macros"] }
 sys-locale = "0.3"
 
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { workspace = true, features = ["Win32_System_Threading"] }
+
 [lints]
 workspace = true
