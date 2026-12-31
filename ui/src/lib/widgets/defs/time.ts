@@ -5,7 +5,7 @@ import Hourglass from '@lucide/svelte/icons/hourglass';
 import MoonStar from '@lucide/svelte/icons/moon-star';
 import Watch from '@lucide/svelte/icons/watch';
 import type { WidgetDef } from '../registry';
-import { choice, hour12, surface, toggle } from './fields';
+import { choice, hour12, surface, toggle, weekStart } from './fields';
 
 const styleLabel = { de: 'Stil', en: 'Style' };
 
@@ -13,11 +13,11 @@ export const timeWidgets: WidgetDef[] = [
   {
     kind: 'clock',
     name: { de: 'Uhr', en: 'Clock' },
-    description: { de: 'Große Ziffern, gestapelt, in Worten oder mit Tagesleiste.', en: 'Large numerals, stacked, in words or with a day ruler.' },
+    description: { de: 'Große Ziffern, gestapelt, in Worten, mit Tagesleiste oder aus Punkten.', en: 'Large numerals, stacked, in words, with a day ruler or made of dots.' },
     icon: Clock,
     size: { w: 320, h: 152 }, min: { w: 128, h: 72 }, max: { w: 960, h: 560 },
     config: [
-      choice('style', styleLabel, [['large', 'Groß', 'Large'], ['stacked', 'Gestapelt', 'Stacked'], ['words', 'In Worten', 'In words'], ['ruler', 'Tagesleiste', 'Day ruler']]),
+      choice('style', styleLabel, [['large', 'Groß', 'Large'], ['stacked', 'Gestapelt', 'Stacked'], ['words', 'In Worten', 'In words'], ['ruler', 'Tagesleiste', 'Day ruler'], ['dots', 'Punkte', 'Dots']]),
       hour12,
       toggle('seconds', 'Sekunden', 'Seconds', false),
       toggle('date', 'Datum', 'Date', true),
@@ -48,7 +48,7 @@ export const timeWidgets: WidgetDef[] = [
     icon: CalendarDays,
     size: { w: 288, h: 304 }, min: { w: 128, h: 128 }, max: { w: 640, h: 560 },
     config: [
-      choice('weekStart', { de: 'Woche beginnt am', en: 'Week starts on' }, [['monday', 'Montag', 'Monday'], ['sunday', 'Sonntag', 'Sunday']]),
+      weekStart,
       toggle('weekNumbers', 'Kalenderwochen', 'Week numbers', false),
       toggle('marks', 'Fällige Tage markieren', 'Mark days with entries', true),
     ],

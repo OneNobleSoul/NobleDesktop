@@ -17,6 +17,7 @@ export const useNotes = collection('notes', sample.notes);
 export const useReminders = collection('reminders', sample.reminders);
 export const useReading = collection('reading', sample.reading);
 export const useShelf = collection('shelf', sample.shelf);
+export const useHabits = collection('habits', sample.habits);
 
 /** Enough for the longest list a widget can show. */
 const CLIP_LIMIT = 40;
@@ -71,4 +72,65 @@ export const useStats = source<StatsHistory>({
   load: async () => extend(await call('stats_get')),
   listen: (set) => on('stats', (now) => set(extend(now))),
   sample: sample.stats,
+});
+
+/** True while nobody can see the widgets, for example behind a game. */
+export const usePaused = source<boolean>({
+  initial: false,
+  load: async () => document.hidden,
+  listen: (set) => {
+    let behind = false;
+    const report = () => set(behind || document.hidden);
+    const off = on('visuals:paused', (paused) => {
+      behind = paused;
+      report();
+    });
+    document.addEventListener('visibilitychange', report);
+    return () => {
+      document.removeEventListener('visibilitychange', report);
+      off();
+    };
+  },
+  sample: () => true,
+});
+
+/** `url` is empty in previews. */
+export interface BoardPicture { id: string; url: string; ratio: number; board: string }
+export const MAX_PICTURES = 10;
+/** A board saves itself while someone draws. The widget follows once the pen rests. */
+const REST_MS = 3000;
+
+async function loadPictures(): Promise<BoardPicture[]> {
+  const boards = [...(await call('board_list'))].sort((a, b) => b.updatedAt - a.updatedAt);
+  const pictures = new Map<string, BoardPicture>();
+  for (const { id, name } of boards) {
+    if (pictures.size >= MAX_PICTURES) break;
+    // One damaged board must not hide the others. The page of the boards reports it.
+    const items = await call('board_load', { id }).then((doc) => doc.items, () => []);
+    for (const item of [...items].reverse()) {
+      if (item.type !== 'image' || pictures.has(item.file) || pictures.size >= MAX_PICTURES) continue;
+      const url = await call('board_image_url', { file: item.file }).catch(() => '');
+      if (url) pictures.set(item.file, { id: item.file, url, ratio: item.w / item.h, board: name });
+    }
+  }
+  if (pictures.size) return [...pictures.values()];
+  return boards.filter((b) => b.preview).slice(0, MAX_PICTURES).map((b) => ({ id: b.id, url: b.preview, ratio: 1.5, board: b.name }));
+}
+
+/** Newest pictures of the boards, or small views of the boards while they hold no pictures. */
+export const useBoardPictures = source<BoardPicture[]>({
+  initial: [],
+  load: loadPictures,
+  listen: (_, reload) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = on('boards', () => {
+      clearTimeout(timer);
+      timer = setTimeout(reload, REST_MS);
+    });
+    return () => {
+      clearTimeout(timer);
+      off();
+    };
+  },
+  sample: sample.pictures,
 });

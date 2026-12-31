@@ -17,9 +17,10 @@ beforeAll(() => {
 });
 afterEach(() => (document.body.innerHTML = ''));
 
-it.each(['tasks', 'note', 'reminders', 'reading', 'clipboard', 'shelf', 'mixer', 'system', 'network', 'disks', 'media', 'focus'])('%s explains a failure and offers another try', async (kind) => {
+it.each(['tasks', 'note', 'reminders', 'reading', 'clipboard', 'shelf', 'mixer', 'system', 'network', 'disks', 'media', 'focus', 'habits', 'water', 'board'])('%s explains a failure and offers another try', async (kind) => {
   const widget = { id: 'w', kind, monitor: 0, x: 0, y: 0, w: 300, h: 300, config: {} };
   app.settings = defaultSettings();
+  app.settings.modules.board = true;
   const frame = mount(WidgetFrame, { target: document.body, props: { widget, interactive: true, material: 'flat', radius: 12 } });
   await vi.waitFor(() => {
     flushSync();

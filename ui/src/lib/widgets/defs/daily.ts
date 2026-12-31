@@ -1,13 +1,17 @@
 import Bell from '@lucide/svelte/icons/bell';
 import Bookmark from '@lucide/svelte/icons/bookmark';
+import CalendarCheck from '@lucide/svelte/icons/calendar-check-2';
 import CloudSun from '@lucide/svelte/icons/cloud-sun';
+import GlassWater from '@lucide/svelte/icons/glass-water';
 import Image from '@lucide/svelte/icons/image';
 import ListChecks from '@lucide/svelte/icons/list-checks';
+import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import MessageCircle from '@lucide/svelte/icons/message-circle';
+import Quote from '@lucide/svelte/icons/quote';
 import StickyNote from '@lucide/svelte/icons/sticky-note';
 import Timer from '@lucide/svelte/icons/timer';
 import type { WidgetDef } from '../registry';
-import { choice, surface, toggle } from './fields';
+import { choice, surface, toggle, weekStart } from './fields';
 
 export const dailyWidgets: WidgetDef[] = [
   {
@@ -74,14 +78,16 @@ export const dailyWidgets: WidgetDef[] = [
   {
     kind: 'photo',
     name: { de: 'Foto', en: 'Photo' },
-    description: { de: 'Ein Bild, randlos oder als Abzug.', en: 'A picture, edge to edge or as a print.' },
+    description: { de: 'Ein Bild, randlos, als Abzug oder als Sofortbild.', en: 'A picture, edge to edge, as a print or as an instant photo.' },
     icon: Image,
     size: { w: 304, h: 224 }, min: { w: 80, h: 80 }, max: { w: 1200, h: 960 },
     config: [
       { key: 'path', type: 'image', label: { de: 'Bild', en: 'Picture' }, default: '' },
-      choice('frame', { de: 'Rahmen', en: 'Frame' }, [['none', 'Randlos', 'Edge to edge'], ['print', 'Abzug', 'Print']]),
+      choice('frame', { de: 'Rahmen', en: 'Frame' }, [['none', 'Randlos', 'Edge to edge'], ['print', 'Abzug', 'Print'], ['polaroid', 'Sofortbild', 'Instant photo']]),
+      { key: 'path2', type: 'image', label: { de: 'Zweites Bild', en: 'Second picture' }, default: '', when: { key: 'frame', value: 'polaroid' } },
       { key: 'caption', type: 'text', label: { de: 'Bildtext', en: 'Caption' }, default: '' },
     ],
+    floats: (widget) => widget.config.frame === 'polaroid',
     load: () => import('../kinds/Photo.svelte'),
   },
   {
@@ -92,5 +98,50 @@ export const dailyWidgets: WidgetDef[] = [
     size: { w: 272, h: 152 }, min: { w: 112, h: 80 }, max: { w: 520, h: 480 },
     config: [],
     load: () => import('../kinds/Messages.svelte'),
+  },
+  {
+    kind: 'habits',
+    name: { de: 'Gewohnheiten', en: 'Habits' },
+    description: { de: 'Deine Woche auf einen Blick. Ein Klick hakt den Tag ab.', en: 'Your week at a glance. One click checks off the day.' },
+    icon: CalendarCheck,
+    size: { w: 320, h: 288 }, min: { w: 144, h: 88 }, max: { w: 800, h: 880 },
+    config: [toggle('streak', 'Tage in Folge', 'Days in a row', true), toggle('water', 'Wasser trinken zeigen', 'Show drinking water', true), weekStart],
+    load: () => import('../kinds/Habits.svelte'),
+  },
+  {
+    kind: 'water',
+    name: { de: 'Wasser', en: 'Water' },
+    description: { de: 'Ein Glas, das sich mit jedem Klick füllt.', en: 'A glass that fills with every click.' },
+    icon: GlassWater,
+    size: { w: 192, h: 272 }, min: { w: 96, h: 96 }, max: { w: 560, h: 560 },
+    config: [
+      choice('style', { de: 'Form', en: 'Shape' }, [['glass', 'Glas', 'Glass'], ['drop', 'Tropfen', 'Drop']]),
+      choice('cup', { de: 'Größe deines Glases', en: 'Size of your glass' }, [['250', '250 ml', '250 ml'], ['200', '200 ml', '200 ml'], ['300', '300 ml', '300 ml'], ['500', '500 ml', '500 ml']]),
+      toggle('litres', 'Menge in Litern', 'Amount in litres', true),
+      surface,
+    ],
+    load: () => import('../kinds/Water.svelte'),
+  },
+  {
+    kind: 'board',
+    name: { de: 'Pinnwand', en: 'Board' },
+    description: { de: 'Die neuesten Bilder deiner Pinnwände.', en: 'The newest pictures of your boards.' },
+    icon: LayoutDashboard,
+    size: { w: 336, h: 240 }, min: { w: 96, h: 96 }, max: { w: 1200, h: 960 },
+    config: [toggle('name', 'Name der Pinnwand', 'Name of the board', true)],
+    load: () => import('../kinds/Board.svelte'),
+  },
+  {
+    kind: 'quote',
+    name: { de: 'Spruch', en: 'Saying' },
+    description: { de: 'Ein Satz für den Tag, gern auch ein eigener.', en: 'A line for the day, or one of your own.' },
+    icon: Quote,
+    size: { w: 320, h: 160 }, min: { w: 144, h: 72 }, max: { w: 960, h: 560 },
+    config: [
+      { key: 'lines', type: 'lines', label: { de: 'Eigene Sprüche', en: 'Your own lines' }, hint: { de: 'Ein Spruch pro Zeile. Bleibt das Feld leer, wählt NobleDesktop einen aus.', en: 'One saying per line. If you leave this empty, NobleDesktop picks one.' }, default: '' },
+      choice('style', { de: 'Stil', en: 'Style' }, [['plain', 'Schlicht', 'Plain'], ['bar', 'Mit Balken', 'With a bar'], ['center', 'Mittig', 'Centred']]),
+      surface,
+    ],
+    load: () => import('../kinds/Quote.svelte'),
   },
 ];

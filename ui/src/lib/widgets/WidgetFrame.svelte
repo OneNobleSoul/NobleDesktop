@@ -32,7 +32,7 @@
   if (!interactive) setPreview();
 
   const def = $derived(widgetDef(widget.kind));
-  const bare = $derived(def?.config.some((f) => f.key === 'surface') === true && !flag(widget, 'surface'));
+  const bare = $derived(def?.floats?.(widget) || (def?.config.some((f) => f.key === 'surface') === true && !flag(widget, 'surface')));
   const save = (config: Record<string, unknown>) => (onconfig ? onconfig(config) : interactive && saveWidgetConfig(widget.id, config));
 
   let View = $state.raw<Component<WidgetProps>>();

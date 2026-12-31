@@ -14,7 +14,7 @@
 </div>
 
 <style>
-  .hint { flex: 1; min-height: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 4px 8px; text-align: center; color: var(--muted); }
+  .hint { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: 8px; padding: 4px 8px; text-align: center; color: var(--muted); }
   .icon :global(svg) { display: block; width: 26px; height: 26px; stroke-width: 1.6; opacity: 0.8; }
   p { max-width: 26ch; line-height: 1.35; text-wrap: balance; }
   button { margin-top: 2px; border: 0; border-radius: 9px; padding: 6px 14px; background: var(--accent); color: var(--on-accent); font-weight: 650; font-size: 13px; }
@@ -23,6 +23,12 @@
   @container (max-height: 130px) {
     .icon { display: none; }
     p { font-size: 13px; }
+  }
+  /* No room for both: the button says enough. */
+  @container (max-height: 119px) and (max-width: 139px) {
+    .hint { padding: 0; }
+    p:has(+ button) { display: none; }
+    button { max-width: 100%; padding-inline: 10px; }
   }
   /* Between a title and an input line there is less room. */
   @container (max-height: 215px) {

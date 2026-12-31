@@ -1,8 +1,9 @@
 // Content of the previews in the gallery and the hub. No real notes or copies show up there.
 import { locale } from '../../state/i18n.svelte';
-import type { AudioState, ClipEntry, FocusState, MediaState, Note, ReadingItem, Reminder, ShelfItem, SystemStats, Task, UnreadState } from '../../types';
-import { isoDay } from './calendar';
-import type { StatsHistory } from './sources';
+import type { AudioState, ClipEntry, FocusState, Habit, MediaState, Note, ReadingItem, Reminder, ShelfItem, SystemStats, Task, UnreadState } from '../../types';
+import { addDays, isoDay } from './calendar';
+import { WATER, WATER_COLOR, WATER_GOAL } from './habits';
+import type { BoardPicture, StatsHistory } from './sources';
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -63,6 +64,19 @@ export const unread = (): UnreadState[] => [{ id: 'whatsapp', name: 'WhatsApp', 
 export const media = (): MediaState => ({
   available: true, title: pick('Nachtzug', 'Night Train'), artist: pick('Leise Städte', 'Quiet Cities'), album: '', app: '', playing: false, positionMs: 74_000, durationMs: 213_000, art: '',
 });
+
+/** The counts belong to today, yesterday and so on. */
+const habit = (id: string, title: string, icon: string, color: string, goal: number, counts: number[], order = 0): Habit => ({
+  id, title, icon, color, goal, order, createdAt: 0, log: Object.fromEntries(counts.map((count, i) => [isoDay(addDays(new Date(), -i)), count])),
+});
+export const habits = (): Habit[] => [
+  habit(WATER, pick('Wasser trinken', 'Drink water'), 'drop', WATER_COLOR, WATER_GOAL, [5, 8, 8, 6, 8, 8, 8], 1),
+  habit('walk', pick('Spazieren', 'Take a walk'), 'steps', '#f0a35e', 1, [1, 1, 1, 0, 1, 1], 2),
+  habit('read', pick('Lesen', 'Read'), 'book', '#a48bf5', 1, [0, 1, 1, 1, 1, 0, 1], 3),
+];
+
+export const pictures = (): BoardPicture[] =>
+  [1.5, 0.75, 1.3, 0.8, 1, 1.6, 0.7, 1.2, 1.4, 0.9].map((ratio, i) => ({ id: String(i), url: '', ratio, board: pick('Neue Wohnung', 'New flat') }));
 
 const wave = (i: number, a: number, b: number): number => (Math.sin(i / a) + Math.sin(i / b) + 2) / 4;
 

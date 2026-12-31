@@ -10,8 +10,9 @@
   import Toggle from '../components/Toggle.svelte';
   import { call } from '../ipc';
   import { local, translator } from '../state/i18n.svelte';
-  import { readField } from './config';
+  import { readField, shownFields } from './config';
   import { baseName } from './data/files';
+  import LinesField from './parts/LinesField.svelte';
   import ZoneField from './parts/ZoneField.svelte';
   import type { ConfigField } from './registry';
 
@@ -30,9 +31,9 @@
   }
 </script>
 
-{#each fields as f (f.key)}
+{#each shownFields(fields, config) as f (f.key)}
   {const label = $derived(local(f.label))}
-  <Field {label}>
+  <Field {label} hint={f.type === 'lines' ? local(f.hint) : ''} stacked={f.type === 'lines'}>
     {#if f.type === 'toggle'}
       <Toggle {label} checked={values[f.key] === true} onchange={(v) => onchange({ [f.key]: v })} />
     {:else if f.type === 'choice'}
@@ -47,6 +48,8 @@
       <output>{values[f.key]}</output>
     {:else if f.type === 'timezone'}
       <ZoneField {label} value={string(f.key)} onchange={(zone) => onchange({ [f.key]: zone })} />
+    {:else if f.type === 'lines'}
+      <LinesField {label} value={string(f.key)} onchange={(v) => onchange({ [f.key]: v })} />
     {:else if f.type === 'date'}
       <input type="date" aria-label={label} value={string(f.key)} onchange={(e) => onchange({ [f.key]: e.currentTarget.value })} />
     {:else if f.type === 'image'}

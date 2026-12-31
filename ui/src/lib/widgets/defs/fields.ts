@@ -12,3 +12,5 @@ export const choice = (key: string, label: LocalText, options: [value: string, d
 export const surface = toggle('surface', 'Hintergrund', 'Background', true);
 
 export const hour12 = toggle('hour12', '12-Stunden-Format', '12-hour format', false);
+
+export const weekStart = choice('weekStart', { de: 'Woche beginnt am', en: 'Week starts on' }, [['monday', 'Montag', 'Monday'], ['sunday', 'Sonntag', 'Sunday']]);

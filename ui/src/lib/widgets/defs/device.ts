@@ -15,10 +15,13 @@ export const deviceWidgets: WidgetDef[] = [
   {
     kind: 'media',
     name: { de: 'Musik', en: 'Music' },
-    description: { de: 'Was gerade läuft, mit Steuerung.', en: 'What is playing, with controls.' },
+    description: { de: 'Was gerade läuft, mit Steuerung. Größer gezogen auch mit Songtext.', en: 'What is playing, with controls. Drawn larger also with lyrics.' },
     icon: Disc3,
-    size: { w: 352, h: 144 }, min: { w: 176, h: 80 }, max: { w: 640, h: 640 },
-    config: [toggle('backdrop', 'Cover im Hintergrund', 'Cover as background', true)],
+    size: { w: 352, h: 144 }, min: { w: 176, h: 80 }, max: { w: 720, h: 720 },
+    config: [
+      toggle('backdrop', 'Cover im Hintergrund', 'Cover as background', true),
+      toggle('lyrics', 'Songtext, wenn Platz ist', 'Lyrics when there is room', true),
+    ],
     load: () => import('../kinds/Media.svelte'),
   },
   {

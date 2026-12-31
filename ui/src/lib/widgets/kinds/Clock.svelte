@@ -3,6 +3,7 @@
   import { flag, text } from '../config';
   import { useMinutes, useSeconds } from '../data/now.svelte';
   import { spokenTime, timeParts } from '../data/time';
+  import DotTime from '../parts/DotTime.svelte';
   import { fit } from '../parts/fit';
   import type { WidgetProps } from '../registry';
 
@@ -20,12 +21,17 @@
   const label = $derived(formatDate(now, { hour: 'numeric', minute: '2-digit', hour12 }));
   const dayPart = $derived((now.getHours() * 60 + now.getMinutes()) / 1440);
   const aside = $derived(withSeconds || hour12);
+  /** Side by side, or below each other in a tall widget. */
+  const dotLines = $derived.by(() => {
+    const groups = [parts.hours.padStart(2), parts.minutes, ...(withSeconds ? [parts.seconds] : [])];
+    return widget.w / widget.h < 1.15 ? groups : [groups.join(':')];
+  });
   const hours = Array.from({ length: 25 }, (_, i) => i);
 </script>
 
-{#snippet date()}
-  {#if withDate}
-    <p class="date"><b>{formatDate(now, { weekday: 'long' })}</b> <span>{formatDate(now, { day: 'numeric', month: 'long' })}</span></p>
+{#snippet date(lead = '')}
+  {#if withDate || lead}
+    <p class="date">{#if lead}<i>{lead}</i>{/if} {#if withDate}<b>{formatDate(now, { weekday: 'long' })}</b> <span>{formatDate(now, { day: 'numeric', month: 'long' })}</span>{/if}</p>
   {/if}
 {/snippet}
 
@@ -38,7 +44,7 @@
   {/if}
 {/snippet}
 
-<div class={['clock', style, { dated: withDate }]}>
+<div class={['clock', style, { dated: withDate || (style === 'dots' && hour12) }]}>
   {#if style === 'stacked'}
     <time class="time" datetime="{parts.hours}:{parts.minutes}" aria-label={label} {@attach fit('00')}>
       <span>{parts.hours}</span>
@@ -51,6 +57,11 @@
       <span class="hour" {@attach fit(locale.current === 'de' ? 'sieben' : 'twelve')}>{spoken.hour}</span>
     </time>
     {@render date()}
+  {:else if style === 'dots'}
+    <time class="matrix" datetime="{parts.hours}:{parts.minutes}" aria-label={label}>
+      <DotTime lines={dotLines} accent={withSeconds ? 2 : 0} />
+    </time>
+    {@render date(parts.suffix)}
   {:else}
     <time class="time" datetime="{parts.hours}:{parts.minutes}" aria-label={label} {@attach fit(aside ? '00:00 0' : '00:00')}>
       {parts.hours}<i {@attach fit(':')}>:</i>{parts.minutes}{@render small()}
@@ -88,6 +99,12 @@
   .aside .sec { top: auto; bottom: 0; }
   .date { font-size: min(max(13px, 9.5cqh), 7cqw, 26px); line-height: 1.2; white-space: nowrap; color: var(--muted); }
   .date b { color: var(--text); font-weight: 650; }
+
+  .date i { font-style: normal; font-weight: 650; color: var(--accent); }
+  @container (max-width: 280px) { .date i ~ b { display: none; } }
+
+  .matrix :global(svg) { width: min(var(--room), (100cqh - 2 * var(--pad) - var(--below)) * var(--ratio)); }
+  .dots { align-items: center; }
 
   .scale { position: relative; display: flex; justify-content: space-between; align-items: flex-end; height: max(10px, 9cqh); }
   .scale i { width: 1.5px; height: 45%; border-radius: 1px; background: var(--text); opacity: 0.25; }

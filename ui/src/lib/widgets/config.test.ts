@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { flag, readField, text } from './config';
-import { WIDGET_KINDS, widgetDefs, type ConfigField } from './registry';
+import { flag, readField, shownFields, text } from './config';
+import { WIDGET_KINDS, widgetDef, widgetDefs, type ConfigField } from './registry';
 import type { WidgetInstance } from '../types';
 
 const widget = (kind: string, config: Record<string, unknown> = {}): WidgetInstance => ({ id: 'w', kind, monitor: 0, x: 0, y: 0, w: 100, h: 100, config });
@@ -19,6 +19,14 @@ describe('widget options', () => {
     expect(readField(field, { n: 9 })).toBe(5);
     expect(readField(field, { n: Number.NaN })).toBe(3);
   });
+});
+
+it('hides options that belong to another choice', () => {
+  const { config } = widgetDef('photo')!;
+  const keys = (values: Record<string, unknown>) => shownFields(config, values).map((f) => f.key);
+  expect(keys({})).not.toContain('path2');
+  expect(keys({ frame: 'polaroid' })).toContain('path2');
+  expect(keys({ frame: 7 })).not.toContain('path2');
 });
 
 describe('registry', () => {

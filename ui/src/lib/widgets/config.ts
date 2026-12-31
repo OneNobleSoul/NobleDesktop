@@ -16,6 +16,13 @@ export function readField(field: ConfigField, config: Record<string, unknown>): 
   }
 }
 
+/** The options that make sense together with the chosen ones. */
+export const shownFields = (fields: ConfigField[], config: Record<string, unknown>): ConfigField[] =>
+  fields.filter(({ when }) => {
+    const other = when && fields.find((f) => f.key === when.key);
+    return !other || readField(other, config) === when.value;
+  });
+
 const read = (widget: WidgetInstance, key: string) => {
   const field = widgetDef(widget.kind)?.config.find((f) => f.key === key);
   return field && readField(field, widget.config);
