@@ -27,6 +27,8 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, IntPtr extra);
   struct Point { public int X, Y; }
   struct Rect { public int L, T, R, B; }
   static string Describe(IntPtr h, string where) {
@@ -55,6 +57,8 @@ public static class Win {
   }
   public static bool ClickReachesUs(uint pid, int x, int y) { return Owns(WindowFromPoint(new Point { X = x, Y = y }), pid); }
   public static string Under(int x, int y) { return Describe(WindowFromPoint(new Point { X = x, Y = y }), "under " + x + "," + y); }
+  public static void MoveTo(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, IntPtr.Zero); }
+  public static void Click() { mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
   public static bool TaskbarVisible() { return IsWindowVisible(FindWindow("Shell_TrayWnd", null)); }
 }
 '@
@@ -113,6 +117,24 @@ foreach ($step in @(@('2-look', '--look papierwerk'), @('3-palette', '--flyout p
   Start-Sleep 8
   Shot $step[0]
   Check "alive after $($step[1])" ($null -ne (App))
+}
+# Types into the task widget of this look. Its place belongs to a screen of 1024 x 768.
+$screen = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
+if ($screen.Width -eq 1024 -and $screen.Height -eq 768) {
+  $shell.MinimizeAll()
+  Start-Sleep 3
+  [Win]::MoveTo(214, 331)
+  Start-Sleep 1
+  Say "  $([Win]::Under(214, 331))"
+  [Win]::Click()
+  Start-Sleep 1
+  [System.Windows.Forms.SendKeys]::SendWait('Smoke test{ENTER}')
+  Start-Sleep 3
+  Shot '5-typing'
+  $tasks = Get-Content "$env:APPDATA\NobleDesktop\tasks.json" -Raw -ErrorAction SilentlyContinue
+  Check 'a desktop widget takes text' ("$tasks" -like '*Smoke test*')
+  Start-Process $exe '--hub' -Wait
+  Start-Sleep 5
 }
 $app = App
 if ($app) {
