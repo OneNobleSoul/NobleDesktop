@@ -66,6 +66,9 @@ download. `web.rs` checks the finished file (content, size, rate) before `boards
 Downloads use yt-dlp and ffmpeg of the user. `noble_win::tools` finds them and runs them in a job
 object that ends with the app. Links are passed after `--`, and the configuration and plugins of the
 user are ignored. `noble-core/src/downloads` builds the arguments and reads the output.
+yt-dlp only downloads and is never told where ffmpeg is. Joining and converting are our own calls of
+ffprobe and ffmpeg with a list of allowed formats, because a disguised playlist could otherwise make
+them open a network share. The list of downloads is kept in `downloads.json`.
 
 ## Files of the user
 

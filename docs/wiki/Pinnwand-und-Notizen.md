@@ -24,6 +24,10 @@ Beides rechnet dein PC selbst, nichts wird hochgeladen. Feine Teile vor unruhige
 beim Freistellen manchmal verloren. Mit `Strg+Z` ist das alte Bild wieder da, solange die Pinnwand
 offen ist.
 
+Lässt sich etwas nicht speichern, steht **Nicht gesichert** neben dem Namen. NobleDesktop versucht es
+alle zehn Sekunden neu und fragt nach, bevor du das Fenster schließt. Das gilt auch für Notizen.
+Ungesichertes liegt nur im Arbeitsspeicher, nach einem Absturz ist es weg.
+
 ## Notizen und Woche
 
 Eine Notiz wird zum Plan, sobald sie einen Tag oder einen Stand hat. Die Stände sind Idee, In Arbeit,
