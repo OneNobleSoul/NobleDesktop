@@ -15,10 +15,4 @@ export const effectNames: Record<EffectKind, LocalText> = {
   confetti: { de: 'Konfetti', en: 'Confetti' }, dust: { de: 'Staub im Licht', en: 'Dust in the light' }, matrix: { de: 'Coderegen', en: 'Code rain' },
 };
 
-/** Particle layer above the desktop. Stops its frame loop when nothing is visible. */
-export class EffectRenderer {
-  constructor(_canvas: HTMLCanvasElement, _options: EffectOptions) {}
-  update(_options: Partial<EffectOptions>): void {}
-  setPaused(_paused: boolean): void {}
-  destroy(): void {}
-}
+export { EffectRenderer } from './renderer';
