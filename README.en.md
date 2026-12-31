@@ -8,6 +8,14 @@ mouse pointers, plus everyday tools. Local, no account, no telemetry.
 
 [Deutsch](README.md)
 
+![Desktop in the look Nordlicht with widgets, dock and arctic fox](docs/bilder/desktop.jpg)
+
+| | |
+| --- | --- |
+| ![Desktop in the look Papierwerk with paper widgets](docs/bilder/papierwerk.jpg) | ![Main window with the look gallery](docs/bilder/looks.jpg) |
+
+*Browser preview with sample data, looks “Nordlicht” and “Papierwerk”.*
+
 ## Features
 
 - **24 looks** that switch wallpaper, colours, glass, effects, companion, pointer, dock and widgets

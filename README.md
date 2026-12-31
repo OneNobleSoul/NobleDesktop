@@ -8,6 +8,14 @@ passende Mauszeiger, dazu Werkzeuge für den Alltag. Lokal, ohne Konto, ohne Tel
 
 [English](README.en.md)
 
+![Desktop im Look Nordlicht mit Widgets, Dock und Polarfuchs](docs/bilder/desktop.jpg)
+
+| | |
+| --- | --- |
+| ![Desktop im Look Papierwerk mit Papier-Widgets](docs/bilder/papierwerk.jpg) | ![Hauptfenster mit der Look-Galerie](docs/bilder/looks.jpg) |
+
+*Browser-Vorschau mit Beispieldaten, Looks „Nordlicht“ und „Papierwerk“.*
+
 ## Was drin ist
 
 - **24 Looks**, die Hintergrund, Farben, Glasoberfläche, Effekte, Begleiter, Mauszeiger, Dock und
