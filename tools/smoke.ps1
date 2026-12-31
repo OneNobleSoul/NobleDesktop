@@ -26,12 +26,14 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+  struct Point { public int X, Y; }
   struct Rect { public int L, T, R, B; }
   static string Describe(IntPtr h, string where) {
     var title = new StringBuilder(200); GetWindowText(h, title, 200);
     var name = new StringBuilder(200); GetClassName(h, name, 200);
     Rect r; GetWindowRect(h, out r);
-    return string.Format("{0} [{1}] '{2}' visible={3} rect={4},{5} {6}x{7} ex=0x{8:X}", where, name, title, IsWindowVisible(h), r.L, r.T, r.R - r.L, r.B - r.T, GetWindowLong(h, -20));
+    return string.Format("{0} [{1}] '{2}' visible={3} rect={4},{5} {6}x{7} style=0x{8:X} ex=0x{9:X}", where, name, title, IsWindowVisible(h), r.L, r.T, r.R - r.L, r.B - r.T, GetWindowLong(h, -16), GetWindowLong(h, -20));
   }
   static bool Owns(IntPtr h, uint pid) { uint p; GetWindowThreadProcessId(h, out p); return p == pid; }
   public static List<string> Of(uint pid) {
@@ -40,6 +42,19 @@ public static class Win {
     EnumChildWindows(FindWindow("Progman", null), (h, _) => { if (Owns(h, pid)) list.Add(Describe(h, "desktop")); return true; }, IntPtr.Zero);
     return list;
   }
+  // Our own top-level windows that have all (or none) of these extended styles.
+  public static int Count(uint pid, int all, int none) {
+    int count = 0;
+    EnumWindows((h, _) => {
+      int ex = GetWindowLong(h, -20);
+      var title = new StringBuilder(200); GetWindowText(h, title, 200);
+      if (Owns(h, pid) && IsWindowVisible(h) && title.Length > 0 && (ex & all) == all && (ex & none) == 0) count++;
+      return true;
+    }, IntPtr.Zero);
+    return count;
+  }
+  public static bool ClickReachesUs(uint pid, int x, int y) { return Owns(WindowFromPoint(new Point { X = x, Y = y }), pid); }
+  public static string Under(int x, int y) { return Describe(WindowFromPoint(new Point { X = x, Y = y }), "under " + x + "," + y); }
   public static bool TaskbarVisible() { return IsWindowVisible(FindWindow("Shell_TrayWnd", null)); }
 }
 '@
@@ -67,37 +82,58 @@ Start-Process $Setup '/S' -Wait
 $exe = "$env:LOCALAPPDATA\NobleDesktop\nobledesktop.exe"
 Check 'installed' (Test-Path $exe)
 
-Start-Process $exe '--hub'
+# The first start as Windows does it: only the desktop, no window in front.
+Start-Process $exe '--autostart'
 Start-Sleep 25
 $app = App
 Check 'app is running' ($null -ne $app)
+Shot '1-desktop'
 if ($app) {
   $windows = [Win]::Of($app.Id)
   $windows | ForEach-Object { Say "  $_" }
-  Check 'hub is open' (@($windows | Where-Object { $_ -match "top .*'NobleDesktop'" }).Count -gt 0)
   Check 'wallpaper sits in the desktop' (@($windows | Where-Object { $_ -like 'desktop*' }).Count -gt 0)
+  # Tool windows (0x80) are not in Alt+Tab, app windows (0x40000) are.
+  Check 'nothing of the desktop is in Alt+Tab' ([Win]::Count($app.Id, 0, 0x80) -eq 0 -and [Win]::Count($app.Id, 0x40000, 0) -eq 0)
+  # Topmost, layered, transparent for the mouse.
+  Check 'overlay lets clicks through' ([Win]::Count($app.Id, 0x80028, 0) -gt 0)
+  foreach ($x in 12, 500) { Say "  $([Win]::Under($x, 420))" }
 }
-Shot '1-hub'
 
-foreach ($step in @(@('2-look', '--look rootshell'), @('3-palette', '--flyout palette'), @('4-clipboard', '--flyout clipboard'))) {
+foreach ($step in @(@('2-look', '--look papierwerk'), @('3-palette', '--flyout palette'), @('4-clipboard', '--flyout clipboard'), @('5-hub', '--hub'))) {
   Start-Process $exe $step[1] -Wait
-  Start-Sleep 5
+  Start-Sleep 8
   Shot $step[0]
   Check "alive after $($step[1])" ($null -ne (App))
+}
+$app = App
+if ($app) {
+  [Win]::Of($app.Id) | ForEach-Object { Say "  $_" }
+  Check 'only the hub is in Alt+Tab' ([Win]::Count($app.Id, 0, 0x80) -eq 1)
 }
 
 $all = Get-Process nobledesktop, msedgewebview2 -ErrorAction SilentlyContinue
 Say ("memory {0:N0} MB in {1} processes" -f (($all | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB), @($all).Count)
 
-Start-Process $exe '--quit' -Wait
-Start-Sleep 6
-Check 'ends on --quit' ($null -eq (App))
+# Waits for the end by itself, only the watching process needs a moment longer.
+$quit = Start-Process $exe '--quit' -Wait -PassThru
+Start-Sleep 2
+Check 'ends on --quit' ($quit.ExitCode -eq 0 -and $null -eq (App))
 Check 'taskbar is visible' ([Win]::TaskbarVisible())
 
-$uninstaller = "$env:LOCALAPPDATA\NobleDesktop\uninstall.exe"
-Start-Process $uninstaller '/S' -Wait
-Start-Sleep 8
+Start-Process $exe '--autostart'
+Start-Sleep 12
+Start-Process $Setup '/S' -Wait
+Check 'an update ends the running app' ($null -eq (App))
+Check 'an update keeps the taskbar' ([Win]::TaskbarVisible())
+
+Start-Process $exe '--autostart'
+Start-Sleep 12
+Check 'starts after the update' ($null -ne (App))
+Start-Process "$env:LOCALAPPDATA\NobleDesktop\uninstall.exe" '/S' -Wait
+Start-Sleep 12
+Check 'uninstalling ends the running app' ($null -eq (App))
 Check 'program files removed' (-not (Test-Path $exe))
+Check 'taskbar is visible afterwards' ([Win]::TaskbarVisible())
 Check 'mouse pointer restored' ((Get-Item $cursorKey).GetValue('Arrow', '') -eq $cursorBefore)
 $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
 Check 'no autostart left' (-not ($run.PSObject.Properties.Name -contains 'NobleDesktop'))
