@@ -24,28 +24,49 @@
         "base-uri": "'none'",
         "frame-src": "'none'"
       },
-      "capabilities": ["main"],
-      "assetProtocol": { "enable": true, "scope": [] }
+      "capabilities": [
+        "main"
+      ],
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "publisher": "OneNobleSoul",
     "homepage": "https://github.com/OneNobleSoul/NobleDesktop",
     "category": "Utility",
     "shortDescription": "Komplette Looks für deinen Windows-Desktop",
     "copyright": "© 2026 OneNobleSoul",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["German", "English"],
+        "languages": [
+          "German",
+          "English"
+        ],
         "displayLanguageSelector": false,
         "installerHooks": "./windows/hooks.nsh",
         "installerIcon": "icons/icon.ico"
       }
+    },
+    "resources": {
+      "licenses/THIRD_PARTY_LICENSES.txt": "licenses/THIRD_PARTY_LICENSES.txt",
+      "../LICENSE": "licenses/LICENSE.txt"
     }
   }
 }

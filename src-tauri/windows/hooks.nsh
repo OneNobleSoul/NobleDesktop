@@ -7,3 +7,12 @@
     ExecWait '"$INSTDIR\nobledesktop.exe" --restore'
   ${EndIf}
 !macroend
+
+; The template only knows the folder of the web views. Ours has another name.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+    SetShellVarContext current
+    RmDir /r "$APPDATA\NobleDesktop"
+  ${EndIf}
+!macroend
