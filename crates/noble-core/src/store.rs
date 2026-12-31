@@ -428,7 +428,7 @@ impl Item for Habit {
             return Err(invalid("goal: 1 to 100 is expected"));
         }
         if let Some(day) = self.log.keys().find(|day| !is_date(day)) {
-            return Err(invalid(&format!("log: {day} is not a date")));
+            return Err(invalid(format!("log: {day} is not a date")));
         }
         Ok(())
     }
@@ -619,7 +619,7 @@ fn ensure_ids<T: Item>(items: &mut [T]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Material, ModuleId, Repeat, Scheme};
+    use crate::model::{Material, ModuleId, NoteStage, Repeat, Scheme};
     use serde_json::json;
     use tempfile::{tempdir, TempDir};
 
@@ -1013,6 +1013,63 @@ mod tests {
         assert_eq!((note.created_at, note.updated_at), (NOW, NOW + 5));
         assert!(notes.save(json!({"color": "#AABBCC"}), NOW).is_ok());
         assert!(notes.save(json!({"color": "red;background:url(x)"}), NOW).is_err());
+    }
+
+    #[test]
+    fn notes_carry_a_day_a_stage_and_a_cover() {
+        let dir = tempdir().unwrap();
+        let mut notes = open::<Note>(&dir);
+        let plan = notes
+            .save(json!({"day": "2028-02-29", "stage": "doing", "cover": "scene:silk:12"}), NOW)
+            .unwrap();
+        assert_eq!(
+            (plan.day.as_str(), plan.stage, plan.cover.as_str()),
+            ("2028-02-29", NoteStage::Doing, "scene:silk:12")
+        );
+        let id = &plan.id;
+        let moved = notes.save(json!({"id": id, "day": ""}), NOW).unwrap();
+        assert_eq!((moved.day.as_str(), moved.stage), ("", NoteStage::Doing));
+        for cover in [
+            "",
+            r"file:C:\Bilder\See.jpg",
+            r"file:\\nas\fotos\a.png",
+            "scene:gradientMesh:999999999999",
+        ] {
+            assert!(notes.save(json!({"id": id, "cover": cover}), NOW).is_ok(), "{cover}");
+        }
+        for bad in [
+            json!({"day": "2026-02-29"}),
+            json!({"day": "31.12.2026"}),
+            json!({"day": "2026-12-31T09:00"}),
+            json!({"stage": "later"}),
+            json!({"cover": "silk"}),
+            json!({"cover": "scene:silk"}),
+            json!({"cover": "scene::1"}),
+            json!({"cover": "scene:silk:-1"}),
+            json!({"cover": "scene:silk:1234567890123"}),
+            json!({"cover": "scene:url(x):1"}),
+            json!({"cover": "file:"}),
+            json!({"cover": r"file:..\geheim.png"}),
+            json!({"cover": "https://example.org/a.png"}),
+        ] {
+            let before = notes.list().to_vec();
+            let mut item = json!({"id": id});
+            merge_patch(&mut item, &bad);
+            assert!(notes.save(item, NOW).is_err(), "{bad}");
+            assert_eq!(notes.list(), before);
+        }
+    }
+
+    #[test]
+    fn notes_of_an_older_version_are_no_plans() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("items.json");
+        fs::write(&path, r#"[{"id":"a","title":"Alt","body":"Text","createdAt":1,"updatedAt":2}]"#).unwrap();
+        let notes = open::<Note>(&dir);
+        let [note] = notes.list() else { panic!("{:?}", notes.list()) };
+        assert_eq!((note.title.as_str(), note.updated_at), ("Alt", 2));
+        assert_eq!((note.day.as_str(), note.stage, note.cover.as_str()), ("", NoteStage::None, ""));
+        assert!(!with_suffix(&path, "corrupt").exists());
     }
 
     #[test]

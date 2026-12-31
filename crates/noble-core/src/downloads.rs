@@ -1,4 +1,19 @@
-//! Arguments for yt-dlp and what its output means. Starting it is up to the app.
+//! Downloads with yt-dlp: its arguments, what its output means, conversion for editing programs,
+//! file names and the list of downloads. Starting programs is up to the app.
+
+mod args;
+mod convert;
+mod name;
+mod output;
+mod problem;
+mod queue;
+
+pub use args::{check_url, download_args, probe_args, Order, Tools, WORK_DIR};
+pub use convert::{convert_args, inspect_args, Conversion, Media};
+pub use name::{clean_title, file_name};
+pub use output::{parse_info, parse_line, Found, Line, Load, Meter, Part, Speed};
+pub use problem::problem;
+pub use queue::Queue;
 
 use serde::{Deserialize, Serialize};
 
@@ -19,8 +34,12 @@ pub struct DownloadInfo {
     pub uploader: String,
     pub site: String,
     pub duration_sec: f64,
-    pub heights: Vec<u32>,
     pub live: bool,
+    pub audio_only: bool,
+    /// Descending, empty when unknown. For upright videos this is the width.
+    pub heights: Vec<u32>,
+    /// Those of `heights` that need no conversion for editing programs.
+    pub h264_heights: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -52,6 +71,16 @@ pub enum DownloadStatus {
     Cancelled,
 }
 
+impl DownloadStatus {
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Running | Self::Converting)
+    }
+
+    pub fn is_over(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Download {
@@ -60,11 +89,13 @@ pub struct Download {
     pub title: String,
     pub quality: DownloadQuality,
     pub state: DownloadStatus,
-    /// 0..=1
+    /// 0..=1, stays 0 while converting without known progress.
     pub progress: f64,
     pub bytes_per_sec: f64,
+    /// 0 when unknown.
     pub eta_sec: f64,
     pub path: String,
+    /// Code from [`problem`] or a message of yt-dlp.
     pub error: String,
     pub started_at: i64,
 }
