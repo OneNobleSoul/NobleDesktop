@@ -121,6 +121,8 @@ export interface Commands {
   /** Dock only: visible size, so the window and the reserved screen edge fit. */
   dock_resize: [{ width: number; height: number }, void];
   set_edit_mode: [{ on: boolean }, void];
+  /** Global hotkeys rest while the user records a new one. */
+  hotkeys_pause: [{ on: boolean }, void];
 
   // Restore
   restore_list: [None, RestoreEntry[]];

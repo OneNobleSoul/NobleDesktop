@@ -11,7 +11,7 @@
   import Page from '../../parts/Page.svelte';
   import { pickFile } from '../../util/files';
   import { percent } from '../../util/format';
-  import { cancelScan, disk, openFolder, resetScan, startScan } from './disk.svelte';
+  import { cancelScan, disk, openFolder, resetScan, startScan } from './scan.svelte';
   import NodeList from './NodeList.svelte';
   import { bySize, crumbs } from './paths';
   import Treemap from './Treemap.svelte';

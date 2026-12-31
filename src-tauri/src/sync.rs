@@ -53,7 +53,7 @@ pub fn apply(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
         lock(&app.state::<AppState>().focus).configure(&new.focus);
         services::focus_changed(app);
     }
-    if changed(&|o| o.hotkeys != new.hotkeys) {
+    if changed(&|o| o.hotkeys != new.hotkeys || o.modules != new.modules) {
         hotkeys::register(app, new);
     }
     if changed(&|o| o.language != new.language || o.active_look != new.active_look) {

@@ -91,6 +91,7 @@
     "allow-set-hit-regions",
     "allow-dock-resize",
     "allow-set-edit-mode",
+    "allow-hotkeys-pause",
     "allow-restore-list",
     "allow-restore-all",
     "allow-quit"

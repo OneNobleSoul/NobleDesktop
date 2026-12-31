@@ -133,10 +133,7 @@ pub async fn flyout_toggle(app: AppHandle, id: String) -> Result<()> {
 
 #[tauri::command]
 pub async fn flyout_hide(app: AppHandle) -> Result<()> {
-    if let Some(window) = app.get_webview_window(windows::FLYOUT) {
-        window.hide()?;
-    }
-    Ok(())
+    windows::hide_flyout(&app)
 }
 
 #[tauri::command]

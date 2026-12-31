@@ -3,6 +3,8 @@
   import Button from '$lib/components/Button.svelte';
   import Field from '$lib/components/Field.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
+  import { attempt } from '$lib/components/toast.svelte';
+  import { call } from '$lib/ipc';
   import { app, patch } from '$lib/state/app.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import type { HotkeyAction } from '$lib/types';
@@ -30,6 +32,14 @@
   const keys = $derived(app.settings.hotkeys);
   let recording = $state<HotkeyAction | null>(null);
   let message = $state('');
+
+  // Otherwise a combination that is in use would run its action instead of arriving here.
+  const paused = $derived(recording !== null);
+  $effect(() => {
+    if (!paused) return;
+    void attempt(() => call('hotkeys_pause', { on: true }));
+    return () => void attempt(() => call('hotkeys_pause', { on: false }));
+  });
 
   function start(action: HotkeyAction): void {
     recording = recording === action ? null : action;

@@ -7,7 +7,7 @@
   import Check from '../../parts/Check.svelte';
   import Confirm from '../../parts/Confirm.svelte';
   import Empty from '../../parts/Empty.svelte';
-  import { clean, cleanup, RECYCLE_BIN, scan } from './cleanup.svelte';
+  import { clean, cleanup, RECYCLE_BIN, scan } from './job.svelte';
 
   const t = translator({
     start: ['Nachsehen, was sich ansammelt', 'See what has piled up'],

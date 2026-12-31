@@ -172,10 +172,20 @@ export function createMock(): Backend {
       return saveSettings({ ...mergePatch(settings, patch), ...(touchesLook ? { activeLook: null } : {}) });
     },
     reset_settings: () => saveSettings({ ...defaultSettings(), onboarded: true }),
-    get_env: () => ({
-      platform: 'browser', version: '0.1.0', osBuild: 26100, dataDir: '%APPDATA%\\NobleDesktop', demo: true,
-      monitors: [{ index: 0, name: 'Demo', x: 0, y: 0, width: innerWidth, height: innerHeight, scale: devicePixelRatio, primary: true, workX: 0, workY: 0, workWidth: innerWidth, workHeight: innerHeight }],
-    }),
+    get_env: () => {
+      // The dock reserves its edge, like a real app bar.
+      const { edge, iconSize } = settings.appearance.dock;
+      const strip = settings.modules.dock && !settings.dock.autohide ? iconSize + 28 : 0;
+      const across = edge === 'left' || edge === 'right';
+      return {
+        platform: 'browser', version: '0.1.0', osBuild: 26100, dataDir: '%APPDATA%\\NobleDesktop', demo: true,
+        monitors: [{
+          index: 0, name: 'Demo', x: 0, y: 0, width: innerWidth, height: innerHeight, scale: devicePixelRatio, primary: true,
+          workX: edge === 'left' ? strip : 0, workY: edge === 'top' ? strip : 0,
+          workWidth: innerWidth - (across ? strip : 0), workHeight: innerHeight - (across ? 0 : strip),
+        }],
+      };
+    },
 
     list_looks: () => structuredClone(looks),
     apply_look: ({ id, keep }) => {
@@ -372,6 +382,7 @@ export function createMock(): Backend {
     set_hit_regions: () => {},
     dock_resize: () => {},
     set_edit_mode: ({ on: value }) => emit('edit:mode', value),
+    hotkeys_pause: () => {},
 
     restore_list: () => structuredClone(changes),
     restore_all: () => {

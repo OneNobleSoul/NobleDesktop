@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use super::blocking;
 use crate::error::Result;
 use crate::state::{lock, AppState};
-use crate::{actions, restore, services, sync, windows};
+use crate::{actions, hotkeys, restore, services, sync, windows};
 
 #[tauri::command]
 pub async fn get_settings(window: WebviewWindow, state: State<'_, AppState>) -> Result<Settings> {
@@ -33,6 +33,16 @@ pub async fn reset_settings(app: AppHandle) -> Result<Settings> {
             })
             .map(|_| ())
     })
+}
+
+#[tauri::command]
+pub async fn hotkeys_pause(app: AppHandle, state: State<'_, AppState>, on: bool) -> Result<()> {
+    if on {
+        hotkeys::pause(&app);
+    } else {
+        hotkeys::register(&app, &state.settings());
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]

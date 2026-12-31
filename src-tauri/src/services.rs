@@ -74,7 +74,10 @@ impl Pointer {
         let layers: Vec<_> = app
             .webview_windows()
             .into_iter()
-            .filter(|(label, _)| ["desk-", "overlay-", "wallpaper-"].iter().any(|p| label.starts_with(p)) || label == windows::DOCK)
+            .filter(|(label, _)| {
+                ["desk-", "overlay-", "wallpaper-"].iter().any(|p| label.starts_with(p))
+                    || [windows::DOCK, windows::FLYOUT].contains(&label.as_str())
+            })
             .collect();
         if layers.is_empty() {
             return Duration::from_millis(500);
@@ -96,7 +99,8 @@ impl Pointer {
                 update_click_through(&state, &label, handle(&window), x, y);
             }
             let near = x >= -64.0 && y >= -64.0 && x <= f64::from(size.width) / scale + 64.0 && y <= f64::from(size.height) / scale + 64.0;
-            if tell && near && label != windows::DOCK && !label.starts_with("desk-") {
+            let follows = label.starts_with("overlay-") || label.starts_with("wallpaper-");
+            if tell && near && follows {
                 let _ = app.emit_to(
                     label.as_str(),
                     "pointer",
@@ -295,7 +299,16 @@ pub fn start_focus(app: &AppHandle, mode: FocusMode, label: &str) -> FocusState 
     focus_state(app)
 }
 
+/// Remembers the app the user works in, so the clipboard history can paste there.
+/// Clicks on the dock or a panel do not count.
+pub fn remember_foreground(app: &AppHandle) {
+    if let Some(window) = noble_win::appwindows::foreground().filter(|w| w.pid != std::process::id()) {
+        lock(&app.state::<AppState>().runtime).paste_target = window.hwnd;
+    }
+}
+
 fn clock(app: &AppHandle) {
+    remember_foreground(app);
     let state = app.state::<AppState>();
     let settings = state.settings();
     let today = now_local().date().to_julian_day();

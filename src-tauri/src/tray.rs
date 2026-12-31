@@ -167,4 +167,10 @@ fn clicked(app: &AppHandle, id: &str) {
 pub fn set_edit_mode(app: &AppHandle, on: bool) {
     lock(&app.state::<AppState>().runtime).edit_mode = on;
     let _ = app.emit("edit:mode", on);
+    if on {
+        // Escape and the arrow keys only reach a window with the focus.
+        if let Some(desk) = app.get_webview_window("desk-0") {
+            let _ = desk.set_focus();
+        }
+    }
 }

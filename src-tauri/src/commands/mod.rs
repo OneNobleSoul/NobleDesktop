@@ -21,6 +21,7 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         settings::patch_settings,
         settings::reset_settings,
         settings::get_env,
+        settings::hotkeys_pause,
         settings::restore_list,
         settings::restore_all,
         looks::list_looks,

@@ -4,11 +4,13 @@
 //! keep pumping messages while a webview is created.
 
 use std::collections::BTreeSet;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use noble_core::model::{DockEdge, ModuleId, Settings};
 use noble_win::monitors::{Monitor, Rect};
 use tauri::webview::WebviewWindowBuilder;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow};
 
 use crate::error::{AppError, Result};
 use crate::log::log;
@@ -211,7 +213,7 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
     Ok(())
 }
 
-/// Rectangle of the dock window: centred on its edge, inside the work area. It touches the edge,
+/// Rectangle of the dock or a panel: centred on its edge, inside the work area. It touches the edge,
 /// because the visible gap is part of the window and catches the pointer.
 pub fn dock_rect(edge: DockEdge, width: f64, height: f64, monitor: &Monitor, area: Rect) -> Rect {
     let px = |css: f64| (css * monitor.scale).round() as i32;
@@ -258,13 +260,21 @@ pub fn open_hub(app: &AppHandle, page: Option<String>) {
     });
 }
 
-/// Size of a flyout panel in CSS pixels.
-fn flyout_size(id: &str) -> (f64, f64) {
-    match id {
-        "palette" => (680.0, 480.0),
-        "mixer" => (400.0, 460.0),
-        _ => (460.0, 600.0),
+/// Size of the flyout window in CSS pixels. The panel inside is smaller, the rest is transparent.
+const FLYOUT_SIZE: (f64, f64) = (700.0, 620.0);
+
+/// Panel that was hidden last. A click on its dock button takes the focus away and hides it,
+/// so the click itself must not open it again.
+static LAST_HIDDEN: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+
+pub fn hide_flyout(app: &AppHandle) -> Result<()> {
+    if let Some(window) = app.get_webview_window(FLYOUT) {
+        if window.is_visible()? {
+            *lock(&LAST_HIDDEN) = Some((window.title().unwrap_or_default(), Instant::now()));
+            window.hide()?;
+        }
     }
+    Ok(())
 }
 
 pub fn toggle_flyout(app: &AppHandle, id: &'static str) {
@@ -276,56 +286,47 @@ pub fn toggle_flyout(app: &AppHandle, id: &'static str) {
 }
 
 fn show_flyout(app: &AppHandle, id: &'static str) -> Result<()> {
-    let state = app.state::<AppState>();
-    if let Some(foreground) = noble_win::appwindows::foreground() {
-        lock(&state.runtime).paste_target = foreground.hwnd;
+    let just_hidden = lock(&LAST_HIDDEN)
+        .take()
+        .is_some_and(|(last, at)| last == id && at.elapsed() < Duration::from_millis(250));
+    if just_hidden {
+        return Ok(());
     }
+    let state = app.state::<AppState>();
+    crate::services::remember_foreground(app);
     let window = match app.get_webview_window(FLYOUT) {
         Some(window) => {
-            let current = window.title().unwrap_or_default();
-            if window.is_visible()? && window.is_focused()? && current == id {
+            if window.is_visible()? && window.is_focused()? && window.title().unwrap_or_default() == id {
                 window.hide()?;
                 return Ok(());
             }
             window
         }
-        None => {
-            let window = bare(app, FLYOUT, &format!("view=flyout&panel={id}"))
-                .always_on_top(true)
-                .focused(true)
-                .build()?;
-            let hide = window.clone();
-            window.on_window_event(move |event| {
-                if matches!(event, WindowEvent::Focused(false)) {
-                    let _ = hide.hide();
-                }
-            });
-            window
-        }
+        // The panel hides itself when it loses the focus, unless the user pinned it.
+        None => bare(app, FLYOUT, &format!("view=flyout&panel={id}"))
+            .always_on_top(true)
+            .focused(true)
+            .build()?,
     };
     // The title is never visible. It remembers which panel is open.
     window.set_title(id)?;
     window.emit_to(FLYOUT, "flyout:show", id)?;
     let monitors = monitors(app);
     let monitor = monitor_under_pointer(&monitors).ok_or_else(|| AppError::msg("no monitor found"))?;
-    let (width, height) = flyout_size(id);
-    set_rect(&window, flyout_rect(id, width, height, monitor))?;
+    set_rect(&window, flyout_rect(id, state.settings().appearance.dock.edge, monitor))?;
     window.show()?;
     window.set_focus()?;
     Ok(())
 }
 
-fn flyout_rect(id: &str, width: f64, height: f64, monitor: &Monitor) -> Rect {
+/// Panels open next to the dock, the palette in the upper part of the screen.
+fn flyout_rect(id: &str, edge: DockEdge, monitor: &Monitor) -> Rect {
     let area = monitor.work_area();
-    let px = |css: f64| (css * monitor.scale).round() as i32;
-    let (w, h) = (px(width).min(area.w), px(height).min(area.h));
-    let x = area.x + (area.w - w) / 2;
-    let y = if id == "palette" {
-        area.y + (area.h - h) / 4
-    } else {
-        area.bottom() - h - px(16.0)
-    };
-    Rect::new(x, y.max(area.y), w, h)
+    if id != "palette" {
+        return dock_rect(edge, FLYOUT_SIZE.0, FLYOUT_SIZE.1, monitor, area);
+    }
+    let centred = dock_rect(DockEdge::Top, FLYOUT_SIZE.0, FLYOUT_SIZE.1, monitor, area);
+    Rect::new(centred.x, area.y + (area.h - centred.h) / 4, centred.w, centred.h)
 }
 
 pub fn monitor_under_pointer(monitors: &[Monitor]) -> Option<&Monitor> {

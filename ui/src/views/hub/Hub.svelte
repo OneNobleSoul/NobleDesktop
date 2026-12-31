@@ -84,7 +84,6 @@
   .hub > :global(:not(.backdrop)) { position: relative; }
   .hub > :global(.stack) { position: fixed; }
   /* A switch keeps its size when the text next to it is long. */
-  .hub :global(.control:has(> [role='switch'])) { flex: none; }
   main {
     grid-area: sheet;
     margin: 0 10px 10px 0;

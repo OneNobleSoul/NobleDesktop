@@ -11,7 +11,7 @@ use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, AppState};
 use crate::worker::Worker;
-use crate::{actions, commands, services, sync, tray, windows, worker};
+use crate::{actions, commands, hotkeys, services, sync, tray, windows, worker};
 
 const IDENTIFIER: &str = "io.github.onenoblesoul.nobledesktop";
 
@@ -52,7 +52,12 @@ pub fn run(request: Request) -> tauri::Result<()> {
         })
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Destroyed) {
-                lock(&window.state::<AppState>().hits).remove(window.label());
+                let state = window.state::<AppState>();
+                lock(&state.hits).remove(window.label());
+                if window.label() == windows::HUB {
+                    // It may have closed in the middle of recording a hotkey.
+                    hotkeys::register(window.app_handle(), &state.settings());
+                }
             }
         })
         .build(tauri::generate_context!())?;

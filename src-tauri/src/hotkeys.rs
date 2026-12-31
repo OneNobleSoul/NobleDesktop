@@ -8,12 +8,17 @@ use crate::actions;
 use crate::log::log;
 use crate::windows::enabled;
 
-/// Replaces all registered shortcuts. The companion tells about combinations taken by other programs.
-pub fn register(app: &AppHandle, settings: &Settings) {
-    let shortcuts = app.global_shortcut();
-    if let Err(error) = shortcuts.unregister_all() {
+/// Releases all shortcuts, for example while the user records a new one.
+pub fn pause(app: &AppHandle) {
+    if let Err(error) = app.global_shortcut().unregister_all() {
         log!("hotkeys: {error}");
     }
+}
+
+/// Replaces all registered shortcuts. The companion tells about combinations taken by other programs.
+pub fn register(app: &AppHandle, settings: &Settings) {
+    pause(app);
+    let shortcuts = app.global_shortcut();
     for (action, keys) in &settings.hotkeys {
         if keys.is_empty() || !available(settings, action) {
             continue;

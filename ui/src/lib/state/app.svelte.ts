@@ -52,6 +52,8 @@ async function flush(): Promise<void> {
 
 /** Applies a change at once in this window and saves it shortly after. */
 export function patch(change: DeepPartial<Settings>): void {
+  // Arrays built from `app.settings` contain proxies, which cannot be cloned or sent.
+  change = $state.snapshot(change) as DeepPartial<Settings>;
   app.settings = mergePatch(app.settings, change);
   if (change.language !== undefined) setLanguage(app.settings.language);
   // Merging two patches keeps explicit nulls, unlike applying them.

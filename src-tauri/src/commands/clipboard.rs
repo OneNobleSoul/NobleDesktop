@@ -4,7 +4,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use super::{blocking, data_url};
 use crate::error::{AppError, Result};
 use crate::state::{lock, AppState};
-use crate::windows::FLYOUT;
+use crate::windows;
 
 fn find(state: &AppState, id: &str) -> Result<ClipEntry> {
     lock(&state.clips)
@@ -52,9 +52,7 @@ pub async fn clip_paste(app: AppHandle, id: String) -> Result<()> {
     blocking(move || {
         let state = app.state::<AppState>();
         copy(&state, &id)?;
-        if let Some(flyout) = app.get_webview_window(FLYOUT) {
-            flyout.hide()?;
-        }
+        windows::hide_flyout(&app)?;
         let target = lock(&state.runtime).paste_target;
         Ok(noble_win::appwindows::paste_into(target)?)
     })

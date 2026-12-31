@@ -72,6 +72,7 @@ const COMMANDS: &[&str] = &[
     "set_hit_regions",
     "dock_resize",
     "set_edit_mode",
+    "hotkeys_pause",
     "restore_list",
     "restore_all",
     "quit",
