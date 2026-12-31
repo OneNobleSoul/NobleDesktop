@@ -1,0 +1,36 @@
+import type { Component } from 'svelte';
+import type { LocalText, WidgetInstance } from '../types';
+
+export const WIDGET_KINDS = [
+  'clock', 'analogClock', 'calendar', 'weather', 'tasks', 'note', 'reminders', 'reading', 'focus', 'media', 'system',
+  'network', 'disks', 'mixer', 'clipboard', 'shelf', 'photo', 'countdown', 'worldClock', 'launcher', 'messages', 'moon',
+] as const;
+export type WidgetKind = (typeof WIDGET_KINDS)[number];
+
+export interface WidgetProps {
+  widget: WidgetInstance;
+  /** Saves options of this widget. */
+  onconfig: (config: Record<string, unknown>) => void;
+}
+
+/** Options shown in the hub and in the edit mode of the desk. */
+export type ConfigField =
+  | { key: string; type: 'text' | 'date' | 'image' | 'timezone'; label: LocalText; default: string }
+  | { key: string; type: 'toggle'; label: LocalText; default: boolean }
+  | { key: string; type: 'number'; label: LocalText; default: number; min: number; max: number }
+  | { key: string; type: 'choice'; label: LocalText; default: string; options: { value: string; label: LocalText }[] };
+
+export interface WidgetDef {
+  kind: WidgetKind;
+  name: LocalText;
+  description: LocalText;
+  icon: Component;
+  size: { w: number; h: number };
+  min: { w: number; h: number };
+  max: { w: number; h: number };
+  config: ConfigField[];
+  load: () => Promise<{ default: Component<WidgetProps> }>;
+}
+
+export const widgetDefs: WidgetDef[] = [];
+export const widgetDef = (kind: string): WidgetDef | undefined => widgetDefs.find((d) => d.kind === kind);
