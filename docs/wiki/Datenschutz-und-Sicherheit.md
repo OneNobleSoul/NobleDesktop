@@ -24,12 +24,12 @@ Konto laufen, können die Daten trotzdem lesen.
 
 ## Rechte
 
-Die App läuft ohne Administratorrechte. Nur der Blocker startet dafür kurz eine eigene Kopie, die
+Die App läuft ohne Administratorrechte. Nur die Websperre startet dafür kurz eine eigene Kopie, die
 die Domains erneut prüft, die `hosts`-Datei schreibt und endet.
 
 Die App liegt in einem Ordner, in den dein Benutzerkonto schreiben darf. Schadsoftware mit deinen
 Rechten könnte die Datei austauschen, bevor du die Nachfrage von Windows bestätigst. Bestätige sie
-nur, wenn du gerade selbst den Blocker geändert hast.
+nur, wenn du gerade selbst die Websperre geändert hast.
 
 ## Änderungen an Windows
 

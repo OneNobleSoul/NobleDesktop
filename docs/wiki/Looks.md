@@ -9,7 +9,7 @@ Widgets auf einmal. Mitgeliefert sind 24 Looks.
 - **Rückgängig:** Der vorherige Zustand kommt mit einem Klick zurück.
 - **Eigene Looks:** Den aktuellen Zustand als Look speichern, als Datei exportieren und auf einem
   anderen PC importieren. Dateipfade werden dabei entfernt, weil sie oft den Benutzernamen enthalten.
-- **Zeitplan:** Looks können nach Uhrzeit und Wochentag wechseln.
+- **Nach Uhrzeit:** Looks können nach Uhrzeit und Wochentag wechseln.
 
 Hintergründe sind Shader und werden live berechnet. Sie halten an, wenn ein Fenster sie verdeckt,
 ein Spiel im Vollbild läuft oder der Laptop im Akkubetrieb ist. Das lässt sich in den

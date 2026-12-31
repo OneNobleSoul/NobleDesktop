@@ -12,7 +12,7 @@ ohne Konto und ohne Telemetrie.
 | [[Looks]] | Fertige Looks, eigene Looks, Zeitplan |
 | [[Widgets-und-Dock]] | Widgets anordnen, Dock statt Taskleiste |
 | [[Begleiter]] | Katzen und andere Tiere auf dem Desktop |
-| [[Fokus]] | Timer, ADHS-Modus, Ablenkungsschutz, Blocker |
+| [[Fokus]] | Timer, Sprints für ADHS, Wächter, Websperre, Nachtlicht |
 | [[Werkzeuge]] | Zwischenablage, Ablage, Aufräumen, Speicherplatz, Aufnahme |
 | [[Tastenkürzel-und-Befehle]] | Kürzel und Kommandozeile |
 | [[Datenschutz-und-Sicherheit]] | Was gespeichert wird und was nicht |

@@ -10,7 +10,7 @@ und ein Roter Panda. Alle sind gezeichnet und animiert, ohne Bilddateien.
 | Schlafen | liegt in einer Ecke |
 
 Name und Größe sind einstellbar. Der Begleiter meldet sich bei fälligen Erinnerungen und, wenn der
-Ablenkungsschutz an ist, bei Ablenkungen. Er lässt sich ganz abschalten.
+Wächter an ist, bei Ablenkungen. Er lässt sich ganz abschalten.
 
 ---
 

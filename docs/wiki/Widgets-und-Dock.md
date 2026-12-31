@@ -2,8 +2,9 @@
 
 ## Widgets
 
-Widgets liegen auf dem Desktop hinter allen Fenstern. Zum Anordnen im Hauptfenster oder im Menü
-des Taskleistensymbols **Widgets anordnen** einschalten, dann ziehen und die Größe ändern.
+Widgets liegen auf dem Desktop hinter allen Fenstern. Zum Verschieben im Menü des
+Taskleistensymbols **Widgets anordnen** wählen oder im Hauptfenster auf der Seite **Widgets** auf
+**Anordnen** klicken. Dann ziehen und die Größe ändern.
 
 Es gibt unter anderem Uhr, Analoguhr, Weltuhr, Kalender, Countdown, Wetter, Mondphase, Aufgaben,
 Notiz, Erinnerungen, Leseliste, Fokus-Timer, Medien, Lautstärke, Systemwerte, Netzwerk, Laufwerke,
