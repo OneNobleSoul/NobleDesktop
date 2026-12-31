@@ -18,7 +18,7 @@
 
   const t = translator({
     label: ['Bild und Farbe', 'Picture and colour'], scenes: ['Bilder', 'Pictures'],
-    other: ['Andere Variante', 'Another variant'], own: ['Eigenes Bild', 'Own picture'], remove: ['Bild entfernen', 'Remove picture'], close: ['Auswahl schließen', 'Close the selection'],
+    other: ['Variante', 'Variant'], own: ['Eigenes Bild', 'Own picture'], remove: ['Entfernen', 'Remove'], close: ['Auswahl schließen', 'Close the selection'],
     color: ['Farbe', 'Colour'], none: ['Keine Farbe', 'No colour'], amber: ['Bernstein', 'Amber'], coral: ['Koralle', 'Coral'], violet: ['Violett', 'Violet'], blue: ['Blau', 'Blue'], green: ['Grün', 'Green'],
   });
   const colors = [['', 'none'], ['#e8b44c', 'amber'], ['#e2705a', 'coral'], ['#c56bd6', 'violet'], ['#5a8be2', 'blue'], ['#3fae86', 'green']] as const;

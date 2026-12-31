@@ -1,18 +1,14 @@
 import { flushSettings } from '$lib/state/app.svelte';
+import { unsaved } from '$lib/state/unsaved.svelte';
 
-/** The window closes after this time at the latest, even if the disk does not answer. */
+/** The window waits this long at most, even if the disk does not answer. */
 const LIMIT_MS = 2000;
 
-const work = new Set<() => Promise<unknown>>();
-
-/** Adds work that has to end before the hub closes. The returned function takes it back. */
-export function beforeClose(job: () => Promise<unknown>): () => void {
-  work.add(job);
-  return () => void work.delete(job);
-}
-
-/** Never fails and never takes longer than the limit, because the window waits for it. */
+/**
+ * Saves everything before the hub closes. Never fails and never takes longer than the limit.
+ * What is still in `unsaved` afterwards would be lost.
+ */
 export async function finishWork(): Promise<void> {
-  const jobs = [...work, flushSettings].map(async (job) => job());
+  const jobs = [flushSettings, ...[...unsaved.values()].map((draft) => () => draft.flush())].map(async (job) => job());
   await Promise.race([Promise.allSettled(jobs), new Promise((done) => setTimeout(done, LIMIT_MS))]);
 }

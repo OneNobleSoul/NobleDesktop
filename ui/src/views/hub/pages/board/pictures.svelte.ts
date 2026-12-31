@@ -6,6 +6,8 @@ import type { BoardImage } from '$lib/types';
 export const SMALL = 512;
 /** Pictures up to this size are cheap enough as they are. */
 const LIGHT = 1100;
+/** Pixels of an animation that needs too much memory to run while it is small on the screen. */
+const HEAVY_GIF = 20e6;
 const JOBS = 3;
 
 export interface Picture {
@@ -86,7 +88,7 @@ export class Pictures {
       const size = { width: image.naturalWidth, height: image.naturalHeight };
       let small = url;
       // The copy of an animation would stand still.
-      if (Math.max(size.width, size.height) > LIGHT && !file.endsWith('.gif')) {
+      if (Math.max(size.width, size.height) > LIGHT && (!file.endsWith('.gif') || size.width * size.height > HEAVY_GIF)) {
         const blob = await new Promise<Blob | null>((done) => canvasOf(image, SMALL).toBlob(done, 'image/webp', 0.85));
         if (blob && !this.#closed) small = URL.createObjectURL(blob);
       }

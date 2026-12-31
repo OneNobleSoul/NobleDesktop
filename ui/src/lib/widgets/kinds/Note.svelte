@@ -1,45 +1,64 @@
 <script module lang="ts">
   import { attempt } from '../../components/toast.svelte';
   import { items } from '../../ipc';
+  import { Draft, draftKey, RETRY_MS, unsaved } from '../../state/unsaved.svelte';
   import type { Note } from '../../types';
+  import { firstLine } from '../data/markdown';
 
   const SAVE_MS = 500;
-  /** Longer than an error message stays, so a full disk does not pile them up. */
-  const RETRY_MS = 10_000;
 
   /**
    * A note while it is written, in this widget or on the notes page of the hub. The other place can
    * change the same note meanwhile, so only changed fields are sent and newer versions are taken over.
    */
-  export class NoteDraft {
+  export class NoteDraft extends Draft {
+    readonly kind = 'note';
     note: Note;
-    /** True until everything typed is on the disk. */
-    dirty = $state(false);
+    /** The version the backend has. */
+    #stored: Note;
     /** Fields the backend does not have yet. */
     #changed: Partial<Note> = {};
     #running: Promise<void> | undefined;
     /** Time of the version last loaded or saved here. */
     #seen: number;
     #timer: ReturnType<typeof setTimeout> | undefined;
-    #closed = false;
     #paused = false;
 
     constructor(note: Note) {
+      super();
       this.note = $state.raw(note);
+      this.#stored = note;
       this.#seen = note.updatedAt;
+    }
+
+    /** Goes on with a note that was left before it could be saved. */
+    static open(note: Note): NoteDraft {
+      const kept = unsaved.get(draftKey('note', note.id));
+      if (!(kept instanceof NoteDraft)) return new NoteDraft(note);
+      kept.place = 'open';
+      return kept;
+    }
+
+    get id(): string {
+      return this.note.id;
+    }
+    get title(): string {
+      return this.note.title || firstLine(this.note.body);
     }
 
     change(part: Partial<Note>): void {
       this.note = { ...this.note, ...part };
       this.#changed = { ...this.#changed, ...part };
-      this.dirty = true;
-      this.#later(SAVE_MS);
+      this.touched();
+      // After a failure the next attempt is already planned. Trying with every letter would pile up messages.
+      if (!this.problem) this.#later(SAVE_MS);
     }
 
     /** Shows a version saved elsewhere, unless own changes are on their way or the list is older. */
     take(next: Note): void {
       if (this.dirty || next.updatedAt <= this.#seen) return;
       this.#seen = next.updatedAt;
+      this.#stored = next;
       this.note = next;
     }
 
@@ -49,10 +68,17 @@
       return (this.#running ??= this.#save().finally(() => (this.#running = undefined)));
     }
 
-    /** Saves for the last time. Nothing is repeated later, the note may be open elsewhere by then. */
+    /** Its editor is gone. What cannot be saved is tried again later. */
     close(): Promise<void> {
-      this.#closed = true;
+      this.place = 'left';
       return this.flush();
+    }
+
+    discard(): void {
+      clearTimeout(this.#timer);
+      this.#changed = {};
+      this.note = this.#stored;
+      this.settled();
     }
 
     /** Stops saving before the note is deleted. A save under way ends first, or it would bring the note back. */
@@ -64,11 +90,8 @@
     /** Goes on after the attempt to delete the note. When it is still there, unsaved changes still count. */
     resume(deleted: boolean): void {
       this.#paused = false;
-      if (deleted) {
-        clearTimeout(this.#timer);
-        this.#changed = {};
-        this.dirty = false;
-      } else if (this.dirty) this.#later(RETRY_MS);
+      if (deleted) this.discard();
+      else if (this.dirty) this.#later(RETRY_MS);
     }
 
     #later(ms: number): void {
@@ -80,16 +103,17 @@
       while (this.dirty && !this.#paused) {
         const sent = this.#changed;
         this.#changed = {};
-        const saved = await attempt(() => items('notes').save({ id: this.note.id, ...sent }));
-        if (saved) {
-          this.#seen = saved.updatedAt;
-          this.note = { ...saved, ...this.#changed };
-          this.dirty = Object.keys(this.#changed).length > 0;
-        } else {
+        const saved = await this.try(() => items('notes').save({ id: this.note.id, ...sent }));
+        // Thrown away meanwhile.
+        if (!this.dirty) return;
+        if (!saved) {
           this.#changed = { ...sent, ...this.#changed };
-          if (!this.#closed) this.#later(RETRY_MS);
-          return;
+          return this.#later(RETRY_MS);
         }
+        this.#seen = saved.updatedAt;
+        this.#stored = saved;
+        this.note = { ...saved, ...this.#changed };
+        if (!Object.keys(this.#changed).length) this.settled();
       }
     }
   }
@@ -103,7 +127,7 @@
   import IconButton from '../../components/IconButton.svelte';
   import { translator } from '../../state/i18n.svelte';
   import { text } from '../config';
-  import { firstLine, toggleBox } from '../data/markdown';
+  import { toggleBox } from '../data/markdown';
   import { useNotes } from '../data/sources';
   import Hint from '../parts/Hint.svelte';
   import Markdown from '../parts/Markdown.svelte';
@@ -144,7 +168,7 @@
   let closing = false;
 
   function edit(): void {
-    if (note) draft = new NoteDraft(note);
+    if (note) draft = NoteDraft.open(note);
   }
   /** The text stays open when it cannot be saved, or when the user comes back to it before that. */
   async function finish(): Promise<void> {

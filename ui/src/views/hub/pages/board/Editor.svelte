@@ -1,8 +1,8 @@
 <script module lang="ts">
   import type { BoardImage } from '$lib/types';
 
-  /** Taken from the inbox just when a board closed. The next one gets them. */
-  const leftovers: BoardImage[] = [];
+  /** Pictures that arrived just when their board closed. Those without a board go to the next one that opens. */
+  let leftovers: { board: string; image: BoardImage }[] = [];
 </script>
 
 <script lang="ts">
@@ -21,17 +21,17 @@
   import Undo2 from '@lucide/svelte/icons/undo-2';
   import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import Button from '$lib/components/Button.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import { attempt, toast } from '$lib/components/toast.svelte';
   import { call, on } from '$lib/ipc';
   import { app } from '$lib/state/app.svelte';
   import { formatNumber, translator } from '$lib/state/i18n.svelte';
   import { onFileDrop } from '$lib/tools/fileDrop';
-  import { BOARD_PAPERS, type BoardDoc } from '$lib/types';
-  import { beforeClose } from '../../state/closing';
+  import { BOARD_PAPERS } from '$lib/types';
   import { reducedMotion } from '../../state/visuals.svelte';
   import { pickFile } from '../../util/files';
-  import { OpenBoard } from './openboard.svelte';
+  import type { OpenBoard } from './openboard.svelte';
   import { drawPreview, exportPng } from './draw';
   import { around, boxOf, center, freeSpot, isImage, isText, masonry, moved, overlap, tidied, toBoard, viewOf, type Box, type ImageItem, type Point, type View } from './geometry';
   import { newText, Sketch } from './gestures.svelte';
@@ -47,11 +47,11 @@
   import { style, TOOLS } from './tools.svelte';
   import WebPanel from './WebPanel.svelte';
 
-  interface Props { doc: BoardDoc; onleave: () => void }
-  let { doc, onleave }: Props = $props();
+  interface Props { opened: OpenBoard; onleave: () => void }
+  let { opened, onleave }: Props = $props();
   const t = translator({
     back: ['Alle Pinnwände', 'All boards'], name: ['Name der Pinnwand', 'Name of the board'], unnamed: ['Ohne Namen', 'Untitled'],
-    saved: ['Gesichert', 'Saved'], saving: ['Wird gesichert', 'Saving'],
+    saved: ['Gesichert', 'Saved'], saving: ['Wird gesichert', 'Saving'], unsaved: ['Nicht gesichert', 'Not saved'],
     tools: ['Werkzeuge', 'Tools'],
     select: ['Auswählen', 'Select'], pen: ['Stift', 'Pen'], eraser: ['Radierer', 'Eraser'], text: ['Text', 'Text'], sticky: ['Zettel', 'Sticky note'],
     arrow: ['Pfeil', 'Arrow'], rect: ['Rechteck', 'Rectangle'], ellipse: ['Ellipse', 'Ellipse'], picture: ['Bild vom PC', 'Picture from this PC'],
@@ -64,7 +64,8 @@
     empty: ['Hier ist Platz für deine Ideen', 'Room for your ideas'],
     emptyText: ['Zieh Bilder hierher, füg sie mit Strg+V ein oder nimm links den Stift.', 'Drag pictures here, paste them with Ctrl+V, or take the pen on the left.'],
     drop: ['Loslassen zum Anheften', 'Release to pin'],
-    pinned: ['{n} Bilder angeheftet', '{n} pictures pinned'], pinnedOne: ['Bild aus dem Netz angeheftet', 'Picture from the web pinned'],
+    pinned: ['{n} Bilder angeheftet', '{n} pictures pinned'], pinnedOne: ['Bild angeheftet', 'Picture pinned'],
+    coming: ['Bilder werden angeheftet, noch {n}', 'Pinning pictures, {n} to go'], comingOne: ['Bild wird angeheftet', 'Pinning the picture'],
     savedFile: ['Gespeichert', 'Saved'], show: ['Zeigen', 'Show'], copied: ['Bild kopiert', 'Picture copied'],
     cutoutBusy: ['Hintergrund wird entfernt', 'Removing the background'], enlargeBusy: ['Bild wird vergrößert', 'Enlarging the picture'],
     enlarged: ['Das Bild hat jetzt {w} × {h} Pixel', 'The picture now has {w} × {h} pixels'],
@@ -72,7 +73,7 @@
   });
 
   // The parent creates a new editor for every board.
-  const board = new OpenBoard(untrack(() => doc));
+  const board = untrack(() => opened);
   const pictures = new Pictures();
   const sketch = new Sketch();
   const jobs = new SvelteMap<string, string>();
@@ -84,26 +85,27 @@
   let styles = $state<StyleBar>();
   let size = $state({ w: 0, h: 0 });
   let pointer = $state.raw<Point>();
-  let writing = $state<string>();
   let grabbing = $state(false);
   let dropping = $state(false);
   let web = $state(false);
   let help = $state(false);
   let exporting = $state(false);
+  /** Pictures that are still being copied into the folder of the boards. */
+  let coming = $state(0);
   let gone = false;
 
   board.draw = () => {
     const shown = new Map(Array.from(desk.querySelectorAll<HTMLImageElement>('img[data-id]'), (img) => [img.dataset.id, img]));
-    return drawPreview(board.items, paper, (id) => {
+    return drawPreview(board.items, paper, ({ id, file }) => {
       const image = shown.get(id);
-      return image?.complete && image.naturalWidth ? image : undefined;
+      if (pictures.get(file).failed) return undefined;
+      return image?.complete ? (image.naturalWidth ? image : undefined) : 'loading';
     });
   };
   $effect(() => {
     style.tool = 'select';
     stage.focus();
-    void takeInbox();
-    const closable = beforeClose(() => board.flush());
+    untrack(() => void takeInbox());
     const stops = [
       on('board:inbox', () => void takeInbox()),
       onFileDrop({ hover: (over) => (dropping = over), drop: (paths, at) => void dropped(paths, at) }),
@@ -112,7 +114,8 @@
       gone = true;
       stops.forEach((stop) => stop());
       cancelAnimationFrame(glide);
-      void board.close().finally(closable);
+      waiting.splice(0).forEach((go) => go());
+      void board.close();
       pictures.close();
     };
   });
@@ -120,9 +123,9 @@
   // Things that arrive on their own wait until nothing is being dragged or written.
   // The gesture would put back the items it started with.
   let waiting: (() => void)[] = [];
-  const quiet = () => new Promise<void>((done) => (sketch.busy || writing ? waiting.push(done) : done()));
+  const quiet = () => new Promise<void>((done) => (!gone && (sketch.busy || board.writing) ? waiting.push(done) : done()));
   $effect(() => {
-    if (!sketch.busy && !writing) waiting.splice(0).forEach((go) => go());
+    if (!sketch.busy && !board.writing) waiting.splice(0).forEach((go) => go());
   });
 
   // Pictures ------------------------------------------------------------------------
@@ -132,9 +135,10 @@
   const boxes = () => board.items.map(boxOf);
   const visible = (): Box => ({ ...toBoard(board.view, size, { x: 0, y: 0 }), w: size.w / board.view.zoom, h: size.h / board.view.zoom });
 
-  /** Pins pictures around a point, or on a free spot near the middle. */
-  async function pin(images: BoardImage[], at?: Point): Promise<void> {
+  /** Pins pictures around a point, or on a free spot near the middle. When it is too late for that, they wait for their `home`. */
+  async function pin(images: BoardImage[], at?: Point, home = board.id): Promise<void> {
     await quiet();
+    if (gone) leftovers.push(...images.map((image) => ({ board: home, image })));
     if (!images.length || gone) return;
     const side = Math.max(NEW_SIDE, 220 / board.view.zoom);
     const sized = images.map((image) => {
@@ -155,29 +159,36 @@
 
   async function takeAll<T>(list: T[], add: (entry: T) => Promise<BoardImage>): Promise<BoardImage[]> {
     const images: BoardImage[] = [];
+    coming += list.length;
     // One after another, because large photos need a lot of memory on the way.
     for (const entry of list) {
       const image = await attempt(() => add(entry));
       if (image) images.push(image);
+      coming--;
     }
     return images;
   }
   async function dropped(paths: string[], at: Point): Promise<void> {
+    board.finishWriting();
     const box = desk.getBoundingClientRect();
     const spot = toBoard(board.view, size, { x: at.x - box.left, y: at.y - box.top });
     await pin(await takeAll(paths, addPath), spot);
   }
   async function choose(): Promise<void> {
     const path = await pickFile('image');
-    if (path) await pin(await takeAll([path], addPath));
+    if (!path) return;
+    board.finishWriting();
+    await pin(await takeAll([path], addPath));
   }
   async function takeInbox(): Promise<void> {
-    leftovers.push(...((await attempt(() => call('board_inbox'))) ?? []));
+    // The inbox forgets what it hands out, so it keeps the pictures until the board can take them.
     await quiet();
-    if (gone || !leftovers.length) return;
-    const images = leftovers.splice(0);
-    await pin(images);
-    // The inbox has forgotten them, so the board has to know them soon.
+    if (gone) return;
+    const own = leftovers.filter((other) => !other.board || other.board === board.id);
+    leftovers = leftovers.filter((other) => !own.includes(other));
+    const images = [...own.map((other) => other.image), ...((await attempt(() => call('board_inbox'))) ?? [])];
+    await pin(images, undefined, '');
+    if (gone || !images.length) return;
     void board.flush();
     toast(images.length === 1 ? t('pinnedOne') : t('pinned', { n: images.length }));
   }
@@ -215,6 +226,7 @@
   }
   let tidying = $state(false);
   function tidy(): void {
+    board.finishWriting();
     const chosen = board.chosen.filter(isImage);
     const targets = chosen.length > 1 ? chosen : board.items.filter(isImage);
     if (targets.length < 2) return toast(t('tidyNone'));
@@ -383,10 +395,16 @@
 <div class={['editor', { web }]} bind:this={editor}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class={['desk', { tidying }]} bind:this={desk}>
-    <Stage bind:this={stage} {board} {pictures} {paper} {jobs} {grabbing} bind:size {sketch} bind:pointer bind:writing />
+    <Stage bind:this={stage} {board} {pictures} {paper} {jobs} {grabbing} bind:size {sketch} bind:pointer />
 
     {#if !board.items.length && !sketch.busy}
-      <div class="empty" style:color={paper.tone === 'dark' ? '#fff' : '#1f2430'}><strong>{t('empty')}</strong><p>{t('emptyText')}</p></div>
+      <div class="empty" style:color={paper.tone === 'dark' ? '#fff' : '#1f2430'}>
+        <strong>{t('empty')}</strong><p>{t('emptyText')}</p>
+        <div class="bar">
+          {#if !web}<Button variant="primary" onclick={() => (web = true)}><Images />{t('web')}</Button>{/if}
+          <Button variant="ghost" onclick={() => void choose()}><ImagePlus />{t('picture')}</Button>
+        </div>
+      </div>
     {/if}
     <p class="spoken" aria-live="polite">{spoken}</p>
 
@@ -395,7 +413,7 @@
         <div class="bar title">
           <IconButton label={t('back')} onclick={onleave}><LayoutGrid /></IconButton>
           <input value={board.name} aria-label={t('name')} placeholder={t('unnamed')} maxlength={80} spellcheck="false" oninput={(e) => board.rename(e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') stage.focus(); }} />
-          <small aria-live="polite">{t(board.dirty ? 'saving' : 'saved')}</small>
+          <small class={{ problem: board.problem }} aria-live="polite" title={board.problem}>{t(board.problem ? 'unsaved' : board.dirty ? 'saving' : 'saved')}</small>
         </div>
         <div class="bar" role="toolbar" aria-label={t('view')}>
           <IconButton label={t('undo')} title="{t('undo')} ({t('ctrl')}+Z)" disabled={!board.canUndo} onclick={() => board.undo()}><Undo2 /></IconButton>
@@ -441,11 +459,12 @@
         <IconButton label={t('all')} title="{t('all')} ({t('home')})" onclick={showAll}><Maximize /></IconButton>
       </div>
 
-      {#if board.chosen.length && !sketch.busy && !sketch.frame && !writing && style.tool === 'select'}
+      {#if board.chosen.length && !sketch.busy && !sketch.frame && !board.writing && style.tool === 'select'}
         <SelectionBar {board} {size} {jobs} onpicture={(item, action) => void work(item, action)} onduplicate={duplicate} />
       {/if}
     </div>
 
+    {#if coming}<p class="bar coming" role="status">{coming === 1 ? t('comingOne') : t('coming', { n: coming })}</p>{/if}
     {#if dropping}<div class="drop"><strong class="bar">{t('drop')}</strong></div>{/if}
   </div>
   {#if web}<WebPanel onclose={() => { web = false; stage.focus(); }} />{/if}
@@ -472,6 +491,7 @@
   .title input:focus { outline: none; background: var(--press); }
   .title input::placeholder { color: var(--muted); }
   small { min-width: 13ch; padding-right: 8px; color: var(--muted); font-size: 12.5px; }
+  small.problem { color: var(--bad); font-weight: 600; }
   .tools { position: absolute; left: 12px; top: 50%; flex-direction: column; translate: 0 -50%; }
   .desk .tools hr { width: auto; height: 1px; margin: 5px 4px; }
   .tools :global(.on) { background: var(--accent); color: var(--on-accent); }
@@ -487,14 +507,19 @@
   .papers .glass { background-image: linear-gradient(135deg, rgb(var(--accent-rgb) / 0.6), transparent 60%, rgb(var(--accent2-rgb) / 0.5)); }
   .papers .blueprint { background-image: linear-gradient(rgb(255 255 255 / 0.25) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.25) 1px, transparent 1px); background-size: 8px 8px; }
   .papers .dots { background-image: radial-gradient(circle, var(--c) 0.8px, transparent 1.2px); background-size: 7px 7px; }
-  .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 0 90px; text-align: center; pointer-events: none; opacity: 0.8; }
+  .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 0 90px; text-align: center; pointer-events: none; }
+  .empty > :not(.bar) { opacity: 0.8; }
   .empty strong { font: 650 22px/1.3 var(--font-display); }
   .empty p { max-width: 44ch; text-wrap: balance; }
+  .desk .empty .bar { margin-top: 12px; gap: 4px; }
+  /* Most pictures are in before anybody could read it. */
+  .desk .coming { position: absolute; top: 66px; left: 50%; padding: 9px 16px; font-weight: 600; translate: -50%; animation: appear 0.2s 0.4s backwards; }
+  @keyframes appear { from { opacity: 0; } }
   .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .drop { position: absolute; inset: 10px; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--r-tile); background: rgb(var(--accent-rgb) / 0.14); pointer-events: none; }
   .desk .drop strong { padding: 12px 22px; font: 650 18px/1.3 var(--font-display); }
   @container desk (max-width: 760px) {
     .styles { bottom: 66px; }
-    small { display: none; }
+    small:not(.problem) { display: none; }
   }
 </style>

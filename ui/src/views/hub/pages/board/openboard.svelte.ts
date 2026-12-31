@@ -1,10 +1,12 @@
 // An open board: its items, the way back, and saving.
-import { attempt, toast } from '$lib/components/toast.svelte';
+import { toast } from '$lib/components/toast.svelte';
 import { call } from '$lib/ipc';
 import { translator } from '$lib/state/i18n.svelte';
+import { Draft, draftKey, RETRY_MS, unsaved } from '$lib/state/unsaved.svelte';
 import type { BoardDoc, BoardItem, BoardPaper } from '$lib/types';
 import type { View } from './geometry';
 import { cleanItems, MAX_ITEMS } from './items';
+import type { TextItem } from './text';
 
 const t = translator({ full: ['Mehr als {n} Dinge passen nicht auf eine Pinnwand.', 'A board holds at most {n} things.'] });
 
@@ -13,8 +15,6 @@ const SAVE_MS = 900;
 const MAX_WAIT_MS = 6000;
 /** Looking around is no reason to hurry. */
 const VIEW_MS = 4000;
-/** Longer than an error message stays, so a full disk does not pile them up. */
-const RETRY_MS = 10_000;
 const PREVIEW_MS = 20_000;
 const MAX_STEPS = 200;
 /** Steps with the same name that follow each other this quickly count as one, for example arrow keys. */
@@ -23,11 +23,17 @@ const SERIES_MS = 900;
 /** Items are replaced and never changed in place, so a step of the history only keeps the old list. */
 interface Step { items: BoardItem[]; selected: ReadonlySet<string> }
 
-/** Boards that are closed but still being saved. The list and the next board wait for them. */
-let closing: Promise<unknown> = Promise.resolve();
-export const closed = (): Promise<unknown> => closing;
+/** Saves the list and the next board have to wait for, for example that of the board just closed. */
+let pending: Promise<unknown> = Promise.resolve();
+export const closed = (): Promise<unknown> => pending;
+export function follow<T>(save: Promise<T>): Promise<T> {
+  // One that fails must not keep the other boards from opening.
+  pending = Promise.allSettled([pending, save]);
+  return save;
+}
 
-export class OpenBoard {
+export class OpenBoard extends Draft {
+  readonly kind = 'board';
   readonly id: string;
   name = $state('');
   paper = $state<BoardPaper>('glass');
@@ -35,20 +41,25 @@ export class OpenBoard {
   items = $state.raw<BoardItem[]>([]);
   selected = $state.raw<ReadonlySet<string>>(new Set());
   view = $state.raw<View>({ x: 0, y: 0, zoom: 1 });
-  /** True until everything is on the disk. */
-  dirty = $state(false);
-  /** Draws the small picture for the list. */
-  draw: () => string = () => '';
+  /** Id of the text that is being written. */
+  writing = $state<string>();
+  /** Draws the small picture for the list. Undefined while the photos it needs are still loading. */
+  draw: () => string | undefined = () => undefined;
 
   readonly chosen = $derived(this.items.filter((item) => this.selected.has(item.id)));
   #past = $state.raw<Step[]>([]);
   #future = $state.raw<Step[]>([]);
-  readonly canUndo = $derived(this.#past.length > 0);
-  readonly canRedo = $derived(this.#future.length > 0);
+  /** The board before the open text. Everything since then becomes one step when the text is closed. */
+  #beforeWriting = $state.raw<Step>();
+  readonly #written = $derived(this.#beforeWriting !== undefined && this.#beforeWriting.items !== this.items);
+  readonly canUndo = $derived(this.#past.length > 0 || this.#written);
+  readonly canRedo = $derived(this.#future.length > 0 && !this.#written);
 
   #series = { name: '', at: 0 };
   readonly #createdAt: number;
   #preview: string;
+  /** What the preview shows. */
+  #drawn: { items?: BoardItem[]; paper?: BoardPaper } = {};
   #drawnAt = 0;
   /** Counts changes, so a save knows whether something was added meanwhile. */
   #version = 0;
@@ -57,9 +68,9 @@ export class OpenBoard {
   #running: Promise<void> | undefined;
   /** Someone waits for the save, so it goes on until nothing is left. */
   #urgent = false;
-  #closed = false;
 
   constructor(doc: BoardDoc) {
+    super();
     this.id = doc.id;
     this.name = doc.name;
     this.paper = doc.paper;
@@ -67,6 +78,32 @@ export class OpenBoard {
     this.view = { ...doc.view };
     this.#createdAt = doc.createdAt;
     this.#preview = doc.preview;
+    if (doc.preview) this.#drawn = { items: this.items, paper: this.paper };
+  }
+
+  /** The board of that name if it was left before it could be saved. */
+  static kept(id: string): OpenBoard | undefined {
+    const draft = unsaved.get(draftKey('board', id));
+    return draft instanceof OpenBoard ? draft : undefined;
+  }
+  /** Goes on with a board that is not saved yet, or loads it. */
+  static async open(id: string): Promise<OpenBoard> {
+    const kept = OpenBoard.kept(id);
+    if (kept) {
+      kept.place = 'open';
+      return kept;
+    }
+    await closed();
+    return new OpenBoard(await call('board_load', { id }));
+  }
+
+  get title(): string {
+    return this.name;
+  }
+  /** As it would be saved right now. */
+  get doc(): BoardDoc {
+    const { id, name, paper, view, items } = this;
+    return { id, name, paper, createdAt: this.#createdAt, updatedAt: 0, preview: this.#preview, view, items };
   }
 
   // Changes -------------------------------------------------------------------
@@ -104,12 +141,15 @@ export class OpenBoard {
     this.commit(before, series);
   }
 
+  #hasSpace(count: number): boolean {
+    const fits = this.items.length + count <= MAX_ITEMS;
+    if (!fits) toast(t('full', { n: MAX_ITEMS }), { tone: 'error' });
+    return fits;
+  }
+
   /** Puts something new on top and selects it. */
   add(items: BoardItem[]): boolean {
-    if (this.items.length + items.length > MAX_ITEMS) {
-      toast(t('full', { n: MAX_ITEMS }), { tone: 'error' });
-      return false;
-    }
+    if (!this.#hasSpace(items.length)) return false;
     this.change([...this.items, ...items], items.map((item) => item.id));
     return true;
   }
@@ -117,7 +157,32 @@ export class OpenBoard {
   /** Replaces single items, wherever they are now. */
   replace(changed: BoardItem[], series = ''): void {
     const byId = new Map(changed.map((item) => [item.id, item]));
-    this.change(this.items.map((item) => byId.get(item.id) ?? item), this.selected, series);
+    const items = this.items.map((item) => byId.get(item.id) ?? item);
+    // The look of the open text belongs to its step.
+    if (this.writing && changed.every((item) => item.id === this.writing)) this.show(items);
+    else this.change(items, this.selected, series);
+  }
+
+  /** Opens a text for writing, and puts it on the board if it is new. */
+  write(item: TextItem): void {
+    this.finishWriting();
+    const isNew = !this.items.some((other) => other.id === item.id);
+    if (isNew && !this.#hasSpace(1)) return;
+    this.#beforeWriting = this.mark();
+    if (isNew) this.show([...this.items, item]);
+    this.select([item.id]);
+    this.writing = item.id;
+  }
+  /** Turns the open text into a step. Has to come before every other step, or they would end up in the wrong order. */
+  finishWriting(): void {
+    const before = this.#beforeWriting;
+    const item = this.items.find((other) => other.id === this.writing);
+    this.writing = this.#beforeWriting = undefined;
+    if (!before) return;
+    // An empty text could never be found again. An empty note is still a note.
+    if (item?.type === 'text' && !item.text.trim()) this.show(this.items.filter((other) => other !== item));
+    if (this.items.length === before.items.length && this.items.every((other, i) => other === before.items[i])) this.items = before.items;
+    this.commit(before);
   }
 
   removeChosen(): void {
@@ -137,6 +202,11 @@ export class OpenBoard {
     this.#travel('redo');
   }
   #travel(way: 'undo' | 'redo'): void {
+    const written = this.#written;
+    const past = this.#past;
+    this.finishWriting();
+    // The open text was empty or as before, so closing it was all there is to take back.
+    if (written && past === this.#past) return;
     const target = (way === 'undo' ? this.#past : this.#future).at(-1);
     if (!target) return;
     const here = this.mark();
@@ -164,13 +234,14 @@ export class OpenBoard {
   // Saving --------------------------------------------------------------------
 
   #touch(ms: number): void {
-    // Anything later would overwrite what the next one who opens this board does.
-    if (this.#closed) return;
+    // Once it is closed and saved, anything later would overwrite what the next one who opens this board does.
+    if (this.place !== 'open' && !this.dirty) return;
     this.#version++;
     const now = Date.now();
     if (!this.dirty) this.#waitingSince = now;
-    this.dirty = true;
-    if (ms === VIEW_MS && this.#timer) return;
+    this.touched();
+    // After a failure the next attempt is already planned. Trying with every change would pile up messages.
+    if ((ms === VIEW_MS || this.problem) && this.#timer) return;
     this.#later(Math.min(ms, Math.max(0, this.#waitingSince + MAX_WAIT_MS - now)));
   }
 
@@ -194,31 +265,50 @@ export class OpenBoard {
     }));
   }
 
-  /** Saves for the last time. */
+  /** Its editor is gone. What cannot be saved is tried again later. */
   close(): Promise<void> {
-    this.#closed = true;
-    const last = this.flush();
-    closing = Promise.all([closing, last]);
-    return last;
+    this.finishWriting();
+    // Only the editor can draw. The list should not show an older state than the board has.
+    if (this.#redraw()) this.#touch(SAVE_MS);
+    this.draw = () => undefined;
+    this.place = 'left';
+    return follow(this.flush());
+  }
+
+  discard(): void {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.settled();
+  }
+
+  /** Renews the preview when it shows something else than the board. Returns whether it did. */
+  #redraw(): boolean {
+    if (this.#drawn.items === this.items && this.#drawn.paper === this.paper) return false;
+    try {
+      const preview = this.draw();
+      if (preview === undefined) return false;
+      this.#preview = preview;
+    } catch (e) {
+      // Saving is more important than the picture.
+      console.error('preview', e);
+      return false;
+    }
+    this.#drawn = { items: this.items, paper: this.paper };
+    this.#drawnAt = Date.now();
+    return true;
   }
 
   async #save(): Promise<void> {
     while (this.dirty) {
       const version = this.#version;
-      if (this.#urgent || Date.now() - this.#drawnAt > PREVIEW_MS) {
-        this.#preview = this.draw();
-        this.#drawnAt = Date.now();
-      }
-      const doc: BoardDoc = {
-        id: this.id, name: this.name, paper: this.paper, createdAt: this.#createdAt, updatedAt: 0, preview: this.#preview, view: this.view, items: this.items,
-      };
-      const saved = await attempt(() => call('board_save', { doc }));
-      if (!saved) {
-        if (!this.#closed) this.#later(RETRY_MS);
-        return;
-      }
+      if (this.#urgent || Date.now() - this.#drawnAt > PREVIEW_MS) this.#redraw();
+      const { doc } = this;
+      const saved = await this.try(() => call('board_save', { doc }));
+      // Thrown away meanwhile.
+      if (!this.dirty) return;
+      if (!saved) return this.#later(RETRY_MS);
       this.#waitingSince = Date.now();
-      if (version === this.#version) this.dirty = false;
+      if (version === this.#version) this.settled();
       // Changes made meanwhile get their own quiet moment.
       else if (!this.#urgent) return this.#later(SAVE_MS);
     }

@@ -4,7 +4,6 @@
   import { translator } from '$lib/state/i18n.svelte';
   import type { Note } from '$lib/types';
   import { NoteDraft } from '$lib/widgets/kinds/Note.svelte';
-  import { beforeClose } from '../../state/closing';
 
   interface Props {
     note: Note;
@@ -16,15 +15,13 @@
   let { note, onend, ondiscard }: Props = $props();
   const t = translator({ title: ['Titel des Plans', 'Title of the plan'], what: ['Was steht an?', 'What is coming up?'] });
 
-  const draft = new NoteDraft(untrack(() => note));
+  const draft = untrack(() => NoteDraft.open(note));
   let input: HTMLInputElement;
   $effect(() => {
     input.focus();
-    const stop = beforeClose(() => draft.flush());
-    return () => {
-      stop();
-      void draft.close();
-    };
+    // Another editor of the same note closes only after this one was created.
+    draft.place = 'open';
+    return () => void draft.close();
   });
 
   /** The field stays open until the title is saved. */
@@ -36,8 +33,11 @@
     if (e.key !== 'Enter' && e.key !== 'Escape') return;
     // The card has the focus next and must not take this key as a click.
     e.preventDefault();
-    if (e.key === 'Escape' && !draft.note.title.trim()) ondiscard();
-    else void finish(true);
+    if (e.key === 'Escape' && !draft.note.title.trim()) {
+      // A save would bring the deleted plan back.
+      draft.discard();
+      ondiscard();
+    } else void finish(true);
   }
 </script>
 

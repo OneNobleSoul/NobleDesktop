@@ -3,9 +3,11 @@
   import Minus from '@lucide/svelte/icons/minus';
   import Square from '@lucide/svelte/icons/square';
   import X from '@lucide/svelte/icons/x';
-  import { isTauri } from '$lib/ipc';
+  import { call, isTauri } from '$lib/ipc';
   import { translator } from '$lib/state/i18n.svelte';
+  import { unsaved } from '$lib/state/unsaved.svelte';
   import { finishWork } from './state/closing';
+  import { hub } from './state/hub.svelte';
 
   const t = translator({
     minimize: ['Minimieren', 'Minimise'],
@@ -34,10 +36,18 @@
       stop?.();
     };
   });
+  async function closing(e: { preventDefault: () => void }): Promise<void> {
+    await finishWork();
+    if (!unsaved.size) return;
+    e.preventDefault();
+    hub.closing = true;
+    // Otherwise the app takes this page for crashed and removes the window.
+    void call('hub_stays').catch((error: unknown) => console.error('hub_stays', error));
+  }
   // Also covers Alt+F4, which takes no focus away from a text field first.
   $effect(() => {
     if (!isTauri) return;
-    const listening = frame().then((w) => w.onCloseRequested(finishWork));
+    const listening = frame().then((w) => w.onCloseRequested(closing));
     return () => void listening.then((stop) => stop());
   });
 </script>

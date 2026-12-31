@@ -14,6 +14,12 @@
   /** Monday of the open week. Null follows the calendar. */
   let monday = $state<string | null>(null);
 
+  $effect(() => {
+    if (hub.note === null) return;
+    selected = hub.note;
+    hub.note = null;
+  });
+
   function show(id: string): void {
     selected = id;
     hub.tabs.notes = 'write';

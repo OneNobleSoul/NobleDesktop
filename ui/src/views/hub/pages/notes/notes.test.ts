@@ -2,9 +2,11 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toasts } from '$lib/components/toast.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
+import { unsaved } from '$lib/state/unsaved.svelte';
 import type { Note } from '$lib/types';
 import NoteWidget, { NoteDraft } from '$lib/widgets/kinds/Note.svelte';
 import { finishWork } from '../../state/closing';
+import { open } from '../../state/hub.svelte';
 import Notes from './Notes.svelte';
 
 /** Stored notes. Saving merges the given fields and sets the time, like the backend does. */
@@ -71,6 +73,7 @@ beforeEach(() => {
   // The list outlives a test, so the time has to go on.
   Object.assign(disk, { notes: [note('a', { updatedAt: ++disk.time })], fails: false, slow: undefined, sent: [], removed: [] });
   disk.listeners.clear();
+  unsaved.clear();
   toasts.length = 0;
 });
 afterEach(() => vi.useRealTimers());
@@ -130,7 +133,7 @@ describe('NoteDraft', () => {
     expect(draft.note.body).toBe('zwei');
   });
 
-  it('tries again after a failure and stops when it is closed', async () => {
+  it('tries again after a failure, also when it is closed', async () => {
     disk.fails = true;
     const draft = new NoteDraft(note('a'));
     draft.change({ title: 'Neu' });
@@ -144,11 +147,50 @@ describe('NoteDraft', () => {
     expect(draft.dirty).toBe(false);
 
     disk.fails = true;
-    draft.change({ body: 'zu spät' });
+    draft.change({ body: 'gerade noch' });
     await draft.close();
+    expect(draft.dirty).toBe(true);
+    // Whoever opens the note again goes on with it.
+    expect(NoteDraft.open(note('a'))).toBe(draft);
+    await draft.close();
+    disk.fails = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(disk.notes[0]!.body).toBe('gerade noch');
+    expect(NoteDraft.open(disk.notes[0]!)).not.toBe(draft);
     const { length } = disk.sent;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(disk.sent).toHaveLength(length);
+  });
+
+  it('waits for the next attempt while saving fails, instead of trying with every letter', async () => {
+    disk.fails = true;
+    const draft = new NoteDraft(note('a'));
+    for (const body of ['n', 'ne', 'neu']) {
+      draft.change({ body });
+      await vi.advanceTimersByTimeAsync(600);
+    }
+    expect(disk.sent).toHaveLength(1);
+    expect(toasts).toHaveLength(1);
+    disk.fails = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(disk.notes[0]!.body).toBe('neu');
+  });
+
+  it('forgets what was thrown away, also in the middle of a save', async () => {
+    let release!: () => void;
+    disk.slow = new Promise((r) => (release = r));
+    disk.fails = true;
+    const draft = new NoteDraft(note('a'));
+    draft.change({ body: 'neu' });
+    const saving = draft.close();
+    draft.discard();
+    // What is shown is what the backend has.
+    expect(draft.note.body).toBe(note('a').body);
+    release();
+    await saving;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(disk.sent).toHaveLength(1);
+    expect(unsaved.size).toBe(0);
   });
 
   it('waits for a running save before the note is deleted', async () => {
@@ -223,12 +265,35 @@ describe('notes page', () => {
     await vi.advanceTimersByTimeAsync(500);
     button('Notiz löschen').click();
     await settle();
-    expect(field('.bar > span').textContent).toBe('Wird gesichert');
+    expect(field('.bar > span').textContent).toBe('Nicht gesichert');
     disk.fails = false;
     await vi.advanceTimersByTimeAsync(10_000);
     flushSync();
     expect(disk.notes[0]!.body).toBe('WICHTIG');
     expect(field('.bar > span').textContent).toBe('Gesichert');
+  });
+
+  it('keeps the text of a note that was left before it could be saved', async () => {
+    disk.notes.push(note('b', { title: 'Andere', updatedAt: ++disk.time }));
+    disk.listeners.forEach((fn) => fn());
+    await settle();
+    const row = (title: string) => [...document.querySelectorAll<HTMLElement>('.side li button')].find((b) => b.textContent!.includes(title))!;
+    row('Alt').click();
+    flushSync();
+    disk.fails = true;
+    type('textarea', 'WICHTIG');
+    row('Andere').click();
+    await settle();
+    expect(unsaved.get('note a')).toMatchObject({ place: 'left', problem: 'disk is full', title: 'Alt' });
+    // The question of the hub leads back like this.
+    open('notes', { tab: 'write', note: 'a' });
+    flushSync();
+    expect(field('textarea').value).toBe('WICHTIG');
+    expect(field('.bar > span').textContent).toBe('Nicht gesichert');
+    disk.fails = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(disk.notes.find((n) => n.id === 'a')!.body).toBe('WICHTIG');
+    expect(unsaved.size).toBe(0);
   });
 
   it('keeps an edited note open when it moves down the list', async () => {

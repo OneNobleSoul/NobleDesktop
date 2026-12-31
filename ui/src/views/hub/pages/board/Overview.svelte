@@ -10,11 +10,12 @@
   import { call } from '$lib/ipc';
   import { app, enabled } from '$lib/state/app.svelte';
   import { formatDate, translator } from '$lib/state/i18n.svelte';
+  import { unsaved } from '$lib/state/unsaved.svelte';
   import type { BoardDoc, BoardInfo } from '$lib/types';
   import Confirm from '../../parts/Confirm.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Page from '../../parts/Page.svelte';
-  import { closed } from './openboard.svelte';
+  import { closed, follow, OpenBoard } from './openboard.svelte';
   import { paperStyle } from './ink';
 
   interface Props { onopen: (id: string) => void }
@@ -22,7 +23,7 @@
   const t = translator({
     title: ['Pinnwand', 'Board'],
     lead: ['Sammle Bilder, zeichne und hefte Ideen an. Alles bleibt auf deinem PC.', 'Collect pictures, draw and pin ideas. Everything stays on your PC.'],
-    new: ['Neue Pinnwand', 'New board'], newName: ['Pinnwand vom {day}', 'Board from {day}'], unnamed: ['Ohne Namen', 'Untitled'],
+    new: ['Neue Pinnwand', 'New board'], newName: ['Pinnwand vom {day}', 'Board from {day}'], unnamed: ['Ohne Namen', 'Untitled'], unsaved: ['Nicht gesichert', 'Not saved'],
     open: ['{name} öffnen', 'Open {name}'], name: ['Name der Pinnwand', 'Name of the board'],
     rename: ['{name} umbenennen', 'Rename {name}'], remove: ['{name} löschen', 'Delete {name}'], removed: ['Pinnwand gelöscht', 'Board deleted'], undo: ['Rückgängig', 'Undo'],
     empty: ['Noch keine Pinnwand', 'No board yet'],
@@ -37,7 +38,7 @@
   let renaming = $state('');
   let broken = $state('');
   let field = $state<HTMLInputElement>();
-  const nameOf = (info: BoardInfo) => info.name || t('unnamed');
+  const nameOf = (info: BoardInfo) => (OpenBoard.kept(info.id) ?? info).name || t('unnamed');
 
   async function load(): Promise<void> {
     error = '';
@@ -49,7 +50,13 @@
       error = translated(message) ?? message;
     }
   }
-  void load();
+  /** Boards that were left and cannot be saved at the moment. */
+  const failing = $derived([...unsaved.values()].some((draft) => draft.kind === 'board' && draft.problem));
+  $effect(() => {
+    // Again as soon as they are on the disk after all.
+    void failing;
+    void load();
+  });
 
   const save = (doc: BoardDoc) => attempt(() => call('board_save', { doc }));
 
@@ -66,20 +73,28 @@
   async function rename(info: BoardInfo, name: string): Promise<void> {
     if (renaming !== info.id) return;
     renaming = '';
-    if (name.trim() === info.name) return;
-    const doc = await attempt(() => call('board_load', { id: info.id }));
-    if (doc && (await save({ ...doc, name }))) await load();
+    const kept = OpenBoard.kept(info.id);
+    if (name.trim() === (kept ?? info).name) return;
+    if (kept) return kept.rename(name);
+    const renamed = await follow(attempt(async () => call('board_save', { doc: { ...(await call('board_load', { id: info.id })), name } })));
+    // The board stays where it is, or it would slip away below the pointer that is about to open it.
+    if (renamed) boards = boards?.map((other) => (other.id === info.id ? renamed : other));
   }
   async function remove(info: BoardInfo): Promise<void> {
+    const kept = OpenBoard.kept(info.id);
+    // A save under way would bring it back.
+    await kept?.flush();
     // Loaded first, so that it can be put back.
-    const doc = await call('board_load', { id: info.id }).catch(() => undefined);
+    const doc = kept?.dirty ? kept.doc : await call('board_load', { id: info.id }).catch(() => undefined);
     if (!doc) broken = info.id;
     else if (await erase(info.id)) toast(t('removed'), { action: { label: t('undo'), run: () => void save(doc).then(load) } });
   }
   async function erase(id: string): Promise<boolean> {
     const done = await attempt(() => call('board_delete', { id }).then(() => true));
-    if (done) boards = boards?.filter((info) => info.id !== id);
-    return done ?? false;
+    if (!done) return false;
+    OpenBoard.kept(id)?.discard();
+    boards = boards?.filter((info) => info.id !== id);
+    return true;
   }
 </script>
 
@@ -104,12 +119,13 @@
           <div class="foot">
             {#if renaming === info.id}
               <input
-                bind:this={field} value={info.name} aria-label={t('name')} maxlength={80} spellcheck="false" onblur={(e) => void rename(info, e.currentTarget.value)}
+                bind:this={field} value={(OpenBoard.kept(info.id) ?? info).name} aria-label={t('name')} maxlength={80} spellcheck="false" onblur={(e) => void rename(info, e.currentTarget.value)}
                 onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') renaming = ''; }}
               />
             {:else}
               <strong>{nameOf(info)}</strong>
-              {#if info.updatedAt}<small>{formatDate(info.updatedAt, { day: 'numeric', month: 'short' })}</small>{/if}
+              {#if OpenBoard.kept(info.id)?.problem}<small class="problem">{t('unsaved')}</small>
+              {:else if info.updatedAt}<small>{formatDate(info.updatedAt, { day: 'numeric', month: 'short' })}</small>{/if}
               <span>
                 <IconButton label={t('rename', { name: nameOf(info) })} size={28} onclick={() => void startRename(info.id)}><Pencil /></IconButton>
                 <IconButton label={t('remove', { name: nameOf(info) })} size={28} onclick={() => void remove(info)}><Trash2 /></IconButton>
@@ -137,6 +153,7 @@
   .foot { display: flex; align-items: center; gap: 8px; height: 30px; padding-left: 2px; }
   strong { overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
   small { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .problem { color: var(--bad); font-weight: 600; }
   span { display: none; margin-left: auto; }
   li:hover span, li:focus-within span { display: flex; }
   li:hover small, li:focus-within small { display: none; }

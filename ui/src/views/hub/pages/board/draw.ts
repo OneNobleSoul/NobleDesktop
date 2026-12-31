@@ -1,6 +1,6 @@
 // Outlines of drawn things, and the board as one picture for the export and the list.
 import type { BoardItem } from '$lib/types';
-import { around, boxOf, center, grow, isImage, type Box, type ShapeItem, type Size } from './geometry';
+import { around, boxOf, center, grow, isImage, type Box, type ImageItem, type ShapeItem, type Size } from './geometry';
 import { FILL, gridStep, lineColor, noteColor, NOTE_TEXT, type PaperStyle, type Tone } from './ink';
 import { strokePath, type StrokePath } from './stroke';
 import { fontOf, layoutOf, LINE, type TextItem } from './text';
@@ -160,10 +160,17 @@ const PREVIEW: Size = { w: 480, h: 300 };
 /** Smaller pictures only appear as an area. Hardly anybody could tell the difference at this size. */
 const PREVIEW_PICTURES = 48;
 
-/** Small picture for the list. */
-export function drawPreview(items: BoardItem[], paper: PaperStyle, shown: (id: string) => CanvasImageSource | undefined): string {
+/** Small picture for the list. Undefined as long as `shown` answers that a photo it needs is still loading. */
+export function drawPreview(items: BoardItem[], paper: PaperStyle, shown: (item: ImageItem) => CanvasImageSource | 'loading' | undefined): string | undefined {
   const content = around(items.map(boxOf));
   if (!content) return '';
+  const large = items.filter(isImage).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, PREVIEW_PICTURES);
+  const photos = new Map<string, CanvasImageSource | undefined>();
+  for (const item of large) {
+    const photo = shown(item);
+    if (photo === 'loading') return undefined;
+    photos.set(item.id, photo);
+  }
   const free = Math.max(content.w / PREVIEW.w, content.h / PREVIEW.h) * 24;
   // A single note should not look like a poster.
   const [w, h] = [Math.max(content.w + 2 * free, 640), Math.max(content.h + 2 * free, 400)];
@@ -171,7 +178,6 @@ export function drawPreview(items: BoardItem[], paper: PaperStyle, shown: (id: s
   const { ctx, scale } = prepare({ x: middle.x - w / 2, y: middle.y - h / 2, w, h }, PREVIEW.w, PREVIEW.h);
   const visible = { x: middle.x - PREVIEW.w / scale / 2, y: middle.y - PREVIEW.h / scale / 2, w: PREVIEW.w / scale, h: PREVIEW.h / scale };
   drawPaper(ctx, visible, scale, paper);
-  const large = new Set(items.filter(isImage).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, PREVIEW_PICTURES).map((item) => item.id));
-  for (const item of items) drawItem(ctx, item, paper.tone, scale, large.has(item.id) ? shown(item.id) : undefined);
+  for (const item of items) drawItem(ctx, item, paper.tone, scale, photos.get(item.id));
   return ctx.canvas.toDataURL('image/webp', 0.8);
 }

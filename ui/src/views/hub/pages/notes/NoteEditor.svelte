@@ -14,7 +14,6 @@
   import { translator } from '$lib/state/i18n.svelte';
   import type { Note } from '$lib/types';
   import { NoteDraft } from '$lib/widgets/kinds/Note.svelte';
-  import { beforeClose } from '../../state/closing';
   import { reducedMotion } from '../../state/visuals.svelte';
   import Cover from './Cover.svelte';
   import CoverPicker from './CoverPicker.svelte';
@@ -41,11 +40,11 @@
     pin: ['Anheften', 'Pin'], unpin: ['Lösen', 'Unpin'], remove: ['Notiz löschen', 'Delete note'],
     look: ['Bild und Farbe', 'Picture and colour'],
     gone: ['Dieses Bild gibt es nicht mehr. Unter „Bild und Farbe“ kannst du ein neues wählen.', 'This picture no longer exists. You can choose a new one under “Picture and colour”.'],
-    saved: ['Gesichert', 'Saved'], saving: ['Wird gesichert', 'Saving'],
+    saved: ['Gesichert', 'Saved'], saving: ['Wird gesichert', 'Saving'], unsaved: ['Nicht gesichert', 'Not saved'],
   });
 
   // The parent creates a new editor for every note.
-  const draft = new NoteDraft(untrack(() => note));
+  const draft = untrack(() => NoteDraft.open(note));
   const current = $derived(draft.note);
   const change = (part: Partial<Note>) => {
     draft.change(part);
@@ -59,11 +58,9 @@
 
   $effect(() => draft.take(note));
   $effect(() => {
-    const stop = beforeClose(() => draft.flush());
-    return () => {
-      stop();
-      void draft.close();
-    };
+    // Another editor of the same note closes only after this one was created.
+    draft.place = 'open';
+    return () => void draft.close();
   });
   async function remove(): Promise<void> {
     await draft.pause();
@@ -102,7 +99,7 @@
     {#if view === 'write'}
       <div class="marks">{#each marks as m (m.id)}<IconButton label={t(m.id)} onclick={() => void format(m)}><m.icon /></IconButton>{/each}</div>
     {/if}
-    <span aria-live="polite">{t(draft.dirty ? 'saving' : 'saved')}</span>
+    <span class={{ problem: draft.problem }} aria-live="polite" title={draft.problem}>{t(draft.problem ? 'unsaved' : draft.dirty ? 'saving' : 'saved')}</span>
     <IconButton label={t(current.pinned ? 'unpin' : 'pin')} active={current.pinned} aria-pressed={current.pinned} onclick={() => change({ pinned: !current.pinned })}><Pin /></IconButton>
     <IconButton label={t('remove')} onclick={() => void remove()}><Trash2 /></IconButton>
   </div>
@@ -131,6 +128,7 @@
   .bar { display: flex; align-items: center; gap: 14px; width: 100%; max-width: calc(760px + 2 * var(--side)); margin: 0 auto; padding: 16px calc(var(--side) - 8px) 12px var(--side); }
   .marks { display: flex; }
   .bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 13px; text-align: right; white-space: nowrap; }
+  .bar .problem { color: var(--bad); font-weight: 600; }
   .sheet { display: flex; flex-direction: column; min-height: 0; padding: 4px var(--side) 0; overflow-y: auto; }
   .sheet > :global(*) { flex: none; width: 100%; max-width: 760px; margin-inline: auto; }
   .banner { position: relative; height: clamp(110px, 20vh, 200px); margin-bottom: 20px; border-radius: var(--r-tile); overflow: hidden; }

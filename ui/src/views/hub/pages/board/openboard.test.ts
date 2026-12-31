@@ -1,14 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toasts } from '$lib/components/toast.svelte';
+import { unsaved } from '$lib/state/unsaved.svelte';
 import type { BoardDoc, BoardItem } from '$lib/types';
-import { closed, OpenBoard } from './openboard.svelte';
+import { drawPreview } from './draw';
+import { paperStyle } from './ink';
+import { closed, follow, OpenBoard } from './openboard.svelte';
 import { drawStroke, erase, pick, Sketch, type Pointer } from './gestures.svelte';
 import { MAX_ITEMS, MAX_POINTS } from './items';
 import { EVEN } from './stroke';
+import type { TextItem } from './text';
 
 const disk = vi.hoisted(() => ({ saved: [] as BoardDoc[], fails: false, wait: undefined as Promise<void> | undefined }));
 vi.mock('$lib/ipc', async (original) => ({
   ...(await original<typeof import('$lib/ipc')>()),
   call: async (name: string, args: { doc: BoardDoc }) => {
+    if (name === 'board_load') return { ...disk.saved.at(-1)!, name: 'from the disk' };
     if (name !== 'board_save') throw new Error(`unexpected ${name}`);
     await disk.wait;
     if (disk.fails) throw new Error('disk full');
@@ -21,10 +27,15 @@ const rect = (id: string, x = 0, over: Partial<BoardItem> = {}): BoardItem => ({
 const doc = (items: BoardItem[] = []): BoardDoc => ({ id: 'b', name: 'Test', paper: 'white', createdAt: 5, updatedAt: 6, preview: 'old', view: { x: 0, y: 0, zoom: 1 }, items });
 const at = (x: number, y: number, over: Partial<Pointer> = {}): Pointer => ({ x, y, screen: { x, y }, pressure: EVEN, shift: false, alt: false, ...over });
 const ids = (board: OpenBoard) => board.items.map((item) => item.id);
+const words = (id: string, text: string, over: Partial<TextItem> = {}): TextItem => ({ id, type: 'text', x: 0, y: 200, w: 0, text, color: 'ink', size: 20, ...over }) as TextItem;
+/** What the field on the board does with every letter. */
+const type = (board: OpenBoard, text: string) => board.show(board.items.map((item) => (item.id === board.writing ? ({ ...item, text } as BoardItem) : item)));
 
 beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(disk, { saved: [], fails: false, wait: undefined });
+  unsaved.clear();
+  toasts.length = 0;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -61,6 +72,61 @@ describe('history', () => {
     const board = new OpenBoard(doc(Array.from({ length: MAX_ITEMS }, (_, i) => rect(`i${i}`))));
     expect(board.add([rect('one more')])).toBe(false);
     expect(board.items).toHaveLength(MAX_ITEMS);
+  });
+});
+
+describe('writing', () => {
+  it('is one step, and undo takes it back without losing it', () => {
+    const board = new OpenBoard(doc([rect('a'), words('t', 'Logo?')]));
+    board.replace([rect('a', 5)]);
+    board.write(board.items[1] as TextItem);
+    type(board, 'Logo? Ein langer Satz');
+    board.undo();
+    expect(board.writing).toBeUndefined();
+    expect(board.items).toMatchObject([{ x: 5 }, { text: 'Logo?' }]);
+    board.redo();
+    expect(board.items).toMatchObject([{ x: 5 }, { text: 'Logo? Ein langer Satz' }]);
+    board.undo();
+    board.undo();
+    expect(board.items).toMatchObject([{ x: 0 }, { text: 'Logo?' }]);
+  });
+  it('can be taken back when it is the first thing on the board', () => {
+    const board = new OpenBoard(doc());
+    board.write(words('t', ''));
+    type(board, 'Hallo');
+    expect(board.canUndo).toBe(true);
+    board.undo();
+    expect(ids(board)).toEqual([]);
+    board.redo();
+    expect(board.items).toMatchObject([{ text: 'Hallo' }]);
+  });
+  it('keeps colour and size in the step of the text', () => {
+    const board = new OpenBoard(doc());
+    board.write(words('t', ''));
+    type(board, 'Hallo');
+    board.replace([{ ...(board.items[0] as TextItem), color: 'red' }]);
+    expect(board.writing).toBe('t');
+    type(board, 'Hallo Welt');
+    board.finishWriting();
+    expect(board.items).toMatchObject([{ text: 'Hallo Welt', color: 'red' }]);
+    board.undo();
+    expect(ids(board)).toEqual([]);
+    expect(board.canUndo).toBe(false);
+    board.redo();
+    expect(board.items).toMatchObject([{ text: 'Hallo Welt', color: 'red' }]);
+  });
+  it('leaves nothing behind when nothing was written', () => {
+    const board = new OpenBoard(doc([rect('a')]));
+    board.add([rect('b')]);
+    board.undo();
+    board.write(words('t', ''));
+    // Undo closes the empty text and takes nothing else back.
+    board.undo();
+    expect(ids(board)).toEqual(['a']);
+    expect(board.canUndo).toBe(false);
+    expect(board.canRedo).toBe(true);
+    board.redo();
+    expect(ids(board)).toEqual(['a', 'b']);
   });
 });
 
@@ -113,6 +179,105 @@ describe('saving', () => {
     board.rename('too late');
     await vi.advanceTimersByTimeAsync(20_000);
     expect(disk.saved).toHaveLength(1);
+  });
+  it('keeps a board that was left before it could be saved', async () => {
+    disk.fails = true;
+    const board = new OpenBoard(doc());
+    board.add([rect('a')]);
+    await board.close();
+    expect(unsaved.get('board b')).toMatchObject({ place: 'left', problem: 'disk full' });
+    // Whoever leaves is asked by the hub, so there is no message on top.
+    expect(toasts).toHaveLength(0);
+    const again = await OpenBoard.open('b');
+    expect(again).toBe(board);
+    again.add([rect('c')]);
+    await again.close();
+    disk.fails = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(disk.saved).toMatchObject([{ items: [{ id: 'a' }, { id: 'c' }] }]);
+    expect(unsaved.size).toBe(0);
+    expect((await OpenBoard.open('b')).name).toBe('from the disk');
+  });
+  it('waits for the next attempt while saving fails, instead of trying with every change', async () => {
+    disk.fails = true;
+    const board = new OpenBoard(doc());
+    for (let i = 0; i < 20; i++) {
+      board.rename(`Garten ${i}`);
+      await vi.advanceTimersByTimeAsync(400);
+    }
+    expect(toasts).toHaveLength(1);
+  });
+  it('forgets what was thrown away, also in the middle of a save', async () => {
+    let go = () => {};
+    disk.wait = new Promise((done) => (go = done));
+    disk.fails = true;
+    const board = new OpenBoard(doc());
+    board.add([rect('a')]);
+    const last = board.close();
+    board.discard();
+    go();
+    await last;
+    disk.fails = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(disk.saved).toHaveLength(0);
+    expect(unsaved.size).toBe(0);
+  });
+  it('saves the last change although the page that draws is gone, and lets other boards open', async () => {
+    let go = () => {};
+    disk.wait = new Promise((done) => (go = done));
+    const board = new OpenBoard(doc());
+    let gone = false;
+    board.draw = () => {
+      if (gone) throw new Error('no page');
+      return `${board.items.length} items`;
+    };
+    board.add([rect('a')]);
+    await vi.advanceTimersByTimeAsync(1000);
+    board.add([rect('c')]);
+    const last = board.close();
+    gone = true;
+    go();
+    await last;
+    expect(disk.saved.map((saved) => saved.preview)).toEqual(['1 items', '2 items']);
+    await expect(OpenBoard.open('b')).resolves.toBeDefined();
+  });
+  it('does not keep other boards from opening when something before them fails', async () => {
+    disk.saved.push(doc());
+    await expect(follow(Promise.reject(new Error('no')))).rejects.toThrow();
+    await expect(OpenBoard.open('b')).resolves.toBeDefined();
+  });
+});
+
+describe('preview', () => {
+  it('is drawn when something on the board has changed, not for looking around', async () => {
+    const board = new OpenBoard(doc([rect('a')]));
+    board.draw = vi.fn(() => 'new');
+    board.look({ x: 5, y: 5, zoom: 2 });
+    await board.flush();
+    expect(board.draw).not.toHaveBeenCalled();
+    expect(disk.saved.at(-1)!.preview).toBe('old');
+    board.usePaper('dots');
+    await board.flush();
+    expect(disk.saved.at(-1)!.preview).toBe('new');
+  });
+  it('stays as it is while photos are loading, and is made up for when the board closes', async () => {
+    const board = new OpenBoard(doc([rect('a')]));
+    let preview: string | undefined;
+    board.draw = () => preview;
+    board.add([rect('c')]);
+    await board.flush();
+    expect(disk.saved.at(-1)!.preview).toBe('old');
+    preview = 'new';
+    await board.close();
+    expect(disk.saved.at(-1)!.preview).toBe('new');
+    expect(disk.saved).toHaveLength(2);
+  });
+  it('waits only for the photos it shows', () => {
+    const photo = (id: string, w: number): BoardItem => ({ id, type: 'image', x: 0, y: 0, w, h: w, file: `${id}.png`, source: '' });
+    const paper = paperStyle('white', { scheme: 'light', bg: '#ffffff', surface: '#ffffff', text: '#000000' } as never);
+    const asked = vi.fn((_: { id: string }) => 'loading' as const);
+    expect(drawPreview([photo('small', 10), photo('large', 500)], paper, asked)).toBeUndefined();
+    expect(asked.mock.calls.map(([item]) => item.id)).toEqual(['large']);
   });
 });
 

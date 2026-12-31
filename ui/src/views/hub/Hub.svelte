@@ -8,9 +8,11 @@
   import Backdrop from './Backdrop.svelte';
   import Nav from './Nav.svelte';
   import { isPage, pageDef } from './pages';
+  import { announceDownloads } from './pages/downloads/announce';
   import { hub, open } from './state/hub.svelte';
   import { watchVisuals } from './state/visuals.svelte';
   import TitleBar from './TitleBar.svelte';
+  import Unsaved from './Unsaved.svelte';
 
   const t = translator({
     failed: ['Diese Seite lässt sich gerade nicht laden.', 'This page cannot be loaded right now.'],
@@ -26,7 +28,8 @@
 
   watchWorkArea();
   $effect(watchVisuals);
-  $effect(() => on('hub:page', (id) => open(id)));
+  $effect(announceDownloads);
+  $effect(() => on('hub:page', ({ page, tab }) => open(page, { tab: tab ?? undefined })));
   $effect(() => {
     // A new page starts at the top, unless the search asked for a section.
     if (hub.page && !hub.section) sheet?.scrollTo(0, 0);
@@ -63,6 +66,7 @@
   {:else}
     {#await import('./onboarding/Onboarding.svelte') then { default: Onboarding }}<Onboarding />{/await}
   {/if}
+  <Unsaved />
   <Toaster />
 </div>
 

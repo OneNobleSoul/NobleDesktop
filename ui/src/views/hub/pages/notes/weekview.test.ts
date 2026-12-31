@@ -4,6 +4,7 @@ import { toasts } from '$lib/components/toast.svelte';
 import { defaultSettings } from '$lib/defaults';
 import { app } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
+import { unsaved } from '$lib/state/unsaved.svelte';
 import type { CollectionName, Note } from '$lib/types';
 import { finishWork } from '../../state/closing';
 import { hub } from '../../state/hub.svelte';
@@ -71,6 +72,7 @@ beforeEach(async () => {
     reminders: [],
   };
   toasts.length = 0;
+  unsaved.clear();
   hub.tabs.notes = 'week';
   page = mount(Notes, { target: document.body });
   await settle();
@@ -133,6 +135,22 @@ describe('week', () => {
     await press(title, 'Enter');
     expect(cards('2027-01-02')).toEqual(['Neujahrslauf']);
     expect(document.activeElement).toBe(card(created.id));
+  });
+
+  it('hands an unsaved title over to the editor', async () => {
+    labelled('Plan für Samstag, 2. Januar anlegen').click();
+    await settle();
+    const { id } = disk.lists.notes!.at(-1)!;
+    const title = labelled('Titel des Plans') as HTMLInputElement;
+    title.value = 'Zahnarzt';
+    title.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    disk.fails = true;
+    hub.tabs.notes = 'write';
+    hub.note = id;
+    await settle();
+    expect(document.querySelector<HTMLInputElement>('.sheet input')!.value).toBe('Zahnarzt');
+    // The note is on show, so there is nothing to ask about.
+    expect(unsaved.get(`note ${id}`)!.place).toBe('open');
   });
 
   it('forgets a new plan without a title after Escape', async () => {

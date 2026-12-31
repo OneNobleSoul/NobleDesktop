@@ -26,10 +26,8 @@
     sketch: Sketch;
     /** Last position of the pointer on the board, undefined outside. */
     pointer?: Point;
-    /** Id of the text that is being written. */
-    writing?: string;
   }
-  let { board, pictures, paper, jobs, grabbing, size = $bindable(), sketch, pointer = $bindable(), writing = $bindable() }: Props = $props();
+  let { board, pictures, paper, jobs, grabbing, size = $bindable(), sketch, pointer = $bindable() }: Props = $props();
   const t = translator({
     label: ['Zeichenfläche', 'Canvas'],
     hint: ['Mit Strg und den Pfeiltasten links und rechts wählst du aus, mit den Pfeiltasten verschiebst du.', 'Select with Ctrl and the left and right arrow keys, move with the arrow keys.'],
@@ -85,7 +83,7 @@
       : '',
   );
   const handles = $derived.by(() => {
-    if (style.tool !== 'select' || !all || writing) return [];
+    if (style.tool !== 'select' || !all || board.writing) return [];
     const [w, h] = [all.w * board.view.zoom, all.h * board.view.zoom];
     const only = board.chosen.length === 1 ? board.chosen[0] : undefined;
     return handlesFor(board.chosen)
@@ -97,41 +95,32 @@
 
   // Writing -------------------------------------------------------------------------
 
-  const written = $derived(board.items.find((item): item is TextItem => item.id === writing && isText(item)));
+  const written = $derived(board.items.find((item): item is TextItem => item.id === board.writing && isText(item)));
   const layout = $derived.by(() => {
     void fonts;
     return written ? layoutOf(written) : undefined;
   });
-  let beforeWriting: ReturnType<OpenBoard['mark']> | undefined;
 
-  export async function write(item: TextItem, isNew = false): Promise<void> {
-    beforeWriting = board.mark();
-    if (isNew) board.show([...board.items, item]);
-    board.select([item.id]);
-    writing = item.id;
+  export async function write(item: TextItem): Promise<void> {
+    board.write(item);
     await tick();
     field?.focus({ preventScroll: true });
     field?.setSelectionRange(item.text.length, item.text.length);
   }
-  function finishWriting(refocus = false): void {
-    const item = written;
-    const before = beforeWriting;
-    if (!item || !before) return;
-    writing = beforeWriting = undefined;
-    // An empty text could never be found again. An empty note is still a note.
-    if (item.type === 'text' && !item.text.trim()) board.show(board.items.filter((other) => other.id !== item.id));
-    const isBack = board.items.length === before.items.length && board.items.every((other, i) => other === before.items[i]);
-    if (isBack) board.items = before.items;
-    board.commit(before);
-    if (refocus) focus();
-  }
   function typed(text: string): void {
     board.show(board.items.map((item) => (item === written ? { ...written, text } : item)));
   }
-  $effect(() => {
-    // Undo or another change can take the text away while it is open.
-    if (writing && !written) writing = beforeWriting = undefined;
-  });
+  /** The window can lose the focus while somebody looks something up. The field gets it back afterwards. */
+  function left(): void {
+    if (document.activeElement !== field) board.finishWriting();
+  }
+  function keys(e: KeyboardEvent): void {
+    if (e.key !== 'Escape' && !(e.key === 'Enter' && e.ctrlKey)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    board.finishWriting();
+    focus();
+  }
 
   // Pointer -------------------------------------------------------------------------
 
@@ -179,7 +168,7 @@
 
   function down(e: PointerEvent): void {
     if ((e.target as Element).closest('textarea')) return;
-    if (writing) finishWriting();
+    board.finishWriting();
     focus();
     if (e.pointerType === 'touch') {
       fingers.set(e.pointerId, pointOf(e).screen);
@@ -223,7 +212,7 @@
       const item = wantsText;
       wantsText = undefined;
       style.tool = 'select';
-      void write(item, !board.items.includes(item));
+      void write(item);
     }
   }
   /** Takes back what is going on. Returns whether there was anything. */
@@ -235,11 +224,11 @@
   }
 
   function twice(e: MouseEvent): void {
-    if (style.tool !== 'select' || writing) return;
+    if (style.tool !== 'select' || board.writing) return;
     const p = pointOf(e);
     const item = itemAt(board.items, p, REACH / board.view.zoom);
     if (item && isText(item)) void write(item as TextItem);
-    else if (!item) void write(newText('text', p), true);
+    else if (!item) void write(newText('text', p));
   }
 
   // View ----------------------------------------------------------------------------
@@ -279,7 +268,7 @@
   {#if size.w}
     <div class={['world', { gliding }]} style:transform={camera}>
       {#each items as item (item.id)}
-        <Item {item} tone={paper.tone} {pictures} scale={sharpZoom * dpr} job={jobs.get(item.id)} editing={item.id === writing} {fonts} />
+        <Item {item} tone={paper.tone} {pictures} scale={sharpZoom * dpr} job={jobs.get(item.id)} editing={item.id === board.writing} {fonts} />
       {/each}
       {#if written && layout}
         <textarea
@@ -288,14 +277,13 @@
           style:padding="{layout.padding}px" style:font-family={FAMILY} style:font-size="{written.size}px" style:white-space={written.type === 'text' && !written.w ? 'pre' : 'pre-wrap'}
           style:color={written.type === 'sticky' ? '#23252d' : lineColor(written.color, paper.tone)} style:caret-color={written.type === 'sticky' ? '#23252d' : undefined}
           style:background={written.type === 'sticky' ? noteColor(written.color) : undefined}
-          oninput={(e) => typed(e.currentTarget.value)} onblur={() => finishWriting()}
-          onkeydown={(e) => { if (e.key === 'Escape' || (e.key === 'Enter' && e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); finishWriting(true); } }}
+          oninput={(e) => typed(e.currentTarget.value)} onblur={left} onkeydown={keys}
         ></textarea>
       {/if}
     </div>
   {/if}
 
-  {#if all && !writing}
+  {#if all && !board.writing}
     {const b = $derived(onScreen(all))}
     {#if board.chosen.length > 1 || board.chosen[0]?.type !== 'arrow'}
       <div class="chosen" style:transform="translate({b.x - 1}px, {b.y - 1}px)" style:width="{b.w + 2}px" style:height="{b.h + 2}px"></div>

@@ -154,7 +154,7 @@
     <IconButton label={t('next')} data-turn={1} onclick={() => turn(1)}><ChevronRight /></IconButton>
   </header>
 
-  <div class={['board', { scrolled }]} bind:this={board} onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)}>
+  <div class={['board', { scrolled, blank: free }]} bind:this={board} onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)}>
     {#if problem}<p role="alert">{t('failed', { error: problem })}</p>{/if}
     {#each days as { day, notes: plans, tasks: due, reminders: bells } (day)}
       <section
@@ -219,6 +219,9 @@
   .past b { color: var(--muted); }
   .today, .over { --tint: linear-gradient(rgb(var(--accent-rgb) / 0.09) 0 0); background: var(--tint); }
   section.over { --tint: linear-gradient(rgb(var(--accent-rgb) / 0.17) 0 0); }
+  /* The message in the empty week lies across the column of today. */
+  .blank .today:not(.over) { background: none; }
+  .blank .today h3 { background: var(--tint); }
   .today h3 { color: var(--text); }
   .today b { min-width: 28px; padding: 5px 6px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 16px; text-align: center; }
 
@@ -233,7 +236,7 @@
   .done { color: var(--muted); }
   .done > span { text-decoration: line-through; }
 
-  .free { position: absolute; inset: 40% 0 auto; display: grid; justify-self: center; gap: 4px; padding: 16px 24px; border-radius: var(--r-tile); background: var(--surface); color: var(--muted); text-align: center; pointer-events: none; }
+  .free { position: absolute; inset: 40% 0 auto; display: grid; justify-self: center; gap: 4px; padding: 16px 24px; color: var(--muted); text-align: center; pointer-events: none; }
   .free strong { color: var(--text); font: 650 18px/1.3 var(--font-display); }
 
   .loose { min-width: 0; padding: 8px 28px 14px; box-shadow: inset 0 1px var(--line); transition: background 0.15s; }
