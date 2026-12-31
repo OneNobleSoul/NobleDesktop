@@ -18,6 +18,8 @@ export interface ToolRow {
   /** Text for the clipboard when it differs from the shown value. */
   copy?: string;
   swatch?: string;
+  /** Copied past the clipboard history. */
+  secret?: boolean;
 }
 export interface ToolResult { rows: ToolRow[]; note?: LocalText; error?: LocalText }
 export interface ToolContext { now: number; locale: Locale }
@@ -120,12 +122,12 @@ function json(input: string): ToolResult {
 
 function passwords(input: string): ToolResult {
   const length = Number(input.trim()) || passwordDefaults.length;
-  const make = (label: LocalText, options: Parameters<typeof password>[0]): ToolRow => ({ label, value: password({ length, ...options }) });
+  const make = (label: LocalText, options: Parameters<typeof password>[0]): ToolRow => ({ label, value: password({ length, ...options }), secret: true });
   return {
     rows: [
       make({ de: 'Mit Sonderzeichen', en: 'With symbols' }, {}),
       make({ de: 'Buchstaben und Ziffern', en: 'Letters and digits' }, { symbols: false }),
-      { label: 'PIN', value: password({ length: Math.min(length, 6), lower: false, upper: false, symbols: false, readable: false }) },
+      { label: 'PIN', value: password({ length: Math.min(length, 6), lower: false, upper: false, symbols: false, readable: false }), secret: true },
     ],
     note: { de: `Zufall des Systems, etwa ${passwordBits({ length })} Bit. Nichts davon wird gespeichert.`, en: `Randomness of the system, about ${passwordBits({ length })} bits. Nothing is stored.` },
   };

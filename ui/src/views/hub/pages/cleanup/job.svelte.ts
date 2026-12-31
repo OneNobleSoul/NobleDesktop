@@ -17,13 +17,16 @@ const failed = (e: unknown) => {
   cleanup.error = e instanceof Error ? e.message : String(e);
 };
 
+/** Largest first. Without administrator rights Windows may not even show what a protected folder holds. */
+const listed = (found: CleanupCategory[]) => found.filter((c) => !c.needsAdmin || c.files > 0).sort((a, b) => b.bytes - a.bytes);
+
 export async function scan(): Promise<void> {
   if (cleanup.phase === 'scanning' || cleanup.phase === 'cleaning') return;
   cleanup.phase = 'scanning';
   cleanup.result = null;
   try {
     const found = await call('cleanup_scan');
-    cleanup.categories = found.sort((a, b) => b.bytes - a.bytes);
+    cleanup.categories = listed(found);
     cleanup.chosen = found.filter((c) => c.recommended && c.bytes > 0).map((c) => c.id);
     cleanup.phase = 'ready';
   } catch (e) {
@@ -37,7 +40,7 @@ export async function clean(): Promise<void> {
   try {
     const result = await call('cleanup_run', { ids: cleanup.chosen });
     const found = await call('cleanup_scan');
-    cleanup.categories = found.sort((a, b) => b.bytes - a.bytes);
+    cleanup.categories = listed(found);
     cleanup.chosen = [];
     cleanup.result = result;
     cleanup.phase = 'ready';

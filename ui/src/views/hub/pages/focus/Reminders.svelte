@@ -67,7 +67,7 @@
   const save = (r: Reminder, part: Partial<Reminder>) => void attempt(() => store.save({ ...$state.snapshot(r), ...part }));
   async function remove(r: Reminder): Promise<void> {
     const copy = $state.snapshot(r);
-    await attempt(() => store.remove(r.id));
+    if (!(await attempt(() => store.remove(r.id).then(() => true)))) return;
     toast(t('removed'), { action: { label: t('undo'), run: () => void attempt(() => store.save(copy)) } });
   }
 </script>

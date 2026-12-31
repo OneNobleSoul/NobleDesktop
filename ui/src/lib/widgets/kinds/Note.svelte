@@ -1,13 +1,107 @@
+<script module lang="ts">
+  import { attempt } from '../../components/toast.svelte';
+  import { items } from '../../ipc';
+  import type { Note } from '../../types';
+
+  const SAVE_MS = 500;
+  /** Longer than an error message stays, so a full disk does not pile them up. */
+  const RETRY_MS = 10_000;
+
+  /**
+   * A note while it is written, in this widget or on the notes page of the hub. The other place can
+   * change the same note meanwhile, so only changed fields are sent and newer versions are taken over.
+   */
+  export class NoteDraft {
+    note: Note;
+    /** True until everything typed is on the disk. */
+    dirty = $state(false);
+    /** Fields the backend does not have yet. */
+    #changed: Partial<Note> = {};
+    #running: Promise<void> | undefined;
+    /** Time of the version last loaded or saved here. */
+    #seen: number;
+    #timer: ReturnType<typeof setTimeout> | undefined;
+    #closed = false;
+    #paused = false;
+
+    constructor(note: Note) {
+      this.note = $state.raw(note);
+      this.#seen = note.updatedAt;
+    }
+
+    change(part: Partial<Note>): void {
+      this.note = { ...this.note, ...part };
+      this.#changed = { ...this.#changed, ...part };
+      this.dirty = true;
+      this.#later(SAVE_MS);
+    }
+
+    /** Shows a version saved elsewhere, unless own changes are on their way or the list is older. */
+    take(next: Note): void {
+      if (this.dirty || next.updatedAt <= this.#seen) return;
+      this.#seen = next.updatedAt;
+      this.note = next;
+    }
+
+    /** Saves at once. One save at a time, so that an older text never arrives last. */
+    flush(): Promise<void> {
+      clearTimeout(this.#timer);
+      return (this.#running ??= this.#save().finally(() => (this.#running = undefined)));
+    }
+
+    /** Saves for the last time. Nothing is repeated later, the note may be open elsewhere by then. */
+    close(): Promise<void> {
+      this.#closed = true;
+      return this.flush();
+    }
+
+    /** Stops saving before the note is deleted. A save under way ends first, or it would bring the note back. */
+    async pause(): Promise<void> {
+      this.#paused = true;
+      await this.#running;
+    }
+
+    /** Goes on after the attempt to delete the note. When it is still there, unsaved changes still count. */
+    resume(deleted: boolean): void {
+      this.#paused = false;
+      if (deleted) {
+        clearTimeout(this.#timer);
+        this.#changed = {};
+        this.dirty = false;
+      } else if (this.dirty) this.#later(RETRY_MS);
+    }
+
+    #later(ms: number): void {
+      clearTimeout(this.#timer);
+      this.#timer = setTimeout(() => void this.flush(), ms);
+    }
+
+    async #save(): Promise<void> {
+      while (this.dirty && !this.#paused) {
+        const sent = this.#changed;
+        this.#changed = {};
+        const saved = await attempt(() => items('notes').save({ id: this.note.id, ...sent }));
+        if (saved) {
+          this.#seen = saved.updatedAt;
+          this.note = { ...saved, ...this.#changed };
+          this.dirty = Object.keys(this.#changed).length > 0;
+        } else {
+          this.#changed = { ...sent, ...this.#changed };
+          if (!this.#closed) this.#later(RETRY_MS);
+          return;
+        }
+      }
+    }
+  }
+</script>
+
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Plus from '@lucide/svelte/icons/plus';
   import StickyNote from '@lucide/svelte/icons/sticky-note';
   import IconButton from '../../components/IconButton.svelte';
-  import { attempt } from '../../components/toast.svelte';
-  import { items } from '../../ipc';
   import { translator } from '../../state/i18n.svelte';
-  import type { Note } from '../../types';
   import { text } from '../config';
   import { firstLine, toggleBox } from '../data/markdown';
   import { useNotes } from '../data/sources';
@@ -45,37 +139,26 @@
     return first.startsWith('#') && firstLine(first) === note.title ? `\n${rest.join('\n')}` : note.body;
   });
 
-  let draft = $state<{ id: string; title: string; body: string } | null>(null);
+  let draft = $state.raw<NoteDraft | null>(null);
   let choosing = $state(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closing = false;
 
-  const SAVE_MS = 600;
-  function flush(): void {
-    if (!timer) return;
-    clearTimeout(timer);
-    timer = undefined;
-    if (draft) {
-      const saved = { ...draft };
-      void attempt(() => store.save(saved));
-    }
-  }
-  function typed(): void {
-    clearTimeout(timer);
-    timer = setTimeout(flush, SAVE_MS);
-  }
   function edit(): void {
-    if (note) draft = { id: note.id, title: note.title, body: note.body };
+    if (note) draft = new NoteDraft(note);
   }
-  function finish(): void {
-    flush();
-    draft = null;
+  /** The text stays open when it cannot be saved, or when the user comes back to it before that. */
+  async function finish(): Promise<void> {
+    const open = draft;
+    closing = true;
+    await open?.flush();
+    if (closing && draft === open && !open?.dirty) draft = null;
   }
   async function create(): Promise<void> {
     choosing = false;
     const saved = await attempt(() => store.save({ title: '', body: '', color: '', pinned: false }));
     if (!saved) return;
     onconfig({ noteId: saved.id });
-    draft = { id: saved.id, title: '', body: '' };
+    draft = new NoteDraft(saved);
   }
   function choose(id: string): void {
     choosing = false;
@@ -89,9 +172,14 @@
     el.setSelectionRange(el.value.length, el.value.length);
   };
   const leaving = (e: FocusEvent) => {
-    if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) finish();
+    if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) void finish();
   };
-  $effect(() => flush);
+  $effect(() => {
+    const open = draft;
+    const next = open && live.value.find((n) => n.id === open.note.id);
+    if (next) open.take(next);
+  });
+  $effect(() => () => void draft?.close());
 </script>
 
 <div class={['note', text(widget, 'tone')]}>
@@ -99,12 +187,12 @@
     <Hint icon={StickyNote} text={t('failed')} action={{ label: t('retry'), run: live.reload }} />
   {:else if draft}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <form onfocusout={leaving} onsubmit={(e) => { e.preventDefault(); finish(); }} onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(); } }}>
+    <form onfocusin={() => (closing = false)} onfocusout={leaving} onsubmit={(e) => { e.preventDefault(); void finish(); }} onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); void finish(); } }}>
       <header>
-        <input bind:value={draft.title} oninput={typed} aria-label={t('title')} placeholder={t('title')} maxlength="200" autocomplete="off" />
+        <input value={draft.note.title} oninput={(e) => draft?.change({ title: e.currentTarget.value })} aria-label={t('title')} placeholder={t('title')} maxlength="200" autocomplete="off" />
         <IconButton label={t('done')} size={28} type="submit"><Check /></IconButton>
       </header>
-      <textarea bind:value={draft.body} oninput={typed} aria-label={t('body')} placeholder={t('hint')} spellcheck="false" {@attach focus}></textarea>
+      <textarea value={draft.note.body} oninput={(e) => draft?.change({ body: e.currentTarget.value })} aria-label={t('body')} placeholder={t('hint')} spellcheck="false" {@attach focus}></textarea>
     </form>
   {:else if note}
     <header>

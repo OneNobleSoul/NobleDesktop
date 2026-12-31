@@ -3,6 +3,7 @@
   import Toaster from '$lib/components/Toaster.svelte';
   import { on } from '$lib/ipc';
   import { app } from '$lib/state/app.svelte';
+  import { watchWorkArea } from '$lib/state/env.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import Backdrop from './Backdrop.svelte';
   import Nav from './Nav.svelte';
@@ -23,6 +24,7 @@
   let sheet = $state<HTMLElement>();
   const page = $derived(pageDef(hub.page).load());
 
+  watchWorkArea();
   $effect(watchVisuals);
   $effect(() => on('hub:page', (id) => open(id)));
   $effect(() => {

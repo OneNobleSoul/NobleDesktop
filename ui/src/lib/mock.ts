@@ -225,7 +225,7 @@ export function createMock(): Backend {
       const list = store[kind] as { id: string }[];
       const i = list.findIndex((x) => x.id === item.id);
       const blank = { createdAt: Date.now(), updatedAt: Date.now(), done: false, read: false, pinned: false, enabled: true, repeat: 'none', due: '', body: '', color: '', order: Date.now(), doneAt: 0, lastFired: 0 };
-      const saved = { ...(i >= 0 ? list[i] : blank), ...item, id: item.id || uid() };
+      const saved = { ...(i >= 0 ? list[i] : blank), ...item, id: item.id || uid(), ...(kind === 'notes' && { updatedAt: Date.now() }) };
       if (i >= 0) list[i] = saved;
       else list.push(saved);
       emit('items', { kind });

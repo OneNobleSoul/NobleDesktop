@@ -7,6 +7,17 @@ export interface FileDropHandlers {
   drop: (paths: string[]) => void;
 }
 
+const hasFiles = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') ?? false;
+
+/** For the whole window: a file or link that nobody takes would otherwise open in place of the page. */
+export function refuseDrop(e: DragEvent): void {
+  if (e.defaultPrevented) return;
+  // Text can still be dragged into fields.
+  if (!hasFiles(e) && e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]')) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+}
+
 /** Returns a function that stops listening. */
 export function onFileDrop(handlers: FileDropHandlers): () => void {
   return isTauri ? listenNative(handlers) : listenDom(handlers);
@@ -34,7 +45,6 @@ function listenNative({ hover, drop }: FileDropHandlers): () => void {
 }
 
 function listenDom({ hover, drop }: FileDropHandlers): () => void {
-  const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
   const over = (e: DragEvent) => {
     if (!hasFiles(e)) return;
     e.preventDefault();

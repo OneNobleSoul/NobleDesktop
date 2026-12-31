@@ -5,6 +5,7 @@
   import Toaster from '$lib/components/Toaster.svelte';
   import { call, on } from '$lib/ipc';
   import { app, enabled } from '$lib/state/app.svelte';
+  import { refreshEnv, watchWorkArea } from '$lib/state/env.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import type { Rect } from '$lib/types';
   import WidgetFrame from '$lib/widgets/WidgetFrame.svelte';
@@ -21,7 +22,7 @@
   });
 
   const monitor = Number(new URLSearchParams(location.search).get('monitor')) || 0;
-  let monitors = $state.raw(app.env.monitors);
+  const monitors = $derived(app.env.monitors);
   let width = $state(window.innerWidth);
   let height = $state(window.innerHeight);
   let editing = $state(false);
@@ -62,11 +63,12 @@
     if (!active && untrack(() => editing)) leave();
   });
 
-  /** Another resolution or taskbar also changes the work area. */
+  watchWorkArea();
+  /** The window covers the work area, so a new size means that this area has already changed. */
   function resized(): void {
     width = window.innerWidth;
     height = window.innerHeight;
-    call('get_env').then((env) => (monitors = env.monitors), console.error);
+    void refreshEnv();
   }
 
   const TOAST: Rect = { x: 0, y: 0, w: 560, h: 72 };
@@ -96,6 +98,12 @@
     e.preventDefault();
   }
 
+  /** The desk stays behind all windows, so Windows does not give it the keyboard on a click. */
+  function type(e: PointerEvent): void {
+    const target = e.target as Element;
+    if (target.closest('input, textarea, select, [contenteditable]')) void attempt(() => call('focus_window'));
+  }
+
   function contextMenu(e: MouseEvent, id: string): void {
     // Text fields and marked text keep their menu with copy and paste.
     const target = e.target as Element;
@@ -105,7 +113,7 @@
   }
 </script>
 
-<svelte:window onresize={resized} onkeydown={key} />
+<svelte:window onresize={resized} onkeydown={key} onpointerdowncapture={type} />
 
 {#if active}
   <main class={{ editing }}>

@@ -4,6 +4,7 @@
   import { attempt } from '$lib/components/toast.svelte';
   import { call } from '$lib/ipc';
   import { app, enabled } from '$lib/state/app.svelte';
+  import { watchWorkArea } from '$lib/state/env.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import { onFileDrop } from '$lib/tools/fileDrop';
   import type { HubPage } from '$lib/types';
@@ -36,6 +37,7 @@
   const mode: DockMode = $derived(menu ? 'menu' : hidden ? 'hidden' : active.hover || active.sorting || receiving ? 'hover' : 'rest');
 
   $effect(watchDock);
+  watchWorkArea();
   $effect(() =>
     onFileDrop({
       hover: (over) => (receiving = over && enabled('shelf')),

@@ -8,8 +8,9 @@
   import { attempt } from '$lib/components/toast.svelte';
   import { call, on } from '$lib/ipc';
   import { app, enabled } from '$lib/state/app.svelte';
+  import { watchWorkArea } from '$lib/state/env.svelte';
   import { translator } from '$lib/state/i18n.svelte';
-  import type { MonitorInfo, Rect } from '$lib/types';
+  import type { Rect } from '$lib/types';
   import Bubble from './Bubble.svelte';
   import Floaters from './Floaters.svelte';
   import { bodyRect, bubbleSpot, moved, PAWS, type Spot } from './place';
@@ -38,7 +39,7 @@
   let bubbleH = $state(0);
   let width = $state(innerWidth);
   let height = $state(innerHeight);
-  let monitor = $state.raw<MonitorInfo | undefined>(app.env.monitors[0]);
+  const monitor = $derived(app.env.monitors[0]);
   // The lower edge of the work area, so the dock and the taskbar stay below the paws.
   const FLOOR = 2;
   const ground = $derived((monitor && monitor.height > 0 ? (height * (monitor.workY + monitor.workHeight - monitor.y)) / monitor.height : height) - FLOOR);
@@ -74,6 +75,7 @@
   });
   brain.onheart = () => floaters?.rise('heart', x + (Math.random() - 0.5) * size * 0.5, y - size * 0.8, size * 0.19);
 
+  watchWorkArea();
   $effect(() => {
     brain.setSize(size);
     loop.kick();
@@ -168,16 +170,10 @@
     }
   });
 
-  // The dock reserves its edge a moment after it changed.
-  $effect(() => {
-    void [width, height, enabled('dock'), app.settings.dock.autohide, app.settings.dock.hideTaskbar, app.settings.appearance.dock.edge, app.settings.appearance.dock.iconSize];
-    const timer = setTimeout(() => void call('get_env').then((env) => (monitor = env.monitors[0] ?? monitor), () => {}), 1200);
-    return () => clearTimeout(timer);
-  });
-
   // Areas that accept the mouse ------------------------------------------------
 
-  let reported: Rect[] = [];
+  // The first report also tells the app that speech bubbles can be shown now.
+  let reported: Rect[] | undefined;
   $effect(() => {
     const regions: Rect[] = [];
     if (held) regions.push({ x: 0, y: 0, w: width, h: height });
@@ -185,7 +181,7 @@
       if (awake) regions.push({ x: body.x - PAD, y: body.y - PAD, w: body.w + 2 * PAD, h: body.h + 2 * PAD });
       if (speech && bubbleW > 0) regions.push({ x: spot.x, y: spot.y, w: bubbleW, h: bubbleH });
     }
-    if (!moved(reported, regions, PAD)) return;
+    if (reported && !moved(reported, regions, PAD)) return;
     reported = regions;
     void call('set_hit_regions', { regions }).catch((e: unknown) => console.error('set_hit_regions', e));
   });

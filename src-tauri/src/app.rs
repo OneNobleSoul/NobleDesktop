@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, Window, WindowEvent};
 
 use crate::cli::{self, Request};
 use crate::log::log;
@@ -57,6 +57,9 @@ pub fn run(request: Request) -> tauri::Result<()> {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::CloseRequested { .. }) && window.label() == windows::HUB {
+                close_soon(window);
+            }
             if matches!(event, WindowEvent::Destroyed) {
                 let state = window.state::<AppState>();
                 lock(&state.hits).remove(window.label());
@@ -78,6 +81,22 @@ pub fn run(request: Request) -> tauri::Result<()> {
         _ => {}
     });
     Ok(())
+}
+
+/// The hub saves its open texts and then closes itself within two seconds. A page that has
+/// crashed cannot do that, so this makes sure that the window goes away.
+fn close_soon(window: &Window) {
+    let app = window.app_handle().clone();
+    let handle = |app: &AppHandle| app.get_webview_window(windows::HUB).map(|w| (windows::handle(&w), w));
+    let Some((asked, _)) = handle(&app) else { return };
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        // Another handle means that the user has opened the hub again.
+        if let Some((_, window)) = handle(&app).filter(|(now, _)| *now != 0 && *now == asked) {
+            log!("the hub did not close by itself");
+            let _ = window.destroy();
+        }
+    });
 }
 
 fn setup(app: &AppHandle, request: Request) -> Result<(), Box<dyn std::error::Error>> {

@@ -90,8 +90,9 @@
       tiles[next]?.focus();
       if (all[next] && !e.ctrlKey) selection = select(all.map((i) => i.id), selection, all[next].id, { toggle: false, range: e.shiftKey });
     } else if (e.key === 'Enter' && chosen.length) open(chosen);
-    else if (e.key === 'Delete' && chosen.length) remove(chosen);
-    else if (e.ctrlKey && e.key.toLowerCase() === 'a') selection = { ids: new Set(all.map((i) => i.id)), anchor: all[0]?.id ?? null };
+    else if (e.key === 'Delete' && chosen.length) {
+      if (!e.repeat) remove(chosen);
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'a') selection = { ids: new Set(all.map((i) => i.id)), anchor: all[0]?.id ?? null };
     else return;
     e.preventDefault();
   }

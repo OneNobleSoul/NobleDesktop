@@ -30,6 +30,7 @@
     uninstall: ['Deinstallieren', 'Uninstall'],
     ask: ['{name} deinstallieren?', 'Uninstall {name}?'],
     askText: ['NobleDesktop startet das eigene Deinstallationsprogramm von {name}. Folge dort den Anweisungen, du kannst es auch noch abbrechen.', 'NobleDesktop starts the uninstaller that comes with {name}. Follow its steps, you can still cancel there.'],
+    system: ['Baustein oder Treiber', 'Shared component or driver'], askSystem: ['Andere Programme oder Geräte brauchen es vielleicht. Lass es im Zweifel installiert.', 'Other programs or devices may need it. If in doubt, keep it installed.'],
     start: ['Deinstallation starten', 'Start uninstaller'],
     started: ['Das Deinstallationsprogramm von {name} läuft. Lade die Liste neu, wenn es fertig ist.', 'The uninstaller of {name} is running. Reload the list when it is done.'],
   });
@@ -83,7 +84,7 @@
       {#each shown as app (app.id)}
         <li>
           <AppIcon name={app.name} target={app.exe} size={36} />
-          <span><strong>{app.name}</strong><small>{[app.publisher, app.version && t('version', { v: app.version })].filter(Boolean).join(', ')}</small></span>
+          <span><strong>{app.name}</strong><small>{#if app.system}<em>{t('system')}</em>{/if}{[app.publisher, app.version && t('version', { v: app.version })].filter(Boolean).join(', ')}</small></span>
           <small class="date">{installed(app.installedAt)}</small>
           <output>{app.bytes ? formatBytes(app.bytes) : t('unknown')}</output>
           <Button size="sm" onclick={() => (asking = app)}>{t('uninstall')}</Button>
@@ -94,7 +95,7 @@
 </Page>
 {#if asking}
   {const app = $derived(asking)}
-  <Confirm title={t('ask', { name: app.name })} text={t('askText', { name: app.name })} confirm={t('start')} onconfirm={() => void uninstall(app)} onclose={() => (asking = null)} />
+  <Confirm title={t('ask', { name: app.name })} text={app.system ? `${t('askSystem')} ${t('askText', { name: app.name })}` : t('askText', { name: app.name })} confirm={t('start')} onconfirm={() => void uninstall(app)} onclose={() => (asking = null)} />
 {/if}
 
 <style>
@@ -108,6 +109,7 @@
   li > span:not(.app) { display: grid; }
   strong { font-weight: 650; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  em { margin-right: 8px; padding: 1px 7px; border-radius: 6px; background: var(--press); color: var(--text); font-style: normal; font-weight: 600; font-size: 12px; }
   output { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
   p { color: var(--muted); }
 </style>

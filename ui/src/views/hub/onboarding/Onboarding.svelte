@@ -20,7 +20,7 @@
     look: ['Womit fängst du an?', 'Where do you start?'],
     lookText: ['Ein Look bringt Hintergrund, Farben, Widgets, Dock und Tier zusammen. Die ganze Galerie wartet danach.', 'A look brings wallpaper, colours, widgets, dock and animal together. The whole gallery waits afterwards.'],
     run: ['Was soll laufen?', 'What should run?'],
-    runText: ['Windows selbst wird dabei nicht verändert, die Taskleiste bleibt.', 'Windows itself is not changed, the taskbar stays.'],
+    runText: ['Die Taskleiste bleibt, wie sie ist. Dein Mauszeiger ändert sich nur, wenn du ihn hier eingeschaltet lässt.', 'The taskbar stays as it is. Your mouse pointer only changes if you leave it switched on here.'],
     back: ['Zurück', 'Back'], next: ['Weiter', 'Next'], done: ['Desktop einrichten', 'Set up desktop'],
     pick: ['Sprache', 'Language'], auto: ['Wie Windows', 'Same as Windows'], autoText: ['Folgt der Anzeigesprache deines PCs.', 'Follows the display language of your PC.'],
   });

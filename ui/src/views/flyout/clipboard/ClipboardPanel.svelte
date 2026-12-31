@@ -125,8 +125,10 @@
     // Fast typists press Enter before the results of the last letter are there.
     else if (e.key === 'Enter') void (query === answered ? Promise.resolve() : load()).then(() => paste(current));
     else if (e.ctrlKey && e.key.toLowerCase() === 'p' && current) pin(current);
-    else if (e.key === 'Delete' && atEnd && current) remove(current);
-    else return;
+    else if (e.key === 'Delete' && atEnd && current) {
+      // A key held down would empty the history.
+      if (!e.repeat) remove(current);
+    } else return;
     e.preventDefault();
   }
   function more(e: Event): void {

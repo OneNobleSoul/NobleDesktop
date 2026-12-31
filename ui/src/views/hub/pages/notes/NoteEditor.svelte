@@ -9,15 +9,21 @@
   import { tick, untrack, type Component } from 'svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
-  import { attempt } from '$lib/components/toast.svelte';
-  import { items } from '$lib/ipc';
   import { translator } from '$lib/state/i18n.svelte';
   import type { Note } from '$lib/types';
+  import { NoteDraft } from '$lib/widgets/kinds/Note.svelte';
+  import { beforeClose } from '../../state/closing';
   import { prefix, wrap } from './list';
   import Preview from './Preview.svelte';
 
-  interface Props { note: Note; onremove: (note: Note) => void }
-  let { note, onremove }: Props = $props();
+  interface Props {
+    note: Note;
+    /** Runs with every change made here. */
+    onedit: () => void;
+    /** Resolves to whether the note is deleted. */
+    onremove: (note: Note) => Promise<boolean>;
+  }
+  let { note, onedit, onremove }: Props = $props();
 
   const t = translator({
     title: ['Titel', 'Title'], body: ['Text der Notiz', 'Text of the note'],
@@ -29,38 +35,38 @@
     saved: ['Gesichert', 'Saved'], saving: ['Wird gesichert', 'Saving'],
   });
 
-  const store = items('notes');
-  // The editor owns the text while it is open. The parent creates a new one for every note.
-  let draft = $state(untrack(() => $state.snapshot(note)));
-  let dirty = $state(false);
+  // The parent creates a new editor for every note.
+  const draft = new NoteDraft(untrack(() => note));
+  const current = $derived(draft.note);
+  const change = (part: Partial<Note>) => {
+    draft.change(part);
+    onedit();
+  };
   let view = $state<'write' | 'read'>('write');
   let area = $state<HTMLTextAreaElement>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  async function save(): Promise<void> {
-    clearTimeout(timer);
-    if (!dirty) return;
-    dirty = false;
-    const ok = await attempt(() => store.save($state.snapshot(draft)));
-    if (!ok) dirty = true;
+  $effect(() => draft.take(note));
+  $effect(() => {
+    const stop = beforeClose(() => draft.flush());
+    return () => {
+      stop();
+      void draft.close();
+    };
+  });
+  async function remove(): Promise<void> {
+    await draft.pause();
+    draft.resume(await onremove(draft.note));
   }
-  function change(part: Partial<Note>): void {
-    draft = { ...draft, ...part, updatedAt: Date.now() };
-    dirty = true;
-    clearTimeout(timer);
-    timer = setTimeout(() => void save(), 500);
-  }
-  $effect(() => () => void save());
 
   const colors = ['', '#e8b44c', '#e2705a', '#c56bd6', '#5a8be2', '#3fae86'];
   type Mark = { id: 'heading' | 'bold' | 'italic' | 'list' | 'checks'; icon: Component; apply: () => ReturnType<typeof wrap> };
   const selection = () => ({ start: area?.selectionStart ?? 0, end: area?.selectionEnd ?? 0 });
   const marks: Mark[] = [
-    { id: 'heading', icon: Heading, apply: () => prefix(draft.body, selection(), '## ') },
-    { id: 'bold', icon: Bold, apply: () => wrap(draft.body, selection(), '**') },
-    { id: 'italic', icon: Italic, apply: () => wrap(draft.body, selection(), '*') },
-    { id: 'list', icon: List, apply: () => prefix(draft.body, selection(), '- ') },
-    { id: 'checks', icon: ListChecks, apply: () => prefix(draft.body, selection(), '- [ ] ') },
+    { id: 'heading', icon: Heading, apply: () => prefix(current.body, selection(), '## ') },
+    { id: 'bold', icon: Bold, apply: () => wrap(current.body, selection(), '**') },
+    { id: 'italic', icon: Italic, apply: () => wrap(current.body, selection(), '*') },
+    { id: 'list', icon: List, apply: () => prefix(current.body, selection(), '- ') },
+    { id: 'checks', icon: ListChecks, apply: () => prefix(current.body, selection(), '- [ ] ') },
   ];
 
   async function format(mark: Mark): Promise<void> {
@@ -87,19 +93,19 @@
     {/if}
     <div class="colors" role="radiogroup" aria-label={t('color')}>
       {#each colors as color (color)}
-        <button type="button" role="radio" aria-checked={draft.color === color} aria-label={color || t('noColor')} style:--c={color || 'transparent'} onclick={() => change({ color })}></button>
+        <button type="button" role="radio" aria-checked={current.color === color} aria-label={color || t('noColor')} style:--c={color || 'transparent'} onclick={() => change({ color })}></button>
       {/each}
     </div>
-    <span aria-live="polite">{t(dirty ? 'saving' : 'saved')}</span>
-    <IconButton label={t(draft.pinned ? 'unpin' : 'pin')} active={draft.pinned} aria-pressed={draft.pinned} onclick={() => change({ pinned: !draft.pinned })}><Pin /></IconButton>
-    <IconButton label={t('remove')} onclick={() => { dirty = false; clearTimeout(timer); onremove($state.snapshot(draft)); }}><Trash2 /></IconButton>
+    <span aria-live="polite">{t(draft.dirty ? 'saving' : 'saved')}</span>
+    <IconButton label={t(current.pinned ? 'unpin' : 'pin')} active={current.pinned} aria-pressed={current.pinned} onclick={() => change({ pinned: !current.pinned })}><Pin /></IconButton>
+    <IconButton label={t('remove')} onclick={() => void remove()}><Trash2 /></IconButton>
   </div>
   <div class="sheet">
-    <input value={draft.title} aria-label={t('title')} placeholder={t('title')} maxlength={200} oninput={(e) => change({ title: e.currentTarget.value })} />
+    <input value={current.title} aria-label={t('title')} placeholder={t('title')} maxlength={200} oninput={(e) => change({ title: e.currentTarget.value })} onblur={() => void draft.flush()} />
     {#if view === 'write'}
-      <textarea bind:this={area} value={draft.body} aria-label={t('body')} placeholder={t('placeholder')} onkeydown={keys} oninput={(e) => change({ body: e.currentTarget.value })}></textarea>
+      <textarea bind:this={area} value={current.body} aria-label={t('body')} placeholder={t('placeholder')} onkeydown={keys} oninput={(e) => change({ body: e.currentTarget.value })} onblur={() => void draft.flush()}></textarea>
     {:else}
-      <Preview source={draft.body} onchange={(body) => change({ body })} />
+      <Preview source={current.body} onchange={(body) => change({ body })} />
     {/if}
   </div>
 </article>

@@ -16,15 +16,24 @@ interface DiskState {
 export const disk = $state<DiskState>({ phase: 'idle', root: '', job: '', progress: null, node: null, loading: false });
 
 let stop: (() => void) | undefined;
+/** Counts every start and cancel. What was started under an older number is no longer wanted. */
+let run = 0;
 
 export async function startScan(path: string): Promise<void> {
-  await cancelScan();
+  const before = cancelScan();
+  const mine = run;
+  await before;
+  if (mine !== run) return;
   Object.assign(disk, { phase: 'scanning', root: path, job: '', progress: null, node: null });
   // Small folders can be done before the job id arrives, so events are collected from the start.
   const early: DiskProgress[] = [];
   stop?.();
   stop = on('disk:progress', (p) => (disk.job ? accept(p) : early.push(p)));
   const job = await attempt(() => call('disk_scan', { path }));
+  if (mine !== run) {
+    if (job) await attempt(() => call('disk_cancel', { job }));
+    return;
+  }
   if (!job) return void (disk.phase = 'failed');
   disk.job = job;
   early.forEach(accept);
@@ -36,8 +45,11 @@ function accept(p: DiskProgress): void {
   if (!p.done) return;
   stop?.();
   stop = undefined;
-  if (p.error) disk.phase = 'failed';
-  else void openFolder(disk.root).then(() => (disk.phase = disk.node ? 'ready' : 'failed'));
+  if (p.error) return void (disk.phase = 'failed');
+  const mine = run;
+  void openFolder(disk.root).then(() => {
+    if (mine === run) disk.phase = disk.node ? 'ready' : 'failed';
+  });
 }
 
 export async function openFolder(path: string): Promise<void> {
@@ -48,10 +60,13 @@ export async function openFolder(path: string): Promise<void> {
 }
 
 export async function cancelScan(): Promise<void> {
-  if (disk.phase === 'scanning' && disk.job) await attempt(() => call('disk_cancel', { job: disk.job }));
+  run++;
   stop?.();
   stop = undefined;
-  if (disk.phase === 'scanning') disk.phase = 'idle';
+  if (disk.phase !== 'scanning') return;
+  disk.phase = 'idle';
+  const { job } = disk;
+  if (job) await attempt(() => call('disk_cancel', { job }));
 }
 
 export function resetScan(): void {

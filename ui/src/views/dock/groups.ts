@@ -13,28 +13,73 @@ export interface DockApp {
 
 /** Programs whose file name differs from the name people know. */
 const ALIASES: Record<string, string> = {
-  msedge: 'edge', winword: 'word', powerpnt: 'powerpoint', windowsterminal: 'terminal', applicationframehost: '', olk: 'outlook', mspaint: 'paint', calculatorapp: 'rechner',
+  msedge: 'edge', winword: 'word', powerpnt: 'powerpoint', applicationframehost: '', olk: 'outlook', msteams: 'teams', onenoteim: 'onenote', whatsapproot: 'whatsapp',
 };
+/**
+ * Apps that come with Windows: file names, a part of their id, and their names in German and English.
+ * The names are ordinary words that other programs use as well, so only the whole name counts.
+ */
+const INBOX = new Map(
+  [
+    ['calculatorapp calculator', 'windowscalculator', 'rechner calculator'],
+    ['notepad', 'windowsnotepad', 'editor notepad'],
+    ['systemsettings', 'immersivecontrolpanel', 'einstellungen settings'],
+    ['photos microsoftphotos', 'windowsphotos', 'fotos microsoftfotos photos microsoftphotos'],
+    ['snippingtool screensketch', 'screensketch', 'snippingtool ausschneidenundskizzieren snipsketch'],
+    ['microsoftmediaplayer', 'zunemusic', 'medienwiedergabe mediaplayer'],
+    ['musicui', 'zunemusic', 'groovemusik groovemusic'],
+    ['videoui', 'zunevideo', 'filmetv moviestv filmstv'],
+    ['wmplayer', 'windowsmediaplayer', 'windowsmediaplayer windowsmediaplayerlegacy'],
+    ['time', 'windowsalarms', 'uhr alarmuhr clock alarmsclock'],
+    ['windowscamera', 'windowscamera', 'kamera camera'],
+    ['hxoutlook', 'windowslivemail', 'mail'],
+    ['hxcalendarappimm', 'windowslivecalendar', 'kalender calendar'],
+    ['winstoreapp', 'windowsstore', 'microsoftstore store'],
+    ['windowsterminal', 'windowsterminal', 'terminal windowsterminal'],
+    ['mspaint', 'microsoftpaint', 'paint'],
+    ['paintstudioview', 'microsoftmspaint', 'paint3d'],
+    ['phoneexperiencehost yourphone', 'yourphone', 'smartphonelink phonelink ihrsmartphone yourphone'],
+    ['microsoftnotes', 'stickynotes', 'kurznotizen stickynotes'],
+    ['maps', 'windowsmaps', 'karten maps windowskarten windowsmaps'],
+    ['microsoftmsnweather', 'bingweather', 'wetter msnwetter weather msnweather'],
+    ['soundrec voicerecorder', 'soundrecorder', 'audiorekorder sprachrekorder soundrecorder voicerecorder'],
+    ['todo', 'microsofttodos', 'microsofttodo todo'],
+    ['xboxpcapp', 'gamingapp', 'xbox'],
+    ['taskmgr', 'taskmgr', 'taskmanager'],
+  ].flatMap(([files, id, names]) => files!.split(' ').map((file) => [file, { id: id!, names: names!.split(' ') }] as const)),
+);
 /** Words shared by many programs say nothing about which one it is. */
 const GENERIC = new Set(['app', 'desktop', 'studio', 'microsoft', 'google', 'player', 'client', 'launcher', 'update', 'visual', 'windows', 'the']);
 
+/** Entries of the start menu carry an id behind this prefix. For many classic programs it is a path. */
+const APPS_FOLDER = /^shell:appsfolder\\/;
+/** Path of a program. The start menu writes known folders like "Program Files" as an id in braces. */
+const PROGRAM = /^(?:(\{[0-9a-f-]+\})|[a-z]:|\\)(\\.+\.exe)$/;
+
 const fileName = (path: string): string => (path.split(/[\\/]/).pop() ?? path).replace(/\.(exe|lnk)$/i, '');
-const squash = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** Keeps the plus sign, which is all that tells Notepad++ from Notepad. */
+const squash = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}+]/gu, '');
 
 /** Identifies the program of a window. */
 export const windowKey = (w: AppWindow): string => (w.exe || w.process).toLowerCase();
 
 /** True when a start menu entry or pinned app belongs to the program of a window. */
 export function belongs(app: { name: string; target: string }, w: AppWindow): boolean {
-  if (app.target.toLowerCase() === w.exe.toLowerCase() && w.exe) return true;
-  // Two different exe files are two programs, even when their names are alike.
-  if (/\.exe$/i.test(app.target) && w.exe) return false;
+  const target = app.target.toLowerCase().replace(APPS_FOLDER, '');
+  const program = PROGRAM.exec(target);
+  if (program && w.exe) {
+    // Two different exe files are two programs, even when their names are alike.
+    const exe = w.exe.toLowerCase();
+    return program[1] ? exe.endsWith(program[2]!) : exe === target;
+  }
   const process = squash(fileName(w.process || w.exe));
+  const names = [app.name, fileName(app.target)];
+  const inbox = INBOX.get(process);
+  if (inbox) return names.some((n) => inbox.names.includes(squash(n))) || squash(target).includes(inbox.id);
   const known = ALIASES[process] ?? process;
   if (!known) return false;
-  const names = [app.name, fileName(app.target)];
   if (names.some((n) => squash(n) === known)) return true;
-  return !GENERIC.has(known) && names.some((n) => n.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(known));
+  return !GENERIC.has(known) && names.some((n) => n.toLowerCase().split(/[^\p{L}\p{N}+]+/u).includes(known));
 }
 
 function displayName(w: AppWindow, apps: StartApp[]): string {

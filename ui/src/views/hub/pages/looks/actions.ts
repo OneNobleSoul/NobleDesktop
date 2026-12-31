@@ -48,7 +48,7 @@ export async function importLook(): Promise<Look | undefined> {
 }
 
 export async function deleteLook(look: Look): Promise<void> {
-  await attempt(() => call('delete_look', { id: look.id }));
+  if (!(await attempt(() => call('delete_look', { id: look.id }).then(() => true)))) return;
   await loadLooks();
   toast(t('deleted', { name: local(look.name) }), { action: { label: t('undo'), run: () => void saveLook(look) } });
 }

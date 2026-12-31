@@ -5,6 +5,7 @@
   import X from '@lucide/svelte/icons/x';
   import { isTauri } from '$lib/ipc';
   import { translator } from '$lib/state/i18n.svelte';
+  import { finishWork } from './state/closing';
 
   const t = translator({
     minimize: ['Minimieren', 'Minimise'],
@@ -32,6 +33,12 @@
       gone = true;
       stop?.();
     };
+  });
+  // Also covers Alt+F4, which takes no focus away from a text field first.
+  $effect(() => {
+    if (!isTauri) return;
+    const listening = frame().then((w) => w.onCloseRequested(finishWork));
+    return () => void listening.then((stop) => stop());
   });
 </script>
 

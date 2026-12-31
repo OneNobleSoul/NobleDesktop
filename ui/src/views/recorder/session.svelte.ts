@@ -58,11 +58,16 @@ export class RecorderSession {
 
     if (!(await this.countDown(own))) return;
     try {
-      this.file = await call('rec_begin', { extension: format.extension });
-      if (own !== this.attempt) return void (await call('rec_end', { id: this.file, discard: true }));
+      const file = await call('rec_begin', { extension: format.extension });
+      if (own !== this.attempt) return void (await call('rec_end', { id: file, discard: true }));
+      this.file = file;
       this.record(capture, format.mimeType, options.fps);
     } catch (e) {
-      if (own === this.attempt) this.fail('write', e);
+      if (own !== this.attempt) return;
+      // With a file on the disk the encoder is the one that refused.
+      const kind = this.file ? 'capture' : 'write';
+      await this.close(true).catch((error: unknown) => console.error('rec_end', error));
+      if (own === this.attempt) this.fail(kind, e);
     }
   }
 

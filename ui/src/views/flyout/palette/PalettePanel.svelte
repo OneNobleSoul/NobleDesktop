@@ -60,7 +60,7 @@
   }
   async function copyAnswer(i: number): Promise<void> {
     const row = answer?.rows[i];
-    if (!row || !(await copier.copy(`answer-${i}`, row.copy ?? row.value))) return;
+    if (!row || !(await copier.copy(`answer-${i}`, row))) return;
     // Long enough to read the confirmation.
     setTimeout(hide, 550);
   }

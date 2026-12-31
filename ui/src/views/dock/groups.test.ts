@@ -25,6 +25,47 @@ describe('belongs', () => {
   it('compares exe paths without case', () => {
     expect(belongs(pin('X', 'c:\\apps\\TOOL.exe'), win(1, 'tool.exe'))).toBe(true);
   });
+  it('finds classic programs by the path in their start menu id', () => {
+    const entry = (name: string, id: string) => pin(name, `shell:AppsFolder\\${id}`);
+    const at = (exe: string) => win(1, exe.split('\\').pop()!, { exe });
+    const notepad = entry('Notepad++', '{6D809377-6AF0-444B-8957-A3773F02200E}\\Notepad++\\notepad++.exe');
+    expect(belongs(notepad, at('C:\\Program Files\\Notepad++\\notepad++.exe'))).toBe(true);
+    expect(belongs(notepad, at('C:\\Windows\\System32\\notepad.exe'))).toBe(false);
+    expect(belongs(notepad, at('D:\\Portable\\notepad++.exe'))).toBe(false);
+    expect(belongs(entry('Tool', 'D:\\Tools\\x.exe'), at('d:\\tools\\X.exe'))).toBe(true);
+    expect(belongs(entry('Tool', 'D:\\Tools\\x.exe'), at('D:\\Tools\\max\\x.exe'))).toBe(false);
+    // Windows hides the path of programs that run as administrator.
+    expect(belongs(notepad, win(1, 'notepad++.exe', { exe: '' }))).toBe(true);
+    // An id that only looks like a file name says nothing about the path.
+    expect(belongs(entry('Tool', 'Company.Tool.exe'), at('C:\\Apps\\tool.exe'))).toBe(true);
+  });
+  it.each([
+    ['CalculatorApp.exe', ['Rechner', 'Calculator'], 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'],
+    ['Notepad.exe', ['Editor', 'Notepad'], 'Microsoft.WindowsNotepad_8wekyb3d8bbwe!App'],
+    ['SystemSettings.exe', ['Einstellungen', 'Settings'], 'windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel'],
+    ['Photos.exe', ['Fotos', 'Microsoft Photos'], 'Microsoft.Windows.Photos_8wekyb3d8bbwe!App'],
+    ['SnippingTool.exe', ['Snipping Tool'], 'Microsoft.ScreenSketch_8wekyb3d8bbwe!App'],
+    ['Microsoft.Media.Player.exe', ['Medienwiedergabe', 'Media Player'], 'Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic'],
+    ['Time.exe', ['Uhr', 'Clock', 'Alarms & Clock'], 'Microsoft.WindowsAlarms_8wekyb3d8bbwe!App'],
+    ['WindowsCamera.exe', ['Kamera', 'Camera'], 'Microsoft.WindowsCamera_8wekyb3d8bbwe!App'],
+    ['HxOutlook.exe', ['Mail'], 'microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.mail'],
+    ['HxCalendarAppImm.exe', ['Kalender', 'Calendar'], 'microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar'],
+    ['WinStore.App.exe', ['Microsoft Store'], 'Microsoft.WindowsStore_8wekyb3d8bbwe!App'],
+    ['mspaint.exe', ['Paint'], 'Microsoft.Paint_8wekyb3d8bbwe!App'],
+    ['WindowsTerminal.exe', ['Terminal'], 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App'],
+    ['PhoneExperienceHost.exe', ['Smartphone-Link', 'Phone Link'], 'Microsoft.YourPhone_8wekyb3d8bbwe!App'],
+  ])('knows %s in both languages and by its id', (process, names, id) => {
+    const window = win(1, process, { exe: `C:\\Program Files\\WindowsApps\\${process}` });
+    for (const name of names) expect(belongs(pin(name, 'shell:AppsFolder\\Unknown_1!App'), window)).toBe(true);
+    expect(belongs(pin('Име', `shell:AppsFolder\\${id}`), window)).toBe(true);
+  });
+  it('does not take ordinary words for apps of Windows', () => {
+    expect(belongs(pin('AMD Settings'), win(1, 'SystemSettings.exe'))).toBe(false);
+    expect(belongs(pin('Paint 3D'), win(1, 'mspaint.exe'))).toBe(false);
+    expect(belongs(pin('Editor', 'shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App'), win(1, 'notepad++.exe'))).toBe(false);
+    expect(belongs(pin('Notepad++'), win(1, 'notepad.exe'))).toBe(false);
+    expect(belongs(pin('Kalender', 'shell:AppsFolder\\microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar'), win(1, 'HxOutlook.exe'))).toBe(false);
+  });
 });
 
 describe('buildApps', () => {

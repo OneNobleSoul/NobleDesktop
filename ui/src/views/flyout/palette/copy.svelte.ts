@@ -1,5 +1,7 @@
 import { toast } from '$lib/components/toast.svelte';
+import { call } from '$lib/ipc';
 import { translator } from '$lib/state/i18n.svelte';
+import type { ToolRow } from '$lib/tools/toolbox';
 
 const t = translator({ failed: ['Kopieren hat nicht geklappt. Markiere den Text und drücke Strg+C.', 'Copying did not work. Select the text and press Ctrl+C.'] });
 
@@ -8,9 +10,10 @@ export class Copier {
   done = $state<string | null>(null);
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  async copy(key: string, text: string): Promise<boolean> {
+  async copy(key: string, row: ToolRow): Promise<boolean> {
+    const text = row.copy ?? row.value;
     try {
-      await navigator.clipboard.writeText(text);
+      await (row.secret ? call('copy_secret', { text }) : navigator.clipboard.writeText(text));
     } catch {
       toast(t('failed'), { tone: 'error' });
       return false;

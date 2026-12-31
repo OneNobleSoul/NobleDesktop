@@ -12,6 +12,7 @@
   import { translator } from '$lib/state/i18n.svelte';
   import type { MessageService } from '$lib/types';
   import { useUnread } from '$lib/widgets/data/sources';
+  import Confirm from '../../parts/Confirm.svelte';
   import Section from '../../parts/Section.svelte';
   import { serviceFrom } from './service';
 
@@ -21,6 +22,7 @@
     on: ['Nachrichten verwenden', 'Use messages'], onHint: ['Zeigt ungelesene Nachrichten in Widget und Dock.', 'Shows unread messages in the widget and the dock.'],
     open: ['Öffnen', 'Open'], unread: ['{n} ungelesen', '{n} unread'],
     enabled: ['{name} verwenden', 'Use {name}'], remove: ['{name} entfernen', 'Remove {name}'],
+    ask: ['{name} entfernen?', 'Remove {name}?'], askText: ['Das löscht auch deine Anmeldung bei {name} auf diesem PC. Zum Abschalten reicht der Schalter in der Liste.', 'This also deletes your sign-in to {name} on this PC. To switch it off, use the switch in the list.'], removeNow: ['Entfernen', 'Remove'],
     addTitle: ['Dienst hinzufügen', 'Add a service'], placeholder: ['https://web.example.org', 'https://web.example.org'], address: ['Adresse der Webseite', 'Address of the website'],
     add: ['Hinzufügen', 'Add'], invalid: ['Bitte eine Adresse mit https angeben.', 'Please enter an address with https.'], known: ['Diesen Dienst gibt es schon.', 'This service already exists.'],
   });
@@ -30,6 +32,7 @@
   const active = $derived(app.settings.modules.messages);
   let address = $state('');
   let error = $state('');
+  let asking = $state.raw<MessageService | null>(null);
   const save = (messages: MessageService[]) => patch({ messages: $state.snapshot(messages) });
   const host = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
   const count = (id: string) => (active ? (unread.value.find((u) => u.id === id)?.count ?? 0) : 0);
@@ -42,6 +45,7 @@
     save([...services, service]);
     address = '';
   }
+  const remove = (id: string) => save(services.filter((s) => s.id !== id));
   async function open(id: string): Promise<void> {
     await flushSettings();
     await attempt(() => call('messages_open', { id }));
@@ -55,7 +59,7 @@
       <Field label={s.name} hint={count(s.id) ? t('unread', { n: count(s.id) }) : host(s.url)}>
         <Button size="sm" disabled={!active || !s.enabled} onclick={() => void open(s.id)}>{t('open')}</Button>
         <Toggle checked={s.enabled} label={t('enabled', { name: s.name })} onchange={(enabled) => save(services.map((x) => (x.id === s.id ? { ...x, enabled } : x)))} />
-        <IconButton label={t('remove', { name: s.name })} onclick={() => save(services.filter((x) => x.id !== s.id))}><X /></IconButton>
+        <IconButton label={t('remove', { name: s.name })} onclick={() => (asking = s)}><X /></IconButton>
       </Field>
     {/each}
   </div>
@@ -67,6 +71,11 @@
     <Button type="submit" disabled={!address.trim()}><Plus />{t('add')}</Button>
   </form>
 </Section>
+
+{#if asking}
+  {const service = $derived(asking)}
+  <Confirm title={t('ask', { name: service.name })} text={t('askText', { name: service.name })} confirm={t('removeNow')} danger onconfirm={() => remove(service.id)} onclose={() => (asking = null)} />
+{/if}
 
 <style>
   form { display: flex; gap: 8px; max-width: 520px; }

@@ -1,8 +1,10 @@
 <script lang="ts">
   // One bundle serves every window. The window decides through `?view=`.
   import type { Component } from 'svelte';
+  import { isTauri } from '$lib/ipc';
   import { app, initApp } from '$lib/state/app.svelte';
   import { applyTheme } from '$lib/theme';
+  import { refuseDrop } from '$lib/tools/fileDrop';
 
   const views: Record<string, () => Promise<{ default: Component }>> = {
     hub: () => import('./views/hub/Hub.svelte'),
@@ -20,12 +22,15 @@
   const loader = views[view] ?? views.hub!;
   document.documentElement.dataset.view = view;
 
+  const refuse = isTauri ? refuseDrop : undefined;
   const ready = Promise.all([loader(), initApp()]).then(([module]) => module.default);
 
   $effect(() => {
     if (app.ready) applyTheme(app.settings.appearance);
   });
 </script>
+
+<svelte:window ondragover={refuse} ondrop={refuse} />
 
 {#await ready then View}
   <View />

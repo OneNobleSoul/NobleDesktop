@@ -49,7 +49,7 @@
   const save = (task: Task, part: Partial<Task>) => void attempt(() => store.save({ ...$state.snapshot(task), ...part }));
   async function remove(task: Task): Promise<void> {
     const copy = $state.snapshot(task);
-    await attempt(() => store.remove(task.id));
+    if (!(await attempt(() => store.remove(task.id).then(() => true)))) return;
     toast(t('removed'), { action: { label: t('undo'), run: () => void attempt(() => store.save(copy)) } });
   }
 </script>

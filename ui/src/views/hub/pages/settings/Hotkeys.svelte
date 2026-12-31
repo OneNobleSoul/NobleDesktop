@@ -1,10 +1,11 @@
 <script lang="ts">
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import X from '@lucide/svelte/icons/x';
   import Button from '$lib/components/Button.svelte';
   import Field from '$lib/components/Field.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import { attempt } from '$lib/components/toast.svelte';
-  import { call } from '$lib/ipc';
+  import { call, on } from '$lib/ipc';
   import { app, patch } from '$lib/state/app.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import type { HotkeyAction } from '$lib/types';
@@ -25,6 +26,7 @@
     modifier: ['Nimm Strg oder Alt dazu, sonst fehlt dir die Taste beim Schreiben.', 'Add Ctrl or Alt, otherwise you lose the key for typing.'],
     windows: ['Das braucht Windows oder fast jedes Programm selbst.', 'Windows or almost every program needs this one.'],
     used: ['Schon belegt durch „{name}“.', 'Already used by “{name}”.'],
+    taken: ['Von einem anderen Programm belegt, wirkt gerade nicht.', 'Taken by another program, does nothing right now.'], changeTaken: ['{name}: von einem anderen Programm belegt, Kürzel ändern', '{name}: taken by another program, change hotkey'],
     cancel: ['Esc bricht ab.', 'Esc cancels.'],
   });
 
@@ -32,6 +34,19 @@
   const keys = $derived(app.settings.hotkeys);
   let recording = $state<HotkeyAction | null>(null);
   let message = $state('');
+  /** Combinations another program holds. */
+  let taken = $state.raw<string[]>([]);
+
+  $effect(() => {
+    let news = false;
+    const stop = on('hotkeys:taken', (list) => {
+      news = true;
+      taken = list;
+    });
+    // An event says more than an answer that arrives after it.
+    void attempt(() => call('hotkeys_taken')).then((list) => list && !news && (taken = list));
+    return stop;
+  });
 
   // Otherwise a combination that is in use would run its action instead of arriving here.
   const paused = $derived(recording !== null);
@@ -65,8 +80,10 @@
 <Section title={t('title')} hint={t('hint')} id="hotkeys">
   <div>
     {#each actions as id (id)}
-      <Field label={t(id)} hint={recording === id ? message || t('cancel') : t(`${id}Hint`)}>
-        <Button aria-label={t('change', { name: t(id) })} aria-pressed={recording === id} variant={recording === id ? 'primary' : 'ghost'} onclick={() => start(id)} onblur={() => (recording = null)}>
+      {const blocked = $derived(taken.includes(keys[id]))}
+      <Field label={t(id)} hint={recording === id ? message || t('cancel') : t(blocked ? 'taken' : `${id}Hint`)}>
+        {#if blocked}<TriangleAlert class="taken" aria-hidden="true" />{/if}
+        <Button aria-label={t(blocked ? 'changeTaken' : 'change', { name: t(id) })} aria-pressed={recording === id} variant={recording === id ? 'primary' : 'ghost'} onclick={() => start(id)} onblur={() => (recording = null)}>
           {#if recording === id}{t('record')}{:else if keys[id]}<Keys keys={keys[id]} />{:else}{t('unset')}{/if}
         </Button>
         <IconButton label={t('clear', { name: t(id) })} disabled={!keys[id]} onclick={() => patch({ hotkeys: { [id]: '' } })}><X /></IconButton>
@@ -74,3 +91,7 @@
     {/each}
   </div>
 </Section>
+
+<style>
+  div :global(.taken) { flex: none; width: 18px; height: 18px; color: var(--warn); }
+</style>

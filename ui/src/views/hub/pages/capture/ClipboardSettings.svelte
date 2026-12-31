@@ -21,7 +21,7 @@
     days: ['Löschen nach', 'Delete after'], daysHint: ['Bei 0 bleiben sie, bis die Liste voll ist. Angeheftetes bleibt immer.', 'With 0 they stay until the list is full. Pinned entries always stay.'], dayUnit: ['Tagen', 'days'],
     images: ['Bilder merken', 'Remember images'],
     privacy: ['Geschützt', 'Protected'],
-    secrets: ['Passwörter überspringen', 'Skip passwords'], secretsHint: ['Überspringt, was Passwortmanager als geheim markieren, und Text, der wie ein Schlüssel aussieht.', 'Skips what password managers mark as secret and text that looks like a key.'],
+    secrets: ['Passwörter überspringen', 'Skip passwords'], secretsHint: ['Überspringt, was Passwortmanager als geheim markieren, und Text, der wie ein Schlüssel aussieht. Kurze Passwörter können trotzdem im Verlauf landen.', 'Skips what password managers mark as secret and text that looks like a key. Short passwords can still end up in the history.'],
     apps: ['Aus diesen Programmen nie etwas merken', 'Never remember anything from these programs'], appPlaceholder: ['Zum Beispiel keepass.exe', 'For example keepass.exe'], appsEmpty: ['Keine Ausnahmen.', 'No exceptions.'],
     clear: ['Verlauf leeren', 'Clear history'], clearHint: ['Angeheftete Einträge bleiben.', 'Pinned entries stay.'], cleared: ['Verlauf geleert', 'History cleared'],
     clearText: ['Alle kopierten Texte, Links und Bilder werden gelöscht. Angeheftete Einträge bleiben.', 'All copied texts, links and images are deleted. Pinned entries stay.'],

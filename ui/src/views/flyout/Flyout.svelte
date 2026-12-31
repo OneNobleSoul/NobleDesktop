@@ -7,6 +7,7 @@
   import Glass from '$lib/glass/Glass.svelte';
   import { call, on } from '$lib/ipc';
   import { app } from '$lib/state/app.svelte';
+  import { watchWorkArea } from '$lib/state/env.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import type { FlyoutId } from '$lib/types';
   import type { PanelProps } from './panel';
@@ -47,6 +48,7 @@
     else void attempt(() => call('flyout_hide'));
   }
 
+  watchWorkArea();
   // The window waits in the background, so a hotkey should not have to load anything first.
   $effect(() => {
     if (!onclose) for (const load of Object.values(panels)) load().catch(() => {});
@@ -59,9 +61,12 @@
     }),
   );
   $effect(() => {
+    // Another edge moves the box without changing its size.
+    void edge;
     if (onclose || !box || !size.width || !area.width) return;
-    const { left, top } = box.getBoundingClientRect();
-    void attempt(() => call('set_hit_regions', { regions: [{ x: left, y: top, w: size.width, h: size.height }] }));
+    // The offsets are the final place. The box is still sliding in at this moment.
+    const { offsetLeft: x, offsetTop: y } = box;
+    void attempt(() => call('set_hit_regions', { regions: [{ x, y, w: size.width, h: size.height }] }));
   });
 </script>
 

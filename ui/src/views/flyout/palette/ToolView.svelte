@@ -46,7 +46,7 @@
     };
   });
 
-  const copy = (row: ToolRow, i: number) => void copier.copy(`answer-${i}`, row.copy ?? row.value);
+  const copy = (row: ToolRow, i: number) => void copier.copy(`answer-${i}`, row);
   function keys(e: KeyboardEvent): void {
     const first = result.rows[0];
     if (e.key === 'Escape' || (e.key === 'Backspace' && e.target === field && !input)) onback();

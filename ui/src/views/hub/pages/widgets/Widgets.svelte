@@ -9,11 +9,13 @@
   import { local, translator } from '$lib/state/i18n.svelte';
   import type { WidgetInstance } from '$lib/types';
   import { widgetDefs, type WidgetDef } from '$lib/widgets/registry';
+  import { currentWidgets, saveWidgets } from '$lib/widgets/save.svelte';
   import { freePlace, fromRect, sizeFactor, toRect } from '../../../desk/layout';
   import { deskArea, primaryMonitor } from '../../mini/layout';
   import Empty from '../../parts/Empty.svelte';
   import Section from '../../parts/Section.svelte';
   import StylePage from '../../parts/StylePage.svelte';
+  import { putBack } from './undo';
   import WidgetRow from './WidgetRow.svelte';
   import WidgetThumb from './WidgetThumb.svelte';
 
@@ -50,9 +52,12 @@
     toast(t('added', { name: local(def.name) }));
   }
   function remove(widget: WidgetInstance): void {
-    const before = widgets;
-    save(widgets.filter((w) => w.id !== widget.id));
-    toast(t('removed', { name: nameOf(widget.kind) }), { action: { label: t('undo'), run: () => save(before) } });
+    const before = currentWidgets();
+    const index = before.findIndex((w) => w.id === widget.id);
+    const removed = before[index];
+    if (!removed) return;
+    saveWidgets(before.toSpliced(index, 1));
+    toast(t('removed', { name: nameOf(widget.kind) }), { action: { label: t('undo'), run: () => saveWidgets(putBack(currentWidgets(), removed, index)) } });
   }
   async function arrange(on: boolean): Promise<void> {
     await flushSettings();

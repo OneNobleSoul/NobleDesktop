@@ -47,11 +47,12 @@
     selected = note.id;
     notes.reload();
   }
-  async function remove(note: Note): Promise<void> {
+  async function remove(note: Note): Promise<boolean> {
     const copy = $state.snapshot(note);
-    selected = undefined;
-    await attempt(() => store.remove(note.id));
+    if (!(await attempt(() => store.remove(note.id).then(() => true)))) return false;
+    if (selected === note.id) selected = undefined;
     toast(t('removed'), { action: { label: t('undo'), run: () => void attempt(() => store.save(copy)) } });
+    return true;
   }
 </script>
 
@@ -76,7 +77,8 @@
     {#if query && !list.length}<p>{t('nothing', { query })}</p>{/if}
   </div>
   {#if current}
-    {#key current.id}<NoteEditor note={current} onremove={(note) => void remove(note)} />{/key}
+    <!-- Without a selection the first of the list is open. An edited note stays open, wherever it moves then. -->
+    {#key current.id}<NoteEditor note={current} onedit={() => (selected = current.id)} onremove={remove} />{/key}
   {:else if notes.status === 'ready'}
     <Empty icon={NotebookPen} title={t('empty')} text={t('emptyText')}><Button variant="primary" onclick={() => void create()}><Plus />{t('new')}</Button></Empty>
   {/if}
