@@ -9,12 +9,17 @@ export const GRID = 8;
 /** Smallest distance to the edge of the screen. */
 export const MARGIN = 8;
 const REFERENCE: Size = { w: 1920, h: 1000 };
-const MIN_SCALE = 0.65;
+const MIN_SCALE = 0.5;
+/** The content of widgets is made for sizes down to this one. Below it, the content is shrunk as a whole. */
+const MIN_CONTENT = 0.65;
 
 const clamp = (n: number, min: number, max: number): number => Math.max(min, Math.min(max, n));
 
 /** 1 on ordinary and large screens, less on small ones. */
 export const sizeFactor = (area: Size): number => clamp(Math.min(area.w / REFERENCE.w, area.h / REFERENCE.h), MIN_SCALE, 1);
+
+/** How much smaller the content is drawn, so that text and buttons still fit on very small screens. */
+export const contentZoom = (area: Size): number => Math.min(1, sizeFactor(area) / MIN_CONTENT);
 
 /**
  * The work area inside the window. The desk window may cover the whole monitor or only the work

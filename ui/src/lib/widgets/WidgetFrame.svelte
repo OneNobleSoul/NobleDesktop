@@ -16,9 +16,11 @@
     /** Default: material and radius of the current look. */
     material?: Material;
     radius?: number;
+    /** Below 1 the content is drawn smaller, while the widget keeps its size. */
+    zoom?: number;
     onconfig?: (config: Record<string, unknown>) => void;
   }
-  let { widget, interactive = false, material, radius, onconfig }: Props = $props();
+  let { widget, interactive = false, material, radius, zoom = 1, onconfig }: Props = $props();
 
   const t = translator({
     unknown: ['Dieses Widget kennt deine Version noch nicht.', 'Your version does not know this widget yet.'],
@@ -52,7 +54,7 @@
 {/snippet}
 
 {#snippet content()}
-  <div class={['content', { bare }]}>
+  <div class={['content', { bare }]} style:zoom={zoom < 1 ? zoom : undefined}>
     {#if !def}
       {@render message(t('unknown'))}
     {:else if failed}

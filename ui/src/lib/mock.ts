@@ -26,7 +26,8 @@ export function createMock(): Backend {
   const looks: Look[] = builtinLooks();
   const history: { appearance: Appearance; activeLook: string | null }[] = [];
 
-  // `?look=<id>` starts with a look, `?set=<json>` merges settings. Used by screenshots and tests.
+  // `?look=<id>` starts with a look, `?set=<json>` merges settings, `?empty` has no data.
+  // Used by screenshots and tests.
   const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
   settings.onboarded = params.get('onboarding') === null;
   const start = looks.find((l) => l.id === (params.get('look') ?? looks[0]?.id));
@@ -71,6 +72,12 @@ export function createMock(): Backend {
     clip('code', 'fn main() {\n    println!("noble");\n}', 'code.exe', 15),
     clip('files', 'C:\\Users\\Demo\\Documents\\Entwurf.pdf', 'explorer.exe', 48),
   ];
+
+  // `?empty` shows the app as it is after the installation.
+  if (params.get('empty') !== null) {
+    for (const list of Object.values(store)) list.length = 0;
+    clips = [];
+  }
 
   let windows: AppWindow[] = [
     { hwnd: 1, title: 'NobleDesktop – GitHub', process: 'chrome.exe', exe: 'C:\\Program Files\\Google\\Chrome\\chrome.exe', appId: '', minimized: false, focused: true },

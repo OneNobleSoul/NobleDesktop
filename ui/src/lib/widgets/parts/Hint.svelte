@@ -24,4 +24,18 @@
     .icon { display: none; }
     p { font-size: 13px; }
   }
+  /* Between a title and an input line there is less room. */
+  @container (max-height: 215px) {
+    .hint:not(:first-child, :last-child) { padding-block: 0; }
+    .hint:not(:first-child, :last-child) .icon { display: none; }
+  }
+  @container (max-height: 170px) {
+    .hint:not(:only-child) .icon { display: none; }
+  }
+  @container (max-height: 180px) {
+    .hint:not(:first-child, :last-child) p { display: -webkit-box; font-size: 13px; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  }
+  @container (max-height: 150px) {
+    .hint:not(:first-child, :last-child) p { display: none; }
+  }
 </style>

@@ -7,7 +7,7 @@
   import type { Appearance, ModuleId } from '$lib/types';
   import WidgetFrame from '$lib/widgets/WidgetFrame.svelte';
   import EffectLive from './EffectLive.svelte';
-  import { toRect } from '../../desk/layout';
+  import { contentZoom, toRect } from '../../desk/layout';
   import { companionSpot, deskArea, deskSize, primaryMonitor } from './layout';
   import { miniMaterial } from './material';
   import MiniDock from './MiniDock.svelte';
@@ -50,7 +50,7 @@
           {const at = $derived(toRect(w, area))}
           <div class={['widget', { marked: w.id === marked }]} style:left="{at.x}px" style:top="{at.y}px" style:width="{at.w}px" style:height="{at.h}px">
             {#if detailed}
-              <WidgetFrame widget={{ ...w, w: at.w, h: at.h }} material={a.surface.material} radius={a.surface.radius} />
+              <WidgetFrame widget={{ ...w, w: at.w, h: at.h }} zoom={contentZoom(area)} material={a.surface.material} radius={a.surface.radius} />
             {:else}
               <div class="plate" style:background={skin.background} style:box-shadow={skin.shadow}><MiniWidget kind={w.kind} w={at.w} h={at.h} /></div>
             {/if}

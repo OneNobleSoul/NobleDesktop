@@ -83,6 +83,11 @@
   }
   @container (max-width: 210px) { .ram { display: none; } .big { font-size: min(34cqw, 42cqh); } }
   @container (max-height: 130px) { .used { display: none; } }
+  @container (max-height: 95px) {
+    .graph { height: 36%; }
+    h3 { font-size: 12px; line-height: 1.2; }
+    .big { font-size: 25px; }
+  }
 
   .rings { position: absolute; inset: 0; display: flex; justify-content: space-evenly; align-items: center; gap: 4cqw; padding: var(--pad); }
   .one { flex: 0 1 min(30cqw, 100cqh - 2 * var(--pad) - 24px); min-width: 0; display: grid; gap: 8px; text-align: center; font-size: 13px; color: var(--muted); }

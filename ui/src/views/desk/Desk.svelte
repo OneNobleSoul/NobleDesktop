@@ -12,7 +12,7 @@
   import EditBox from './EditBox.svelte';
   import { Editor } from './editor.svelte';
   import Gallery from './Gallery.svelte';
-  import { toRect, workArea } from './layout';
+  import { contentZoom, toRect, workArea } from './layout';
   import { longPress } from './longPress';
   import Options from './Options.svelte';
   import Toolbar from './Toolbar.svelte';
@@ -123,7 +123,7 @@
     {#each placed as { widget, rect } (widget.id)}
       <div class={['place', { top: editor.selected === widget.id }]} role="presentation" style:left="{rect.x}px" style:top="{rect.y}px" style:width="{rect.w}px" style:height="{rect.h}px"
         oncontextmenu={(e) => contextMenu(e, widget.id)} {@attach longPress(() => enter(widget.id))}>
-        <div inert={editing}><WidgetFrame widget={{ ...widget, w: rect.w, h: rect.h }} interactive onconfig={editing ? (c) => editor.configure(widget.id, c) : undefined} /></div>
+        <div inert={editing}><WidgetFrame widget={{ ...widget, w: rect.w, h: rect.h }} zoom={contentZoom(area)} interactive onconfig={editing ? (c) => editor.configure(widget.id, c) : undefined} /></div>
         {#if editing}<EditBox {widget} {rect} {area} {editor} />{/if}
       </div>
     {/each}

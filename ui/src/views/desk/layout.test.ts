@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MonitorInfo, Rect } from '$lib/types';
-import { freePlace, fromRect, keepInside, limits, overlaps, panelSpot, sizeFactor, toRect, workArea } from './layout';
+import { contentZoom, freePlace, fromRect, keepInside, limits, overlaps, panelSpot, sizeFactor, toRect, workArea } from './layout';
 
 const full: Rect = { x: 0, y: 0, w: 1920, h: 1032 };
 const laptop: Rect = { x: 0, y: 0, w: 1366, h: 720 };
@@ -21,7 +21,12 @@ describe('placing', () => {
     expect(sizeFactor(full)).toBe(1);
     expect(sizeFactor({ w: 3840, h: 2000 })).toBe(1);
     expect(sizeFactor(laptop)).toBeCloseTo(0.711, 2);
-    expect(sizeFactor({ w: 600, h: 400 })).toBe(0.65);
+    expect(sizeFactor({ w: 600, h: 400 })).toBe(0.5);
+  });
+  it('shrinks the content only on very small screens', () => {
+    expect(contentZoom(laptop)).toBe(1);
+    expect(contentZoom({ w: 1280, h: 672 })).toBe(1);
+    expect(contentZoom({ w: 1024, h: 644 })).toBeCloseTo(0.82, 2);
   });
   it('keeps widgets inside the screen', () => {
     expect(toRect({ x: 0.95, y: 0.95, w: 320, h: 150 }, full)).toEqual({ x: 1592, y: 874, w: 320, h: 150 });
@@ -31,7 +36,9 @@ describe('placing', () => {
     const left = { x: 0.6, y: 0.1, w: 360, h: 200 };
     const right = { x: 0.8, y: 0.1, w: 360, h: 200 };
     expect(overlaps(toRect(left, full), toRect(right, full))).toBe(false);
-    expect(overlaps(toRect(left, laptop), toRect(right, laptop))).toBe(false);
+    for (const small of [laptop, { x: 0, y: 0, w: 1280, h: 600 }, { x: 0, y: 0, w: 1024, h: 644 }]) {
+      expect(overlaps(toRect(left, small), toRect(right, small))).toBe(false);
+    }
   });
   it('survives a round trip on every screen', () => {
     for (const area of [full, laptop, { x: 0, y: 40, w: 1536, h: 824 }]) {
