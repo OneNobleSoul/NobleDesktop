@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One window for clipboard, shelf, mixer and palette. While it is hidden nothing is mounted.
+  // One window for clipboard, shelf, mixer, palette and quick settings. While it is hidden nothing is mounted.
   // The preview page uses the same component above its simulated desktop.
   import { untrack, type Component } from 'svelte';
   import Toaster from '$lib/components/Toaster.svelte';
@@ -119,7 +119,6 @@
   .clipboard { width: 440px; height: 580px; }
   .shelf { width: 440px; height: 440px; }
   .mixer { width: 400px; }
-  .quick { width: 380px; }
   .palette { width: 660px; }
   .box > :global(.panel) { display: flex; flex-direction: column; width: 100%; min-height: 0; }
   /* Lists need a calmer ground than widgets. Opaque materials have an opacity of 1 and stay as they are. */

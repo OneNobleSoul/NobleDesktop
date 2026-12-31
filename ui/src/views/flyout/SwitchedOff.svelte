@@ -4,7 +4,7 @@
   import { patch } from '$lib/state/app.svelte';
   import { translator } from '$lib/state/i18n.svelte';
 
-  interface Props { module: 'clipboard' | 'shelf' | 'mixer'; hide: () => void }
+  interface Props { module: 'clipboard' | 'shelf' | 'mixer' | 'quick'; hide: () => void }
   let { module, hide }: Props = $props();
   const t = translator({
     clipboard: ['Der Verlauf ist ausgeschaltet', 'The history is switched off'],
@@ -13,6 +13,8 @@
     shelfText: ['Sie hält Dateien bereit, bis du sie woanders brauchst.', 'It holds files until you need them somewhere else.'],
     mixer: ['Der Mixer ist ausgeschaltet', 'The mixer is switched off'],
     mixerText: ['Mit ihm regelst du jedes Programm einzeln.', 'It adjusts the volume of every program on its own.'],
+    quick: ['Die Schnelleinstellungen sind ausgeschaltet', 'The quick settings are switched off'],
+    quickText: ['WLAN, Lautstärke, Helligkeit und Ausschalten an einem Ort.', 'Wi-Fi, volume, brightness and power in one place.'],
     enable: ['Einschalten', 'Switch on'],
     later: ['Nicht jetzt', 'Not now'],
   });

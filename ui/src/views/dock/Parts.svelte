@@ -7,6 +7,7 @@
   import Plus from '@lucide/svelte/icons/plus';
   import Search from '@lucide/svelte/icons/search';
   import SlidersVertical from '@lucide/svelte/icons/sliders-vertical';
+  import ToggleRight from '@lucide/svelte/icons/toggle-right';
   import { attempt } from '$lib/components/toast.svelte';
   import { call } from '$lib/ipc';
   import { app, enabled } from '$lib/state/app.svelte';
@@ -40,6 +41,7 @@
     shelf: ['Ablage', 'Shelf'],
     drop: ['Auf die Ablage legen', 'Put on the shelf'],
     mixer: ['Lautstärke', 'Volume'],
+    quick: ['Schnelleinstellungen', 'Quick settings'],
     messages: ['Nachrichten', 'Messages'],
     empty: ['Apps anheften', 'Pin apps'],
     focus: ['Fokus', 'Focus'],
@@ -133,7 +135,8 @@
   {/if}
   {#if enabled('clipboard')}<Slot label={t('clipboard')} onclick={() => flyout('clipboard')}><span class="glyph"><ClipboardList /></span></Slot>{/if}
   {#if enabled('mixer')}<Slot label={t('mixer')} onclick={() => flyout('mixer')}><span class="glyph"><SlidersVertical /></span></Slot>{/if}
-  {#if app.settings.appearance.dock.showClock}<span data-slot><Clock {vertical} /></span>{/if}
+  {#if enabled('quick')}<Slot label={t('quick')} onclick={() => flyout('quick')}><span class="glyph"><ToggleRight /></span></Slot>{/if}
+  {#if app.settings.appearance.dock.showClock}<Clock {vertical} label={t('quick')} onclick={enabled('quick') ? () => flyout('quick') : undefined} />{/if}
 </div>
 
 <style>

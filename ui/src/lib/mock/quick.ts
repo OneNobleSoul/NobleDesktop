@@ -15,8 +15,19 @@ export function quickMock(
     ({ id, app, title, text, at: Date.now() - minutes * 60_000, icon: '' });
   const notes: NotificationState = {
     access: empty ? 'unknown' : 'allowed',
-    items: empty ? [] : [note(1, 'Discord', 'Jona', 'Kommst du noch in den Call?', 1), note(2, 'Outlook', 'Rechnung 2041', 'Die Rechnung für Dezember ist da.', 25)],
+    items: empty
+      ? []
+      : [
+          note(9, 'Discord', 'Jona', 'Kommst du noch in den Call?', 1),
+          note(8, 'Discord', 'Mira', 'Die Entwürfe liegen im Ordner. Sag Bescheid, wenn du sie durch hast.', 6),
+          note(7, 'Outlook', 'Rechnung 2041', 'Die Rechnung für Dezember ist da.', 25),
+          note(6, 'Discord', 'Lesekreis', 'Nächstes Treffen am Dienstag um 19 Uhr', 48),
+          note(5, 'Discord', 'Jona', 'Bis später', 95),
+          note(4, 'Obsidian', 'Sicherung fertig', '214 Notizen gesichert', 170),
+          note(3, 'Outlook', 'Terminänderung: Werkstattgespräch', 'Neuer Beginn 14:30 Uhr, Raum 2', 26 * 60),
+        ],
   };
+  const tell = () => emit('notifications', structuredClone(notes));
   return {
     quick_state: () => structuredClone(quick),
     radio_set: ({ kind, on }) => void (quick[kind].on = on),
@@ -27,12 +38,12 @@ export function quickMock(
     notifications_state: () => structuredClone(notes),
     notifications_request: () => {
       notes.access = 'allowed';
-      emit('notifications', notes);
+      tell();
       return structuredClone(notes);
     },
     notifications_clear: ({ ids }) => {
       notes.items = ids ? notes.items.filter((n) => !ids.includes(n.id)) : [];
-      emit('notifications', notes);
+      tell();
     },
   };
 }
