@@ -1,0 +1,154 @@
+//! Turns settings into reality: windows, pointer, taskbar, autostart, hotkeys and tray.
+
+use std::sync::Mutex;
+
+use noble_core::model::{Cursor, CursorShape, ModuleId, Settings};
+use noble_core::store::SettingsStore;
+use serde_json::json;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::error::Result;
+use crate::log::log;
+use crate::restore::{self, Change};
+use crate::state::{lock, AppState};
+use crate::windows::{self, enabled};
+use crate::{hotkeys, messages, services, tray, worker};
+
+/// Changes the settings, saves them, tells every window and applies the difference.
+pub fn update(app: &AppHandle, change: impl FnOnce(&mut SettingsStore) -> noble_core::Result<()>) -> Result<Settings> {
+    let state = app.state::<AppState>();
+    let (old, new) = {
+        let mut store = lock(&state.settings);
+        let old = store.get().clone();
+        change(&mut store)?;
+        (old, store.get().clone())
+    };
+    if old != new {
+        app.emit("settings", &new)?;
+        apply(app, Some(&old), &new);
+    }
+    Ok(new)
+}
+
+/// Applies what differs between two versions. `None` applies everything, used at start.
+pub fn apply(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
+    let changed = |differs: &dyn Fn(&Settings) -> bool| old.is_none_or(differs);
+
+    if changed(&|o| o.modules != new.modules) {
+        windows::reconcile(app);
+        messages::reconcile(app);
+    } else if changed(&|o| o.messages != new.messages) {
+        messages::reconcile(app);
+    }
+    if changed(&|o| wanted_cursor(o) != wanted_cursor(new)) {
+        worker::queue(app, apply_cursor);
+    }
+    if changed(&|o| hides_taskbar(o) != hides_taskbar(new)) {
+        worker::queue(app, apply_taskbar);
+    }
+    if changed(&|o| o.startup != new.startup) {
+        worker::queue(app, apply_autostart);
+    }
+    if changed(&|o| o.focus != new.focus) {
+        lock(&app.state::<AppState>().focus).configure(&new.focus);
+        services::focus_changed(app);
+    }
+    if changed(&|o| o.hotkeys != new.hotkeys) {
+        hotkeys::register(app, new);
+    }
+    if changed(&|o| o.language != new.language || o.active_look != new.active_look) {
+        tray::rebuild(app);
+    }
+    if changed(&|o| {
+        o.night_light != new.night_light
+            || o.modules.get(&ModuleId::NightLight) != new.modules.get(&ModuleId::NightLight)
+            || o.weather != new.weather
+    }) {
+        worker::queue(app, services::apply_night_light);
+    }
+    if changed(&|o| o.dock != new.dock || o.appearance.dock != new.appearance.dock) {
+        crate::dock::layout(app);
+    }
+}
+
+fn wanted_cursor(settings: &Settings) -> Cursor {
+    if enabled(settings, ModuleId::Cursor) {
+        settings.appearance.cursor.clone()
+    } else {
+        Cursor::default()
+    }
+}
+
+/// The taskbar disappears only together with a dock that replaces it.
+fn hides_taskbar(settings: &Settings) -> bool {
+    settings.dock.hide_taskbar && enabled(settings, ModuleId::Dock)
+}
+
+fn report(what: &str, result: Result<()>) {
+    if let Err(error) = result {
+        log!("{what}: {error}");
+    }
+}
+
+/// Pointer that is active at the moment, to skip steps while a colour is being dragged.
+static APPLIED_CURSOR: Mutex<Option<Cursor>> = Mutex::new(None);
+
+fn apply_cursor(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let cursor = wanted_cursor(&state.settings());
+    if lock(&APPLIED_CURSOR).as_ref() == Some(&cursor) {
+        return;
+    }
+    report("mouse pointer", set_cursor(&state, &cursor));
+    *lock(&APPLIED_CURSOR) = Some(cursor);
+}
+
+fn set_cursor(state: &AppState, cursor: &Cursor) -> Result<()> {
+    if cursor.shape == CursorShape::System {
+        return restore::undo(&state.journal, Change::Cursor);
+    }
+    let dir = state.paths.cursors();
+    let mut files = Vec::new();
+    for (role, name, bytes) in noble_core::cursor::build_set(cursor) {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes)?;
+        files.push((role.registry_name(), path));
+    }
+    if !restore::is_changed(&state.journal, Change::Cursor) {
+        restore::remember(&state.journal, Change::Cursor, "", noble_win::cursors::current()?)?;
+    }
+    noble_win::cursors::apply(&files)?;
+    noble_win::cursors::set_base_size(cursor.size)?;
+    Ok(())
+}
+
+pub fn apply_taskbar(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let hide = hides_taskbar(&state.settings()) && !lock(&state.runtime).hidden;
+    let result = if hide {
+        restore::remember(&state.journal, Change::Taskbar, "", json!(noble_win::taskbar::autohide()))
+            .and_then(|()| Ok(noble_win::taskbar::hide()?))
+            .inspect(|()| crate::watchdog::start())
+    } else {
+        restore::undo(&state.journal, Change::Taskbar)
+    };
+    report("taskbar", result);
+    crate::dock::layout(app);
+}
+
+fn apply_autostart(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let on = state.settings().startup.autostart;
+    if on == noble_win::autostart::is_enabled() {
+        return;
+    }
+    let result = if on {
+        restore::remember(&state.journal, Change::Autostart, "", json!(false)).and_then(|()| {
+            let exe = std::env::current_exe()?;
+            Ok(noble_win::autostart::enable(&exe, &["--autostart"])?)
+        })
+    } else {
+        restore::undo(&state.journal, Change::Autostart)
+    };
+    report("start with Windows", result);
+}

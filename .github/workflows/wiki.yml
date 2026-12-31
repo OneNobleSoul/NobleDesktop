@@ -1,0 +1,44 @@
+name: Wiki
+
+# Überträgt docs/wiki in das GitHub-Wiki. Das Wiki muss einmal von Hand
+# angelegt worden sein: Reiter "Wiki", erste Seite speichern.
+on:
+  push:
+    branches: [main]
+    paths: ['docs/wiki/**', '.github/workflows/wiki.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wiki
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Seiten übertragen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+          if ! git clone --depth 1 "https://github.com/$REPO.wiki.git" wiki; then
+            echo "::warning::Das Wiki gibt es noch nicht. Lege im Reiter Wiki die erste Seite an und starte den Lauf neu."
+            exit 0
+          fi
+          find wiki -maxdepth 1 -name '*.md' -delete
+          cp docs/wiki/*.md wiki/
+          cd wiki
+          git add -A
+          git diff --cached --quiet && exit 0
+          git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit -m "Wiki aus docs/wiki übernommen (${SHA:0:7})"
+          git push
