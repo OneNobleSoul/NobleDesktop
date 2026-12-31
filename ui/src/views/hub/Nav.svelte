@@ -12,7 +12,7 @@
     daily: ['Alltag', 'Every day'],
     system: ['Dein PC', 'Your PC'],
   });
-  const groups: PageGroup[] = ['style', 'daily', 'system', 'app'];
+  const groups = ['style', 'daily', 'system'] as const;
 
   function step(e: KeyboardEvent): void {
     const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
@@ -25,31 +25,36 @@
   }
 </script>
 
+{#snippet links(group: PageGroup)}
+  {#each pages.filter((p) => p.group === group) as p (p.id)}
+    <button type="button" class="link" aria-current={hub.page === p.id ? 'page' : undefined} onclick={() => open(p.id)}>
+      <p.icon />
+      <span>{local(p.name)}</span>
+    </button>
+  {/each}
+{/snippet}
+
 <nav aria-label={t('pages')}>
   <button type="button" class="search" onclick={() => (hub.searching = true)}>
     <Search />{t('search')}<kbd>{t('keys')}</kbd>
   </button>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="list" onkeydown={step}>
-    {#each groups as group (group)}
-      <div class={['group', { last: group === 'app' }]}>
-        {#if group !== 'app'}<h2>{t(group)}</h2>{/if}
-        {#each pages.filter((p) => p.group === group) as p (p.id)}
-          <button type="button" class="link" aria-current={hub.page === p.id ? 'page' : undefined} onclick={() => open(p.id)}>
-            <p.icon />
-            <span>{local(p.name)}</span>
-          </button>
-        {/each}
-      </div>
-    {/each}
+    <div class="scroll">
+      {#each groups as group (group)}
+        <div class="group"><h2>{t(group)}</h2>{@render links(group)}</div>
+      {/each}
+    </div>
+    <div class="group last">{@render links('app')}</div>
   </div>
 </nav>
 
 <style>
   nav { grid-area: nav; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-height: 0; padding: 4px 0 12px 12px; }
-  .list { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding: 2px 10px 2px 2px; scrollbar-width: none; }
+  .list { display: flex; flex-direction: column; min-height: 0; padding: 0 10px 0 2px; }
+  .scroll { display: flex; flex: 1; flex-direction: column; gap: 14px; min-height: 0; padding: 2px 0; overflow-y: auto; scrollbar-width: none; }
   .group { display: grid; gap: 1px; }
-  .last { margin-top: auto; }
+  .last { padding-top: 8px; box-shadow: 0 -1px var(--line); }
   h2 { padding: 0 10px 4px; font-size: 12px; color: rgb(var(--text-rgb) / 0.66); }
   button { display: flex; align-items: center; gap: 11px; border: 0; border-radius: var(--r-small); background: transparent; text-align: left; }
   button :global(svg) { flex: none; width: 17px; height: 17px; stroke-width: 1.9; }
@@ -62,7 +67,7 @@
   .search:hover { background: rgb(var(--bg-rgb) / 0.6); color: var(--text); }
   kbd { margin-left: auto; font: inherit; font-size: 12px; opacity: 0.75; }
   @media (max-height: 800px) {
-    .list { gap: 8px; }
+    .scroll { gap: 8px; }
     .link { height: 29px; }
     h2 { padding-bottom: 1px; }
   }

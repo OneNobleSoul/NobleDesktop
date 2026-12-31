@@ -700,10 +700,11 @@ mod tests {
     fn hits_have_all_facts() {
         let index = index(&[("Musik/", 1), ("Musik/Mein Lied.wav", 3)]);
         let hit = index.search("lied", None, 5, NOW).remove(0);
+        let path = Path::new("/home").join("Musik").join("Mein Lied.wav");
         assert_eq!(
             serde_json::to_value(hit).unwrap(),
             serde_json::json!({
-                "name": "Mein Lied.wav", "path": "/home/Musik/Mein Lied.wav".replace('/', std::path::MAIN_SEPARATOR_STR),
+                "name": "Mein Lied.wav", "path": path,
                 "kind": "audio", "size": 7, "modifiedAt": NOW - 3 * DAY
             })
         );
