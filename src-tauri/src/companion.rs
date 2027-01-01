@@ -1,5 +1,6 @@
-//! Which monitor the companion is on. Every monitor has an overlay of its own, so the animal is handed
-//! from one window to the next. This is the only place that knows which one has it.
+//! Which monitor the companion is on. Every monitor has an overlay of its own, and a den when the animal
+//! lives behind the programs, so it is handed from one window to the next. This is the only place that knows
+//! which one has it.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -105,8 +106,10 @@ pub struct Whereabouts {
     ignored: Option<usize>,
     /// The user has put it to bed.
     napping: bool,
-    /// Overlays that are loaded.
-    ready: BTreeSet<usize>,
+    /// A fullscreen program runs at home, and the animal has to come back after it.
+    home_taken: bool,
+    /// Labels of the overlays and dens that are loaded.
+    ready: BTreeSet<String>,
 }
 
 impl Whereabouts {
@@ -129,6 +132,14 @@ impl Whereabouts {
             self.mouse = mouse.map(|monitor| (monitor, now));
             self.ignored = None;
         }
+        let taken = settings.companion.awake && full.get(home) == Some(&true);
+        if std::mem::replace(&mut self.home_taken, taken) && !taken && !self.napping {
+            if settings.appearance.companion.behavior == CompanionBehavior::FollowMouse {
+                self.ignored = None;
+            } else {
+                self.sent = Some(home);
+            }
+        }
         let mouse = self
             .mouse
             .filter(|(_, since)| now.duration_since(*since) >= FOLLOW)
@@ -140,7 +151,7 @@ impl Whereabouts {
             return self.asked.take().map_or(Step::Stay, |_| Step::Ask(to));
         }
         // Nobody sees it walk while its overlay is hidden or not there.
-        let can_walk = self.ready.contains(&self.at) && full.get(self.at) == Some(&false);
+        let can_walk = self.ready.contains(&stage(settings, self.at)) && full.get(self.at) == Some(&false);
         match self.asked {
             _ if !can_walk => Step::Move(to),
             Some((asked, since)) if asked == to => {
@@ -158,14 +169,20 @@ impl Whereabouts {
     }
 
     fn goal(&self, settings: &Settings, home: usize, full: &[bool], mouse: Option<usize>) -> usize {
-        if !settings.companion.everywhere {
-            return home;
-        }
         let is_free = |index: &usize| full.get(*index) == Some(&false);
+        let at = if self.at < full.len() { self.at } else { home };
+        if !settings.companion.everywhere {
+            if !settings.companion.awake {
+                return home;
+            }
+            // It goes on beside a game, and comes home after it or when it has slept enough.
+            let first = if self.napping && self.sent.is_none() { at } else { home };
+            let mut places = [first, home, at].into_iter().chain(0..full.len());
+            return places.find(is_free).unwrap_or(at);
+        }
         if let Some(sent) = self.sent.filter(is_free) {
             return sent;
         }
-        let at = if self.at < full.len() { self.at } else { home };
         let follows = settings.appearance.companion.behavior == CompanionBehavior::FollowMouse && !self.napping;
         if let Some(mouse) = mouse.filter(|index| follows && self.ignored != Some(*index) && is_free(index)) {
             return mouse;
@@ -195,6 +212,16 @@ pub fn needs_overlay(settings: &Settings, index: usize, monitors: usize) -> bool
     }
 }
 
+/// True when the animal lives behind the programs and may be on this monitor.
+pub fn needs_den(settings: &Settings, index: usize, monitors: usize) -> bool {
+    settings.companion.behind && enabled(settings, ModuleId::Companion) && needs_overlay(settings, index, monitors)
+}
+
+/// Explorer has taken the animal along.
+pub fn is_lost(app: &AppHandle, settings: &Settings) -> bool {
+    settings.companion.behind && enabled(settings, ModuleId::Companion) && app.get_webview_window(&stage(settings, monitor(app))).is_none()
+}
+
 /// The monitor with the animal. Bubbles appear on the first one when there is none.
 pub fn monitor(app: &AppHandle) -> usize {
     let settings = app.state::<AppState>().settings();
@@ -217,8 +244,23 @@ fn at(app: &AppHandle, settings: &Settings) -> usize {
     place.at
 }
 
+/// The overlay of a monitor. It speaks for the animal wherever that lives.
 fn label(monitor: usize) -> String {
     format!("overlay-{monitor}")
+}
+
+/// The window with the animal on this monitor: above all programs, or behind them on the desktop.
+pub fn stage(settings: &Settings, monitor: usize) -> String {
+    if settings.companion.behind {
+        format!("den-{monitor}")
+    } else {
+        label(monitor)
+    }
+}
+
+/// True for the windows the animal can be in.
+pub fn is_stage(label: &str) -> bool {
+    label.starts_with("overlay-") || label.starts_with("den-")
 }
 
 /// Sends an event to the overlay that speaks.
@@ -226,30 +268,34 @@ pub fn tell<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
     let _ = app.emit_to(label(monitor(app)), event, payload);
 }
 
-/// Sends an event to all overlays.
+/// Sends an event to all overlays and dens.
 pub fn tell_all<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
-    for name in app.webview_windows().into_keys().filter(|name| name.starts_with("overlay-")) {
+    for name in app.webview_windows().into_keys().filter(|name| is_stage(name)) {
         let _ = app.emit_to(name, event, payload.clone());
     }
 }
 
-/// The overlay is loaded and can show speech bubbles, or it is gone.
+/// The overlay or den is loaded, or it is gone. An overlay can show speech bubbles then.
 pub fn set_ready(app: &AppHandle, label: &str, on: bool) {
-    let Some(index) = windows::monitor_index(label).filter(|_| label.starts_with("overlay-")) else {
+    if !is_stage(label) {
         return;
-    };
+    }
     let state = app.state::<AppState>();
-    let ready = &mut lock(&state.runtime).companion.ready;
+    let place = &mut lock(&state.runtime).companion;
     if on {
-        ready.insert(index);
+        place.ready.insert(label.to_owned());
     } else {
-        ready.remove(&index);
+        place.ready.remove(label);
+        if windows::monitor_index(label) == Some(place.at) {
+            // Nobody is left who knows that the animal was asked to go.
+            place.asked = None;
+        }
     }
 }
 
 pub fn can_speak(app: &AppHandle) -> bool {
     let monitor = monitor(app);
-    lock(&app.state::<AppState>().runtime).companion.ready.contains(&monitor)
+    lock(&app.state::<AppState>().runtime).companion.ready.contains(&label(monitor))
 }
 
 /// For an overlay that has just been loaded.
@@ -285,7 +331,7 @@ pub fn check(app: &AppHandle, full: &[bool]) {
     match step {
         Step::Stay => {}
         Step::Ask(to) => {
-            let _ = app.emit_to(label(from), "companion:call", json!({ "to": to }));
+            let _ = app.emit_to(stage(&settings, from), "companion:call", json!({ "to": to }));
         }
         Step::Move(to) => {
             let middle = |index: usize| monitors.get(index).map_or(0, |m| m.x + m.width / 2);
@@ -318,7 +364,7 @@ pub fn go(app: &AppHandle, overlay: &str, to: usize, arrival: Arrival) -> Result
     let Some(goal) = monitors.get(to).filter(|_| may) else {
         return Ok(false);
     };
-    if overlay != label(monitor(app)) || noble_win::appwindows::is_fullscreen(goal) {
+    if overlay != stage(&settings, monitor(app)) || noble_win::appwindows::is_fullscreen(goal) {
         return Ok(false);
     }
     if by_hand && settings.companion.monitor as usize != to {
@@ -331,25 +377,29 @@ pub fn go(app: &AppHandle, overlay: &str, to: usize, arrival: Arrival) -> Result
 
 /// Shows the animal on another monitor while it is carried over the border. `None` ends that.
 pub fn carry(app: &AppHandle, overlay: &str, to: usize, at: Option<Spot>) {
-    if overlay == label(monitor(app)) {
+    let settings = app.state::<AppState>().settings();
+    if overlay == stage(&settings, monitor(app)) {
+        // The other monitor may have no den, and in the hand the animal is in front of everything.
         let _ = app.emit_to(label(to), "companion:carry", at);
     }
 }
 
 /// Nothing but a game gets it out of bed.
 pub fn nap(app: &AppHandle, overlay: &str, on: bool) {
-    if overlay == label(monitor(app)) {
+    let settings = app.state::<AppState>().settings();
+    if overlay == stage(&settings, monitor(app)) {
         lock(&app.state::<AppState>().runtime).companion.napping = on;
     }
 }
 
 pub fn play(app: &AppHandle, act: Act) -> Result<()> {
     let state = app.state::<AppState>();
-    if !enabled(&state.settings(), ModuleId::Companion) {
+    let settings = state.settings();
+    if !enabled(&settings, ModuleId::Companion) {
         return Err(AppError::msg("the companion is switched off"));
     }
-    let overlay = label(monitor(app));
-    if lock(&state.runtime).paused.get(&overlay) == Some(&true) {
+    let overlay = stage(&settings, monitor(app));
+    if lock(&state.runtime).resting.get(&overlay) == Some(&true) {
         return Err(AppError::msg("the companion is resting"));
     }
     let _ = app.emit_to(overlay, "companion:do", act);
@@ -374,7 +424,7 @@ mod tests {
         Whereabouts {
             at,
             home: Some(at),
-            ready: (0..3).collect(),
+            ready: (0..3).map(label).collect(),
             ..Default::default()
         }
     }
@@ -397,7 +447,7 @@ mod tests {
         let mut animal = animal(2);
         assert_eq!(animal.decide(&settings(2, false), &[false], None, now), Step::Move(0));
         animal.arrive(0, Arrival::through(Side::Right), now);
-        animal.ready.insert(0);
+        animal.ready.insert(label(0));
         assert_eq!(animal.decide(&settings(2, false), &[false], None, now), Step::Stay);
         assert_eq!(
             animal.decide(&settings(2, false), &FREE, None, now),
@@ -418,6 +468,87 @@ mod tests {
         assert_eq!(animal(0).decide(&settings(0, true), &game, None, now), Step::Move(1));
         assert_eq!(animal(1).decide(&settings(1, true), &game, None, now), Step::Stay);
         assert_eq!(animal(0).decide(&settings(0, true), &[true; 3], None, now), Step::Stay);
+    }
+
+    #[test]
+    fn awake_it_goes_on_beside_a_game_and_comes_home() {
+        let now = Instant::now();
+        let mut awake = settings(0, false);
+        awake.companion.awake = true;
+        let game = [true, false, false];
+        let mut animal = animal(0);
+        assert_eq!(animal.decide(&awake, &FREE, Some(2), now), Step::Stay);
+        assert_eq!(animal.decide(&awake, &game, None, now), Step::Move(1));
+        animal.arrive(1, Arrival::through(Side::Left), now);
+        assert_eq!(animal.decide(&awake, &game, Some(2), now + FOLLOW), Step::Stay);
+        assert_eq!(animal.decide(&awake, &[true, true, false], None, now), Step::Move(2));
+        assert_eq!(animal.decide(&awake, &[true; 3], None, now), Step::Stay, "no place is better");
+        assert_eq!(animal.decide(&awake, &FREE, None, now), Step::Ask(0));
+    }
+
+    #[test]
+    fn it_comes_home_after_a_game_also_when_it_may_be_anywhere() {
+        let now = Instant::now();
+        let mut awake = settings(0, true);
+        let game = [true, false, false];
+        let mut visitor = animal(0);
+        assert_eq!(visitor.decide(&awake, &game, None, now), Step::Move(1));
+        visitor.arrive(1, Arrival::through(Side::Left), now);
+        assert_eq!(visitor.decide(&awake, &FREE, None, now), Step::Stay, "nobody has asked for that");
+
+        awake.companion.awake = true;
+        assert_eq!(visitor.decide(&awake, &game, None, now), Step::Stay);
+        assert_eq!(visitor.decide(&awake, &FREE, None, now), Step::Ask(0));
+        visitor.arrive(0, Arrival::through(Side::Right), now);
+        assert_eq!(visitor.decide(&awake, &FREE, None, now), Step::Stay);
+
+        // One that follows the mouse goes where that is, also when it was there during the game.
+        awake.appearance.companion.behavior = CompanionBehavior::FollowMouse;
+        let mut follower = animal(0);
+        assert_eq!(follower.decide(&awake, &game, Some(0), now), Step::Move(1));
+        follower.arrive(1, Arrival::through(Side::Left), now);
+        let later = now + FOLLOW;
+        assert_eq!(follower.decide(&awake, &game, Some(0), later), Step::Stay);
+        assert_eq!(follower.decide(&awake, &FREE, Some(0), later), Step::Ask(0));
+    }
+
+    #[test]
+    fn a_game_that_ends_does_not_wake_it() {
+        let now = Instant::now();
+        let game = [true, false, false];
+        for everywhere in [false, true] {
+            let mut awake = settings(0, everywhere);
+            awake.companion.awake = true;
+            let mut animal = animal(0);
+            assert_eq!(animal.decide(&awake, &game, None, now), Step::Move(1));
+            animal.arrive(1, Arrival::through(Side::Left), now);
+            assert_eq!(animal.decide(&awake, &game, None, now), Step::Stay);
+            animal.napping = true;
+            assert_eq!(animal.decide(&awake, &FREE, None, now), Step::Stay);
+            awake.companion.monitor = 2;
+            assert_eq!(animal.decide(&awake, &FREE, None, now), Step::Ask(2), "the user wants it there");
+        }
+    }
+
+    #[test]
+    fn behind_the_windows_it_walks_as_soon_as_its_den_is_loaded() {
+        let now = Instant::now();
+        let mut behind = settings(1, false);
+        behind.companion.behind = true;
+        assert_eq!(
+            animal(0).decide(&behind, &FREE, None, now),
+            Step::Move(1),
+            "only the overlays are there"
+        );
+        let mut animal = animal(0);
+        animal.ready.insert("den-0".into());
+        assert_eq!(animal.decide(&behind, &FREE, None, now), Step::Ask(1));
+        assert!(needs_den(&behind, 1, 3) && !needs_den(&behind, 0, 3) && !needs_den(&settings(1, false), 1, 3));
+        behind.companion.everywhere = true;
+        assert!(needs_den(&behind, 0, 3));
+        behind.modules.insert(ModuleId::Companion, false);
+        assert!(!needs_den(&behind, 0, 3));
+        assert!(is_stage("den-2") && is_stage("overlay-0") && !is_stage("desk-0"));
     }
 
     #[test]

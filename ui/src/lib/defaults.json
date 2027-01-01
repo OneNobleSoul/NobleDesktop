@@ -114,6 +114,8 @@
     "monitor": 0,
     "everywhere": false,
     "climb": true,
+    "behind": false,
+    "awake": false,
     "seasonal": true
   },
   "clipboard": {

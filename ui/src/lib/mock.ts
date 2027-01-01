@@ -186,9 +186,12 @@ export function createMock(): Backend {
     { id: 'taskbar', label: { de: 'Taskleiste', en: 'Taskbar' }, detail: 'sichtbar', changedAt: now - 36e5 },
   ];
 
+  const rests = () => emit('companion:rests', turboOn && settings.turbo.pauseVisuals && !settings.companion.awake);
   const saveSettings = (next: Settings): Settings => {
     settings = next;
     emit('settings', settings);
+    // The den may only open now.
+    setTimeout(rests, 50);
     return structuredClone(settings);
   };
   const unsupported = (what: string) => {
@@ -375,6 +378,7 @@ export function createMock(): Backend {
       const state = { on: next, plan: next ? 'Höchstleistung' : 'Ausbalanciert' };
       emit('turbo', state);
       emit('visuals:paused', next && settings.turbo.pauseVisuals);
+      rests();
       return state;
     },
 

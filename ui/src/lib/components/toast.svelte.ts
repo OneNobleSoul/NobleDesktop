@@ -47,7 +47,7 @@ const known = {
 
   // Companion
   'the companion is switched off': ['Der Begleiter ist ausgeschaltet.', 'The companion is switched off.'],
-  'the companion is resting': ['Dein Begleiter ruht gerade. Das tut er im Akkubetrieb, im Turbo und während eines Spiels im Vollbild.', 'Your companion is resting. It does so on battery, in turbo and during a fullscreen game.'],
+  'the companion is resting': ['Dein Begleiter ruht gerade. Das tut er im Akkubetrieb, im Turbo, während eines Spiels im Vollbild und wenn ihn ein Fenster ganz verdeckt.', 'Your companion is resting. It does so on battery, in turbo, during a fullscreen game and while a window covers it completely.'],
 
   // Own widgets
   'this is not a widget file': ['Das ist keine Widget-Datei.', 'This is not a widget file.'],

@@ -117,6 +117,13 @@ pub async fn companion_nap(window: WebviewWindow, on: bool) -> Result<()> {
     Ok(())
 }
 
+/// The user holds the companion or has opened its menu, so no program may cover it, or that is over.
+#[tauri::command]
+pub async fn companion_front(window: WebviewWindow, on: bool) -> Result<()> {
+    windows::raise_den(window.app_handle(), window.label(), on);
+    Ok(())
+}
+
 /// Something wants to be typed into. Clicks alone do not give the focus to desk and island.
 #[tauri::command]
 pub async fn focus_window(window: WebviewWindow) -> Result<()> {

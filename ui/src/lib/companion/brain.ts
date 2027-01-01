@@ -25,7 +25,7 @@ export class Brain extends Mover {
   /** Set for reduced motion: poses change, but nothing moves across the screen. */
   still = false;
 
-  private readonly mood: Mood = { calm: false, alone: false, night: false, awake: 0, windows: false, abroad: false };
+  private readonly mood: Mood = { calm: false, alone: false, night: false, wakeful: false, awake: 0, windows: false, abroad: false };
   private music = false;
   private listening = 0;
   private purr = 0;
@@ -181,6 +181,12 @@ export class Brain extends Mover {
     this.pointerY = y;
   }
 
+  /** Keeps it from falling asleep by itself. Its bed at home and a nap the user wants stay. */
+  set wakeful(on: boolean) {
+    this.mood.wakeful = on;
+    if (on && this.act === 'rest' && this.pose === 'sleep' && this.mode !== 'sleep' && !this.napping) this.left = Math.min(this.left, 0.5);
+  }
+
   setHour(hour: number): void {
     this.mood.night = isNight(hour);
   }
@@ -265,6 +271,8 @@ export class Brain extends Mover {
       this.on = this.world.below(this.x, this.y);
       this.y = this.world.top(this.on);
     }
+    // It may have been on its way through the edge of the screen.
+    this.x = this.world.clamp(this.x, this.on);
     this.gaze.x = this.gaze.y = this.body.tilt = this.body.squash = 0;
     this.rest('sleep', 1.5);
   }
@@ -295,8 +303,8 @@ export class Brain extends Mover {
     if (this.exit) return this.pose === 'sleep' ? this.rest('stretch', 2.4) : this.goOut(this.exit);
     if (this.napping) return this.rest('sleep', 600);
     if (this.busy) return this.rest(this.pose === 'sleep' ? 'stretch' : 'alert', this.pose === 'sleep' ? 1.2 : 0.3);
-    if (this.pose === 'yawn') return this.settle('sleep');
-    if (this.pose === 'sleep' && this.mode !== 'sleep' && !this.mood.alone) return this.rest('stretch', 2.4);
+    if (this.pose === 'yawn' && !this.mood.wakeful) return this.settle('sleep');
+    if (this.pose === 'sleep' && this.mode !== 'sleep' && (this.mood.wakeful || !this.mood.alone)) return this.rest('stretch', 2.4);
     if (this.missed) {
       this.missed = false;
       this.onheart();

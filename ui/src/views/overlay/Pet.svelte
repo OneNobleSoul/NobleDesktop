@@ -45,6 +45,7 @@
   const EVERYWHERE: Rect = { x: -100_000, y: -100_000, w: 200_000, h: 200_000 };
   const look = $derived(app.settings.appearance.companion);
   const habits = $derived(app.settings.companion);
+  const climbs = $derived(habits.climb && !habits.behind);
   const size = $derived(Math.round(BASE_SIZE * look.size));
   const screens = $derived(app.env.monitors);
   const others = $derived(screens.flatMap((s, i) => (i === monitor ? [] : [{ index: i, label: t('screen', { n: i + 1 }) + (s.name ? ` (${s.name})` : '') }])));
@@ -117,10 +118,14 @@
   });
   $effect(() => {
     // Window edges only arrive while it roams. Old ones would leave it standing in the air.
-    if (look.behavior !== 'sleep' && habits.climb) return;
+    if (look.behavior !== 'sleep' && climbs) return;
     brain.setPlatforms([]);
     if (untrack(() => paused)) brain.nap();
     untrack(show);
+    loop.kick();
+  });
+  $effect(() => {
+    brain.wakeful = habits.awake;
     loop.kick();
   });
   $effect(() => {
@@ -172,7 +177,7 @@
     void call('media_state').then((m) => brain.setMusic(m.playing), () => {});
     const offs = [
       on('platforms', (list) => {
-        if (!habits.climb) return;
+        if (!climbs) return;
         brain.setPlatforms(list);
         if (paused) brain.nap();
         show();
@@ -230,6 +235,8 @@
   }
   brain.onleft = () => void cross();
   brain.onnap = (on) => void call('companion_nap', { on }).catch(() => {});
+  // A new one is awake, also after a nap in another window.
+  brain.onnap(false);
   brain.onwander = () => {
     const pick = others[Math.floor(Math.random() * others.length)];
     if (pick) depart(pick.index, false);
@@ -357,6 +364,14 @@
 
   $effect(() => {
     brain.waiting = menu;
+  });
+  /** Behind the windows its menu could not be read, and it would vanish from the hand. */
+  const front = $derived(habits.behind && (menu || held));
+  $effect(() => {
+    if (!front) return;
+    const bring = (on: boolean) => void call('companion_front', { on }).catch(() => {});
+    bring(true);
+    return () => bring(false);
   });
   /** The window never hears a click beside the menu, so it closes once the mouse has gone away. */
   const MENU_MS = 900;

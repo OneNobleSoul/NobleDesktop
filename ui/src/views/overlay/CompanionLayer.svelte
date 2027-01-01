@@ -1,5 +1,6 @@
 <script lang="ts">
   // What the companion says and where it is. Every monitor has an overlay, one of them has the animal.
+  // Behind the windows it is in a den instead, and the overlay only speaks for it.
   import { Wardrobe } from '$lib/companion/wardrobe.svelte';
   import { call, on } from '$lib/ipc';
   import { app, enabled } from '$lib/state/app.svelte';
@@ -8,14 +9,21 @@
   import Bubble from './Bubble.svelte';
   import Carried from './Carried.svelte';
   import Pet from './Pet.svelte';
-  import { bubbleSpot, moved, PAD, type Spot } from './place';
+  import { BASE_SIZE, bubbleSpot, moved, PAD, type Spot } from './place';
   import { freshMessages, lasting, Speeches } from './speech.svelte';
 
-  interface Props { monitor: number; paused: boolean }
-  let { monitor, paused }: Props = $props();
+  interface Props {
+    monitor: number;
+    /** This is the den. */
+    behind?: boolean;
+  }
+  let { monitor, behind = false }: Props = $props();
 
   let place = $state.raw<CompanionPlace>();
-  const present = $derived(enabled('companion') && place?.monitor === monitor);
+  const near = $derived(enabled('companion') && place?.monitor === monitor);
+  const mine = $derived(app.settings.companion.behind === behind);
+  const present = $derived(near && mine);
+  let paused = $state(false);
   const speeches = new Speeches();
   const wardrobe = new Wardrobe();
   let body = $state.raw<Rect>();
@@ -30,17 +38,20 @@
   const FLOOR = 2;
   const ground = $derived((screen && screen.height > 0 ? (height * (screen.workY + screen.workHeight - screen.y)) / screen.height : height) - FLOOR);
 
-  const speech = $derived(speeches.current && (present || speeches.current.kind === 'guard' || speeches.current.kind === 'reminder') ? speeches.current : undefined);
+  const speech = $derived(speeches.current && (near || speeches.current.kind === 'guard' || speeches.current.kind === 'reminder') ? speeches.current : undefined);
   /** Bubble and menu want the same place above the head. */
   const hidden = $derived(present && menu);
+  /** Behind the windows it may sit right where the bubble appears. */
+  const room = $derived(near && !mine ? BASE_SIZE * app.settings.appearance.companion.size : 0);
   const spot = $derived<Spot>(
-    present && body ? bubbleSpot(body, bubbleW, bubbleH, width, height) : { x: width - bubbleW - 24, y: ground - bubbleH - 24, side: 'alone', tip: 0 },
+    present && body ? bubbleSpot(body, bubbleW, bubbleH, width, height) : { x: width - bubbleW - 24, y: ground - room - bubbleH - 24, side: 'alone', tip: 0 },
   );
   /** Keeps the animal still while it speaks. */
   const attention = $derived(speeches.current ? { seconds: lasting(speeches.current) / 1000, startled: speeches.current.kind === 'guard' } : { seconds: 0, startled: false });
 
   watchWorkArea();
 
+  $effect(() => on('companion:rests', (rests) => (paused = rests)));
   $effect(() => {
     const off = on('companion:here', (now) => (place = now));
     void call('companion_place').then((now) => (place ??= now), (e: unknown) => console.error('companion_place', e));
@@ -48,7 +59,7 @@
   });
 
   $effect(() => {
-    if (!present) return;
+    if (!near || behind) return;
     const offs = [on('say', (s) => speeches.say({ kind: 'say', ...s }))];
     let counts = call('messages_unread').catch(() => []);
     offs.push(
@@ -65,6 +76,7 @@
 
   // Warnings and reminders appear without the animal, too.
   $effect(() => {
+    if (behind) return;
     const offs = [
       on('guard:warn', (w) => speeches.warn(w, Date.now())),
       on('guard:clear', () => speeches.clearGuard()),
@@ -98,7 +110,7 @@
 
 {#if present && place}
   <Pet {monitor} {paused} wear={wardrobe.wear} {width} {height} {ground} {attention} arrival={place.arrival} bind:body bind:menu bind:touchable />
-{:else if enabled('companion')}
+{:else if enabled('companion') && !near && !behind}
   <Carried wear={wardrobe.wear} />
 {/if}
 {#if speech && !hidden}

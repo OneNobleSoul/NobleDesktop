@@ -22,6 +22,14 @@
     one: ['Gerade ist nur ein Bildschirm angeschlossen.', 'Only one screen is connected right now.'],
     climb: ['Klettert auf Fenster', 'Climbs on windows'],
     climbHint: ['Sonst bleibt es unten am Rand.', 'Otherwise it stays at the bottom edge.'],
+    climbBehind: ['Geht nur, wenn es vor den Fenstern lebt.', 'Only works while it lives in front of the windows.'],
+    behind: ['Bleibt hinter den Fenstern', 'Stays behind the windows'],
+    behindHint: ['Es lebt auf dem Desktop, und deine Programme verdecken es. Was es dir sagt, steht trotzdem ganz vorn.', 'It lives on the desktop, and your programs cover it. What it tells you still appears in front.'],
+    awake: ['Bleibt immer wach', 'Always stays awake'],
+    awakeHint: [
+      'Sonst schläft es nachts, im Turbo, im Akkubetrieb und wenn du nicht da bist. Füllt ein Spiel seinen Bildschirm, geht es solange auf einen anderen.',
+      'Otherwise it sleeps at night, in turbo, on battery and while you are away. While a game fills its screen it moves to another one.',
+    ],
   });
 
   const c = $derived(app.settings.companion);
@@ -37,6 +45,8 @@
   <div>
     <Field label={t('monitor')} hint={t('monitorHint')}><Select label={t('monitor')} value={String(c.monitor)} options={monitors} onchange={(v) => set({ monitor: Number(v) })} /></Field>
     <Field label={t('everywhere')} hint={app.env.monitors.length > 1 ? t('everywhereHint') : `${t('everywhereHint')} ${t('one')}`}><Toggle checked={c.everywhere} label={t('everywhere')} onchange={(everywhere) => set({ everywhere })} /></Field>
-    <Field label={t('climb')} hint={t('climbHint')}><Toggle checked={c.climb} label={t('climb')} onchange={(climb) => set({ climb })} /></Field>
+    <Field label={t('behind')} hint={t('behindHint')}><Toggle checked={c.behind} label={t('behind')} onchange={(behind) => set({ behind })} /></Field>
+    <Field label={t('awake')} hint={t('awakeHint')}><Toggle checked={c.awake} label={t('awake')} onchange={(awake) => set({ awake })} /></Field>
+    <Field label={t('climb')} hint={t(c.behind ? 'climbBehind' : 'climbHint')}><Toggle checked={c.climb && !c.behind} disabled={c.behind} label={t('climb')} onchange={(climb) => set({ climb })} /></Field>
   </div>
 </Section>

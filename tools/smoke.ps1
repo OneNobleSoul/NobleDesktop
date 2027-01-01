@@ -84,6 +84,16 @@ public static class Win {
     }, IntPtr.Zero);
     return list;
   }
+  // Our own windows that lie behind this window of another program, from front to back.
+  public static List<int[]> Behind(uint pid, long other) {
+    var list = new List<int[]>(); bool passed = false;
+    EnumWindows((h, _) => {
+      if (h.ToInt64() == other) passed = true;
+      else if (passed && Owns(h, pid) && IsWindowVisible(h)) list.Add(Place(h.ToInt64()));
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
   // The dock: topmost like the island and the companion, but flat and in the lower half.
   public static int[] Dock(uint pid) {
     int[] dock = null;
@@ -365,16 +375,23 @@ Check 'the dock comes back after it' ($null -ne [Win]::Dock((App).Id))
 
 # The window stays open meanwhile and has to follow.
 $other = Open-Other $false
-ChangeSettings { param($s) $s.dock.reserve = $true; $s.desktop.hideIcons = $true }
+ChangeSettings { param($s) $s.dock.reserve = $true; $s.desktop.hideIcons = $true; $s.companion.behind = $true }
 $place = [Win]::Place($other.Window)
 Say "  maximized $place"
 Shot '7-reserved'
 Check 'a maximized window ends at the dock' ($place[3] -gt $screen.Height - 120 -and $place[3] -lt $screen.Height - 50)
 Check 'the dock takes clicks in its own strip' (Test-DockOnTop)
+# The den of the companion fills the screen, the desk with the widgets ends at the dock.
+$behind = @([Win]::Behind((App).Id, $other.Window) | ForEach-Object { '{0}x{1}' -f ($_[2] - $_[0]), ($_[3] - $_[1]) })
+Say "  behind it $behind"
+$den = $behind.IndexOf("$($screen.Width)x$($screen.Height)")
+$desk = $behind.IndexOf(($behind | Where-Object { $_ -like "$($screen.Width)x*" -and $_ -ne "$($screen.Width)x$($screen.Height)" } | Select-Object -First 1))
+Check 'the companion lives behind the programs and in front of the widgets' ($den -ge 0 -and $desk -gt $den)
 Close-Other $other
 
 $shell.MinimizeAll()
 Start-Sleep 2
+Shot '7-den'
 Check 'the icons are hidden' (-not [Win]::IconsVisible())
 Check 'the desktop itself is not' ([Win]::DesktopVisible())
 Say "  $([Win]::Under(4, 420))"

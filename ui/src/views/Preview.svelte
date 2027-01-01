@@ -14,6 +14,7 @@
   import { open as openPage } from './hub/state/hub.svelte';
   import { STAGE } from './island/geometry';
   import Island from './island/Island.svelte';
+  import Den from './overlay/Den.svelte';
   import Overlay from './overlay/Overlay.svelte';
   import BrowserContent from './preview/BrowserContent.svelte';
   import { insets, platforms, pressed, workArea } from './preview/desktop';
@@ -121,6 +122,7 @@
   <div class="layer desk">
     {#if showIcons && !app.settings.desktop.hideIcons}<div class="shortcuts" style:left="{area.x + 14}px" style:top="{area.y + 14}px"><DesktopIcons onopen={openHub} /></div>{/if}
     <Desk />
+    {#if app.settings.companion.behind}<Den />{/if}
   </div>
   <div class="layer windows">
     {#each frames as { id, title, rect, maximized, focused, z, window: w } (id)}

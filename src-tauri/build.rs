@@ -85,6 +85,7 @@ const COMMANDS: &[&str] = &[
     "companion_carry",
     "companion_do",
     "companion_nap",
+    "companion_front",
     "dock_resize",
     "focus_window",
     "set_edit_mode",

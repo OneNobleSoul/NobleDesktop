@@ -8,6 +8,7 @@ const NAMES: Record<string, LocalText> = {
   island: { de: 'Insel', en: 'Island' },
   flyout: { de: 'Schnellzugriff', en: 'Quick panels' },
   desk: 'Widgets',
+  den: { de: 'Begleiter', en: 'Companion' },
   overlay: { de: 'Begleiter und Effekte', en: 'Companion and effects' },
   recorder: { de: 'Bildschirmaufnahme', en: 'Screen recording' },
   message: { de: 'Nachrichten', en: 'Messages' },

@@ -53,6 +53,12 @@ pub fn make_desk_window(hwnd: isize, area: &Rect) -> Result<()> {
     imp::make_desk_window(hwnd, area)
 }
 
+/// Puts a window above all others without touching its place, its styles or the focus. Call
+/// [`make_desk_window`] to send one of the desktop back.
+pub fn bring_forward(hwnd: isize) -> Result<()> {
+    imp::bring_forward(hwnd)
+}
+
 /// False when the window does not or no longer belong to the current desktop. Call
 /// [`make_desk_window`] again then.
 pub fn is_desk_window(hwnd: isize) -> bool {
@@ -152,6 +158,10 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn bring_forward(_: isize) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
     pub fn is_desk_window(_: isize) -> bool {
         false
     }
@@ -226,9 +236,9 @@ mod imp {
         SendMessageTimeoutW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
         SystemParametersInfoW, GA_PARENT, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, GW_OWNER, HWND_BOTTOM, HWND_TOP,
         HWND_TOPMOST, LWA_ALPHA, SET_WINDOW_POS_FLAGS, SMTO_ABORTIFHUNG, SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE,
-        WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
+        SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
     };
 
     const PROGMAN: PCWSTR = w!("Progman");
@@ -300,6 +310,11 @@ mod imp {
 
     pub fn make_desk_window(hwnd: isize, area: &Rect) -> Result<()> {
         make_desk_window_of(window(hwnd)?, progman().and_then(icon_host), area)
+    }
+
+    pub fn bring_forward(hwnd: isize) -> Result<()> {
+        // The desktop owns the window and must not come along.
+        set_position(window(hwnd)?, HWND_TOPMOST, &Rect::new(0, 0, 0, 0), ONLY_ORDER | SWP_NOOWNERZORDER)
     }
 
     pub fn is_desk_window(hwnd: isize) -> bool {
@@ -1025,6 +1040,29 @@ mod imp {
                 let above = successors(Some(desk.0), |w| unsafe { GetWindow(*w, GW_HWNDPREV) }.ok());
                 above.map(describe).collect::<Vec<_>>()
             });
+        }
+
+        #[test]
+        fn desk_window_comes_forward_alone_and_goes_back() {
+            let _desktop = desktop_lock();
+            let _explorer = FakeExplorer::raised();
+            let app = TestWindow::new("NobleApp", "App", MONITOR, WS_POPUP);
+            let (den, desk) = (wallpaper(), wallpaper());
+            // Without reading messages in between: Wine may sort the windows anew then.
+            let back = || {
+                for window in [&den, &desk] {
+                    make_desk_window(window.id(), &MONITOR).unwrap();
+                }
+                assert!(is_above(app.0, den.0) && is_above(den.0, desk.0));
+                assert!(!ex_style(den.0).contains(WS_EX_TOPMOST));
+            };
+            back();
+            bring_forward(den.id()).unwrap();
+            assert!(is_above(den.0, app.0) && is_above(app.0, desk.0));
+            assert!(is_above(app.0, owner(den.0).unwrap()), "the desktop stays behind");
+            assert!(is_desk_window(den.id()));
+            assert_eq!(screen_rect(den.0), MONITOR);
+            back();
         }
 
         #[test]
