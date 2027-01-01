@@ -198,7 +198,7 @@ pub(super) fn date_time(text: &str) -> Option<((Date, Option<Time>), bool)> {
         return Some(((date(text)?, None), false));
     };
     let [hour, minute, second] = match time.len() {
-        4 => [&time[..2], &time[2..], "00"],
+        4 if time.is_ascii() => [&time[..2], &time[2..], "00"],
         6 if time.is_ascii() => [&time[..2], &time[2..4], &time[4..]],
         _ => return None,
     }
@@ -724,6 +724,7 @@ END:VEVENT",
             "20260324T250000",
             "20260324T09300",
             "20260324Tüü",
+            "20260324T1é2",
             "20260324T+9+1+1",
             "ä0260324",
         ] {

@@ -5,6 +5,7 @@
 //! contains a link or a path.
 
 use std::collections::{HashMap, HashSet};
+use std::panic::catch_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -132,8 +133,10 @@ fn write_content(data: &Path, id: &str, bytes: &[u8]) -> Result<()> {
     Ok(write_atomic(&content_file(data, id), &secret::protect(bytes)?)?)
 }
 
+/// Anybody can have written these bytes. Should the reader panic over them, the attempt still has to be
+/// noted, or the service would load the calendar again every five seconds.
 fn read(bytes: &[u8]) -> std::result::Result<Calendar, CalendarProblem> {
-    core::read(bytes, now_local().date(), &TimeZone::system())
+    catch_unwind(|| core::read(bytes, now_local().date(), &TimeZone::system())).unwrap_or(Err(CalendarProblem::Format))
 }
 
 /// Writes the list and uses it, together with new content of one calendar, when that has worked. Only
@@ -703,12 +706,10 @@ fn read_stored(app: &AppHandle) {
     let state = app.state::<AppState>();
     let ids: Vec<String> = lock(&state.calendars).stored.iter().map(|calendar| calendar.id.clone()).collect();
     for id in ids {
-        let data = state.paths.data.clone();
-        // In a thread of its own, so that the service goes on whatever is in the file.
-        let found = std::thread::scope(|scope| scope.spawn(|| read_content(&data, &id)).join());
+        let found = read_content(&state.paths.data, &id);
         let mut calendars = lock(&state.calendars);
         // A newer one may be here already.
-        if let (Ok(Some(content)), true, false) = (found, calendars.find(&id).is_ok(), calendars.loaded.contains_key(&id)) {
+        if let (Some(content), true, false) = (found, calendars.find(&id).is_ok(), calendars.loaded.contains_key(&id)) {
             calendars.loaded.insert(id, Arc::new(content));
             calendars.version += 1;
         }
