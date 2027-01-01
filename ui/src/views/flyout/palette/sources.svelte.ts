@@ -17,6 +17,9 @@ export class Sources {
   private focus = $state.raw<FocusState | null>(null);
   private turbo = $state.raw<TurboState | null>(null);
 
+  /** Resolves when programs, windows and looks were loaded once. Never rejects. */
+  settled: Promise<unknown> = Promise.resolve();
+
   constructor(private readonly openTool: (tool: Tool) => void) {}
 
   /** Returns a function that stops listening. */
@@ -24,9 +27,11 @@ export class Sources {
     // One failing source must not empty the others.
     const load = <C extends keyof Commands>(name: C, work: Promise<Result<C>>, set: (value: Result<C>) => void) =>
       work.then(set, (e: unknown) => console.info(name, e));
-    void load('apps_list', call('apps_list'), (v) => this.setApps(v));
-    void load('windows_list', call('windows_list'), (v) => this.setWindows(v));
-    void load('list_looks', call('list_looks'), (v) => this.setLooks(v));
+    this.settled = Promise.all([
+      load('apps_list', call('apps_list'), (v) => this.setApps(v)),
+      load('windows_list', call('windows_list'), (v) => this.setWindows(v)),
+      load('list_looks', call('list_looks'), (v) => this.setLooks(v)),
+    ]);
     const stops = [
       live('focus', () => call('focus_state'), (v) => this.setFocus(v)),
       live('turbo', () => call('turbo_state'), (v) => this.setTurbo(v)),

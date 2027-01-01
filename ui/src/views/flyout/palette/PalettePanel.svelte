@@ -182,11 +182,21 @@
       ...(enabled('shelf') ? [{ keys: 'Ctrl+S', label: t('shelve'), title: t('shelveTitle'), done: shelved === file.path && t('shelved'), run: () => void shelve(file) }] : []),
     ];
   });
+  let waiting = false;
   async function act(keys: string): Promise<void> {
+    if (waiting) return;
     const row = rows[at - answers];
-    // The files may still belong to the text before the last key, and they go before these rows.
+    // The files may still belong to the text before the last key, and right after opening the programs
+    // are missing. Both go before these rows.
     const mayMove = !row || 'file' in row || (chosen === null && (row.hit.weak || row.hit.item.kind === 'save'));
-    if (at >= answers && mayMove) await files.settled();
+    if (at >= answers && mayMove) {
+      const text = query;
+      waiting = true;
+      await Promise.all([sources.settled, files.settled()]);
+      waiting = false;
+      // The key was meant for what was there when it was pressed.
+      if (!input || query !== text) return;
+    }
     // While the folders are being read, this can be the name of a file that is not known yet.
     const next = rows[at - answers];
     if (chosen === null && reading && next && 'hit' in next && next.hit.item.changesLook) return;

@@ -1,12 +1,13 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { defaultSettings } from '$lib/defaults';
+import { call } from '$lib/ipc';
 import { app } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
 import type { CollectionName, FileHit } from '$lib/types';
 import PalettePanel from './PalettePanel.svelte';
 
-const backend = vi.hoisted(() => ({ sent: [] as [string, unknown][], files: [] as FileHit[], gone: new Set<string>() }));
+const backend = vi.hoisted(() => ({ sent: [] as [string, unknown][], files: [] as FileHit[], gone: new Set<string>(), looksAfter: 0 }));
 
 vi.mock('$lib/ipc', async (original) => {
   const real = await original<typeof import('$lib/ipc')>();
@@ -15,6 +16,7 @@ vi.mock('$lib/ipc', async (original) => {
       await new Promise((done) => setTimeout(done, 20));
       return backend.files.filter((f) => f.name.includes(args.query!));
     }
+    if (name === 'list_looks' && backend.looksAfter) await new Promise((done) => setTimeout(done, backend.looksAfter));
     if (!/^(file_|reveal_|items_save|apply_look|undo_look)/.test(name)) return real.call(name as 'files_state');
     backend.sent.push([name, args]);
     if (backend.gone.has(args.path!)) throw new Error(`${args.path} does not exist`);
@@ -46,6 +48,13 @@ const press = async (key: string, extra: KeyboardEventInit = {}) => {
 const selected = () => document.querySelector('.selected strong')?.textContent;
 
 let panel: ReturnType<typeof mount>;
+const open = async () => {
+  panel = mount(PalettePanel, { target: document.body, props: { hide, pinned: false, setPinned: () => {} } });
+  flushSync();
+  await settle(50);
+};
+// The first call loads the sample data, which takes real time.
+beforeAll(async () => void (await call('list_looks')));
 beforeEach(async () => {
   vi.useFakeTimers();
   localStorage.clear();
@@ -56,10 +65,9 @@ beforeEach(async () => {
   backend.sent.length = 0;
   backend.gone.clear();
   backend.files = [file('qzx plan.pdf'), file('qzx list.pdf')];
+  backend.looksAfter = 0;
   hide.mockClear();
-  panel = mount(PalettePanel, { target: document.body, props: { hide, pinned: false, setPinned: () => {} } });
-  flushSync();
-  await settle(50);
+  await open();
 });
 afterEach(async () => {
   await unmount(panel);
@@ -156,6 +164,28 @@ it('applies a look, offers the way back and closes with the next Enter', async (
   await press('Enter');
   expect(backend.sent.map(([name]) => name)).toEqual(['apply_look', 'undo_look', 'apply_look']);
   expect(hide).toHaveBeenCalledOnce();
+});
+
+it('takes nothing for a task before everything is loaded', async () => {
+  await unmount(panel);
+  backend.looksAfter = 1000;
+  await open();
+  await type('arena');
+  await press('Enter');
+  await press('Enter');
+  expect(backend.sent).toEqual([]);
+  await settle(1000);
+  expect(backend.sent).toEqual([['apply_look', { id: 'arena', keep: [] }]]);
+});
+
+it('forgets an early Enter when the text changes', async () => {
+  await unmount(panel);
+  backend.looksAfter = 1000;
+  await open();
+  await type('arena');
+  await press('Enter');
+  await type('arena tickets', 1000);
+  expect(backend.sent).toEqual([]);
 });
 
 it('asks for one more letter instead of claiming there is no match', async () => {
