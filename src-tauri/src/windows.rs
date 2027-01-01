@@ -388,7 +388,9 @@ fn create_layer(app: &AppHandle, label: &str, monitor: &Monitor) -> Result<()> {
         mute(&window);
     }
     place(&window, monitor)?;
-    if gives_way(&window) {
+    // Windows shows a window of the desktop with its place. To show it once more would raise it above the programs.
+    let is_shown = cfg!(windows) && ["desk", "den"].contains(&view);
+    if is_shown || gives_way(&window) {
         return Ok(());
     }
     set_visible(&window, true)

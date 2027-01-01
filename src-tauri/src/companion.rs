@@ -122,6 +122,14 @@ impl Whereabouts {
         self.ignored = self.mouse.map(|(monitor, _)| monitor).filter(|monitor| *monitor != at);
     }
 
+    /// The user has put it to bed, or it was woken. In bed it forgets where it was told to go.
+    fn nap(&mut self, on: bool) {
+        self.napping = on;
+        if on {
+            self.sent = None;
+        }
+    }
+
     /// `full` has one entry per monitor and is true where a fullscreen program runs.
     fn decide(&mut self, settings: &Settings, full: &[bool], mouse: Option<usize>, now: Instant) -> Step {
         let home = home(settings, full.len());
@@ -173,7 +181,8 @@ impl Whereabouts {
         let at = if self.at < full.len() { self.at } else { home };
         if !settings.companion.everywhere {
             if !settings.companion.awake {
-                return home;
+                // A guest waits for the end of a game at home.
+                return if is_free(&home) { home } else { at };
             }
             // It goes on beside a game, and comes home after it or when it has slept enough.
             let first = if self.napping && self.sent.is_none() { at } else { home };
@@ -388,7 +397,7 @@ pub fn carry(app: &AppHandle, overlay: &str, to: usize, at: Option<Spot>) {
 pub fn nap(app: &AppHandle, overlay: &str, on: bool) {
     let settings = app.state::<AppState>().settings();
     if overlay == stage(&settings, monitor(app)) {
-        lock(&app.state::<AppState>().runtime).companion.napping = on;
+        lock(&app.state::<AppState>().runtime).companion.nap(on);
     }
 }
 
@@ -528,6 +537,31 @@ mod tests {
             awake.companion.monitor = 2;
             assert_eq!(animal.decide(&awake, &FREE, None, now), Step::Ask(2), "the user wants it there");
         }
+    }
+
+    #[test]
+    fn it_can_be_put_to_bed_on_its_way_home() {
+        let now = Instant::now();
+        for everywhere in [false, true] {
+            let mut awake = settings(0, everywhere);
+            awake.companion.awake = true;
+            let mut animal = animal(1);
+            animal.home = Some(0);
+            assert_eq!(animal.decide(&awake, &[true, false, false], None, now), Step::Stay);
+            assert_eq!(animal.decide(&awake, &FREE, None, now), Step::Ask(0));
+            animal.nap(true);
+            assert_eq!(animal.decide(&awake, &FREE, None, now), Step::Ask(1), "it stops");
+            assert_eq!(animal.decide(&awake, &FREE, None, now + PATIENCE), Step::Stay);
+        }
+    }
+
+    #[test]
+    fn a_guest_waits_until_the_game_at_home_is_over() {
+        let now = Instant::now();
+        let mut guest = animal(1);
+        guest.home = Some(0);
+        assert_eq!(guest.decide(&settings(0, false), &[true, false, false], None, now), Step::Stay);
+        assert_eq!(guest.decide(&settings(0, false), &FREE, None, now), Step::Ask(0));
     }
 
     #[test]

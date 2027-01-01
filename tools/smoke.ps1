@@ -204,6 +204,14 @@ function Test-DockOnTop {
   Say "  $([Win]::Under($x, $y))"
   [Win]::Above($app.Id, $x, $y)
 }
+# The den of the companion fills the screen, the desk with the widgets ends at a dock that reserves its edge.
+function Test-Den([long] $other) {
+  $full = "$($screen.Width)x$($screen.Height)"
+  $behind = @([Win]::Behind((App).Id, $other) | ForEach-Object { '{0}x{1}' -f ($_[2] - $_[0]), ($_[3] - $_[1]) })
+  Say "  behind it $behind"
+  $desk = $behind.IndexOf(($behind | Where-Object { $_ -like "$($screen.Width)x*" -and $_ -ne $full } | Select-Object -First 1))
+  $behind.IndexOf($full) -ge 0 -and $desk -gt $behind.IndexOf($full)
+}
 
 # The end of every run, whether it got through or not.
 function Close-Report {
@@ -381,12 +389,15 @@ Say "  maximized $place"
 Shot '7-reserved'
 Check 'a maximized window ends at the dock' ($place[3] -gt $screen.Height - 120 -and $place[3] -lt $screen.Height - 50)
 Check 'the dock takes clicks in its own strip' (Test-DockOnTop)
-# The den of the companion fills the screen, the desk with the widgets ends at the dock.
-$behind = @([Win]::Behind((App).Id, $other.Window) | ForEach-Object { '{0}x{1}' -f ($_[2] - $_[0]), ($_[3] - $_[1]) })
-Say "  behind it $behind"
-$den = $behind.IndexOf("$($screen.Width)x$($screen.Height)")
-$desk = $behind.IndexOf(($behind | Where-Object { $_ -like "$($screen.Width)x*" -and $_ -ne "$($screen.Width)x$($screen.Height)" } | Select-Object -First 1))
-Check 'the companion lives behind the programs and in front of the widgets' ($den -ge 0 -and $desk -gt $den)
+Check 'the companion lives behind the programs and in front of the widgets' (Test-Den $other.Window)
+# Its window is made anew while the other one stays open.
+[System.Windows.Forms.SendKeys]::SendWait('^%h')
+Start-Sleep 4
+Check 'everything can be hidden' (-not (Test-Den $other.Window))
+[System.Windows.Forms.SendKeys]::SendWait('^%h')
+Start-Sleep 8
+Shot '7-den-again'
+Check 'the companion comes back behind the programs' (Test-Den $other.Window)
 Close-Other $other
 
 $shell.MinimizeAll()

@@ -27,8 +27,8 @@
     behindHint: ['Es lebt auf dem Desktop, und deine Programme verdecken es. Was es dir sagt, steht trotzdem ganz vorn.', 'It lives on the desktop, and your programs cover it. What it tells you still appears in front.'],
     awake: ['Bleibt immer wach', 'Always stays awake'],
     awakeHint: [
-      'Sonst schläft es nachts, im Turbo, im Akkubetrieb und wenn du nicht da bist. Füllt ein Spiel seinen Bildschirm, geht es solange auf einen anderen.',
-      'Otherwise it sleeps at night, in turbo, on battery and while you are away. While a game fills its screen it moves to another one.',
+      'Auch nachts, im Turbo, im Akkubetrieb und wenn du nicht da bist. Füllt ein Spiel seinen Bildschirm, geht es solange auf einen anderen.',
+      'Also at night, in turbo, on battery and while you are away. While a game fills its screen it moves to another one.',
     ],
   });
 
