@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE_IDS } from '$lib/scenes';
-import type { Note, Reminder, Task } from '$lib/types';
+import type { Appointment, Note, Reminder, Task } from '$lib/types';
 import { autoCover, otherSeed, parseCover } from './cover';
-import { placed, planned, planWeek, steered, withoutDay } from './plan';
+import { nextCall, placed, planned, planWeek, steered, withoutDay } from './plan';
 
 const note = (id: string, over: Partial<Note> = {}): Note => ({ id, title: id, body: '', color: '', pinned: false, createdAt: 0, updatedAt: 0, day: '', stage: 'none', cover: '', ...over });
 const task = (id: string, over: Partial<Task> = {}): Task => ({ id, title: id, done: false, due: '', order: 0, createdAt: 0, doneAt: 0, ...over });
@@ -77,4 +77,12 @@ describe('planWeek', () => {
   it('lists plans without a day by stage and leaves plain notes out', () => {
     expect(ids(withoutDay([note('plain'), note('done', { stage: 'done' }), note('idea', { stage: 'idea' }), note('doing', { stage: 'doing' }), note('dated', { stage: 'doing', day: '2026-12-31' })]))).toEqual(['doing', 'idea', 'done']);
   });
+});
+
+it('finds the meeting to join next, also one that is going on', () => {
+  const one = (id: string, startAt: number, endAt: number, part: Partial<Appointment> = {}) => ({ id, startAt, endAt, allDay: false, joinName: 'Zoom', ...part }) as Appointment;
+  const list = [one('later', 50, 60), one('now', 10, 30), one('dinner', 12, 40, { joinName: '' }), one('trip', 0, 99, { allDay: true }), one('over', 0, 10)];
+  expect(nextCall(list, 20)?.id).toBe('now');
+  expect(nextCall(list, 30)?.id).toBe('later');
+  expect(nextCall(list, 60)).toBeUndefined();
 });

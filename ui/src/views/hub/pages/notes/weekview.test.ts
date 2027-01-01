@@ -5,7 +5,7 @@ import { defaultSettings } from '$lib/defaults';
 import { app } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
 import { unsaved } from '$lib/state/unsaved.svelte';
-import type { CollectionName, Note } from '$lib/types';
+import type { Appointment, CollectionName, Note } from '$lib/types';
 import { finishWork } from '../../state/closing';
 import { hub } from '../../state/hub.svelte';
 import { autoCover } from './cover';
@@ -17,11 +17,13 @@ const disk = vi.hoisted(() => ({
   time: 1000,
   fails: false,
   listeners: new Set<() => void>(),
+  appointments: [] as Appointment[],
+  call: vi.fn(async (command: string): Promise<unknown> => ({ calendar_list: [], calendar_events: disk.appointments })[command] ?? {}),
 }));
 
 vi.mock('$lib/ipc', async (original) => ({
   ...(await original<typeof import('$lib/ipc')>()),
-  call: async () => ({}),
+  call: disk.call,
   items: (kind: CollectionName) => ({
     list: async () => structuredClone(disk.lists[kind]),
     save: async (part: Partial<Item>) => {
@@ -66,6 +68,8 @@ beforeEach(async () => {
   setLanguage('de');
   app.settings = defaultSettings();
   disk.fails = false;
+  disk.appointments = [];
+  disk.call.mockClear();
   disk.lists = {
     notes: [note('Party', { day: '2026-12-31', stage: 'ready' }), note('Regal', { stage: 'idea' }), note('Nur Text'), note('Neujahr', { day: '2027-01-01' })],
     tasks: [{ id: 't', title: 'Backup', due: '2027-01-02', done: false, order: 1, doneAt: 0 }],
@@ -162,6 +166,48 @@ describe('week', () => {
     await settle(1000);
     expect(cards()).toEqual(['Regal']);
     expect(disk.lists.notes).toHaveLength(4);
+  });
+
+  it('shows appointments above the rest of their day and joins the next meeting', async () => {
+    const one = (id: string, day: string, from: string, to: string, part: Partial<Appointment> = {}): Appointment => ({
+      id, calendar: 'c', color: '#123456', title: id, place: '', allDay: false, start: `${day}T${from}`, end: `${day}T${to}`,
+      startAt: new Date(`${day}T${from}`).getTime(), endAt: new Date(`${day}T${to}`).getTime(), joinName: 'Zoom', joinHost: 'zoom.us', ...part,
+    });
+    disk.appointments = [
+      one('Vorbei', '2026-12-31', '08:00', '09:00'),
+      one('Jetzt', '2026-12-31', '09:30', '10:30', { place: 'Raum 2' }),
+      one('Später', '2026-12-31', '12:00', '13:00'),
+      one('Messe', '2026-12-31', '00:00', '00:00', { allDay: true, end: '2027-01-02T00:00', endAt: new Date('2027-01-02T00:00').getTime(), joinName: '' }),
+      one('', '2027-01-02', '09:00', '10:00', { joinName: '' }),
+    ];
+    await unmount(page);
+    page = mount(Notes, { target: document.body });
+    await settle();
+    const of = (day: string) => [...document.querySelectorAll(`[data-day="${day}"] .date`)];
+    expect(of('2026-12-31').map((x) => x.querySelector('span')!.textContent!.trim())).toEqual(['Messe', '08:00 Vorbei', '09:30 Jetzt', '12:00 Später']);
+    expect(of('2027-01-01').map((x) => x.textContent!.trim())).toEqual(['Messe']);
+    // Above the task of that day.
+    expect([...document.querySelectorAll('[data-day="2027-01-02"] li')].map((x) => x.classList.contains('date'))).toEqual([true, false]);
+    expect(of('2027-01-02')[0]!.textContent).toContain('Termin ohne Titel');
+    expect(of('2026-12-31')[2]!.getAttribute('title')).toBe('Jetzt\n09:30 bis 10:30\nRaum 2');
+    expect(of('2026-12-31')[0]!.getAttribute('title')).toBe('Messe\n31. Dezember bis 1. Januar');
+
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('.date button')];
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Jetzt beitreten mit Zoom']);
+    buttons[0]!.click();
+    buttons[0]!.click();
+    await settle();
+    expect(disk.call.mock.calls.filter(([command]) => command === 'appointment_join')).toEqual([['appointment_join', { id: 'Jetzt' }]]);
+  });
+
+  it('asks for no appointments while the calendar is switched off', async () => {
+    const asked = () => disk.call.mock.calls.filter(([command]) => command === 'calendar_events');
+    expect(asked()).toEqual([['calendar_events', { from: '2026-12-28', to: '2027-01-04' }]]);
+    app.settings = { ...app.settings, modules: { ...app.settings.modules, calendar: false } };
+    await settle();
+    labelled('Nächste Woche').click();
+    await settle();
+    expect(asked()).toHaveLength(1);
   });
 
   it('ticks off a task and opens a note', async () => {

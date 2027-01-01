@@ -4,9 +4,11 @@
   import IconButton from '../../components/IconButton.svelte';
   import { formatDate, translator } from '../../state/i18n.svelte';
   import { flag, text } from '../config';
+  import { nextDay, onDay, partOf } from '../data/appointments';
   import { isoDay, monthWeeks, parseDay } from '../data/calendar';
   import { useMinutes } from '../data/now.svelte';
   import { useReminders, useTasks } from '../data/sources';
+  import { useAppointments } from '../data/useAppointments.svelte';
   import type { WidgetProps } from '../registry';
 
   let { widget }: WidgetProps = $props();
@@ -16,6 +18,8 @@
     today: ['Zurück zu heute', 'Back to today'],
     week: ['Woche {n}', 'Week {n}'],
     more: ['und {n} weitere', 'and {n} more'],
+    until: ['bis {time}', 'until {time}'],
+    untitled: ['Termin ohne Titel', 'Appointment without a title'],
   });
 
   const minute = useMinutes();
@@ -31,27 +35,48 @@
   const weeks = $derived(monthWeeks(first.getFullYear(), first.getMonth(), sunday));
   const names = $derived(weeks[0]!.days.map((d) => formatDate(d.date, { weekday: 'short' }).slice(0, 2)));
 
+  const wanted = () => flag(widget, 'appointments');
+  const shown = useAppointments(() => [weeks[0]!.days[0]!.iso, nextDay(weeks.at(-1)!.days[6]!.iso)], wanted);
+  /** The list of today stays when another month is open. */
+  const ofToday = useAppointments(() => [today, nextDay(today)], () => shift !== 0 && wanted());
+
+  /** `end` is when it is over. */
+  interface Entry { time: string; text: string; end?: number }
   const entries = $derived.by(() => {
-    const byDay = new Map<string, string[]>();
-    if (!flag(widget, 'marks')) return byDay;
-    const add = (day: string, title: string) => day && byDay.set(day, [...(byDay.get(day) ?? []), title]);
-    for (const x of tasks.value) if (!x.done) add(x.due, x.title);
-    for (const x of reminders.value) if (x.enabled) add(x.at.slice(0, 10), `${x.at.slice(11, 16)} ${x.text}`);
+    const byDay = new Map<string, Entry[]>();
+    const add = (day: string, entry: Entry) => day && byDay.set(day, [...(byDay.get(day) ?? []), entry]);
+    const days = weeks.flatMap((week) => week.days.map((d) => d.iso));
+    const addAll = (list: typeof shown.value, day: string) => {
+      for (const a of onDay(list, day)) {
+        const { from, until } = partOf(a, day);
+        // One that goes on from yesterday stands before the others, like a whole day.
+        add(day, { time: from, text: `${from || (until && t('until', { time: until }))} ${a.title || t('untitled')}`.trim(), end: a.endAt });
+      }
+    };
+    for (const day of days) addAll(shown.value, day);
+    if (shift && !days.includes(today)) addAll(ofToday.value, today);
+    if (flag(widget, 'marks')) {
+      for (const x of reminders.value) if (x.enabled) add(x.at.slice(0, 10), { time: x.at.slice(11, 16), text: `${x.at.slice(11, 16)} ${x.text}` });
+      for (const x of tasks.value) if (!x.done) add(x.due, { time: '24:00', text: x.title });
+    }
+    // Whole days first, then by time, and tasks at the end.
+    for (const list of byDay.values()) list.sort((a, b) => a.time.localeCompare(b.time));
     return byDay;
   });
   const title = (iso: string): string | undefined => {
     const list = entries.get(iso);
     if (!list) return undefined;
-    return [...list.slice(0, 6), ...(list.length > 6 ? [t('more', { n: list.length - 6 })] : [])].join('\n');
+    return [...list.slice(0, 6).map((entry) => entry.text), ...(list.length > 6 ? [t('more', { n: list.length - 6 })] : [])].join('\n');
   };
-  const agenda = $derived(entries.get(today) ?? []);
+  /** What is still to come today. */
+  const agenda = $derived((entries.get(today) ?? []).filter(({ end = Infinity }) => end > minute.ms));
 </script>
 
 <div class={['calendar', { numbered: flag(widget, 'weekNumbers') }]} style:--rows={weeks.length}>
   <section class="today" aria-hidden="true">
     <p>{formatDate(now, { weekday: 'long' })}</p>
     <b>{now.getDate()}</b>
-    <ul>{#each agenda.slice(0, 4) as entry, i (i)}<li>{entry}</li>{/each}</ul>
+    <ul>{#each agenda.slice(0, 4) as entry, i (i)}<li>{entry.text}</li>{/each}</ul>
   </section>
 
   <section class="month">

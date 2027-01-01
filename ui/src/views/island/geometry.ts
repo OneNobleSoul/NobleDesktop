@@ -49,6 +49,12 @@ export function regions(width: number, shape: Shape): Rect[] {
   return areas;
 }
 
+/** True on a button at the right end of the closed island. `button` is its width up to the end. */
+export function onButton(width: number, { capsule, flat }: Pick<Shape, 'capsule' | 'flat'>, button: number, p: Point): boolean {
+  const { gap, h } = frame(flat);
+  return contains({ x: (width + capsule) / 2 - button, y: 0, w: button, h: gap + h }, p);
+}
+
 /** Where messages start, below everything else. */
 export function below({ open, capsule, flat }: Pick<Shape, 'open' | 'capsule' | 'flat'>): number {
   const { gap, h } = frame(flat);

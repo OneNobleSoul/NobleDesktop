@@ -11,10 +11,11 @@
   import { translator } from '$lib/state/i18n.svelte';
   import { live } from '$lib/tools/live';
   import type { CallState } from '$lib/types';
+  import { join } from '$lib/widgets/data/join';
   import { useSeconds } from '$lib/widgets/data/now.svelte';
   import { useAudio, useFocus } from '$lib/widgets/data/sources';
   import Capsule from './Capsule.svelte';
-  import { below, EDGE, frame as frameFor, HANDLE, LOW_SCREEN, PANEL, reaches, regions, type Point, type Shape } from './geometry';
+  import { below, EDGE, frame as frameFor, HANDLE, LOW_SCREEN, onButton, PANEL, reaches, regions, type Point, type Shape } from './geometry';
   import Line from './Line.svelte';
   import { watchNews } from './news.svelte';
   import { Notes } from './notes.svelte';
@@ -23,6 +24,7 @@
   import { useSong } from '$lib/media/player.svelte';
   import { lastTab, pick, remember, tabsFor, type Tab } from './tabs';
   import { topicOf } from './topic';
+  import { useCountdown } from './useCountdown.svelte';
 
   const t = translator({ open: ['Insel öffnen', 'Open the island'] });
   watchWorkArea();
@@ -30,6 +32,11 @@
   let root: HTMLElement;
   let width = $state(0);
   let capsule = $state(0);
+  /** Width of the button in the closed island. */
+  let button = $state(0);
+  /** The pointer is on it, and opening the panel would take it away. */
+  let aiming = $state(false);
+  let discreet = $state(false);
   let covered = $state(false);
   let paused = $state(false);
   let talk = $state.raw<CallState>({ active: false, name: '', exe: '', since: 0, muted: false });
@@ -50,7 +57,7 @@
   const opener = new Opener({
     hover: () => options.hover,
     quiet: () => quiet,
-    blocked: () => topic?.kind === 'note',
+    blocked: () => topic?.kind === 'note' || (aiming && button > 0),
     held: () => document.hasFocus() && root.querySelector('.panel :focus-visible') !== null,
   });
   $effect(() => () => opener.stop());
@@ -60,7 +67,8 @@
   const focus = useFocus(() => enabled('focus'));
   const audio = useAudio(() => opener.open && tab === 'sound');
   const song = useSong(() => (opener.open ? tab === 'music' : topic?.kind === 'music'));
-  const topic = $derived(topicOf({ call: talk, note: notes.current, focus: enabled('focus') ? focus.value : undefined, media: enabled('media') ? song.media : undefined }));
+  const countdown = useCountdown();
+  const topic = $derived(topicOf({ call: talk, note: notes.current, event: countdown.event, discreet, focus: enabled('focus') ? focus.value : undefined, media: enabled('media') ? song.media : undefined }));
   const second = useSeconds(() => (opener.open ? tab === 'call' : topic?.kind === 'call' || topic?.kind === 'focus'));
 
   /** Above a maximized window there is only a line, until the pointer wants to know what is new. */
@@ -75,6 +83,7 @@
   });
   const progress = $derived.by(() => {
     if (topic?.kind === 'focus' && focus.value.totalMs) return Math.max(0, focus.value.endsAt - second.ms) / focus.value.totalMs;
+    if (topic?.kind === 'event') return countdown.left;
     return topic?.kind === 'music' && song.media.durationMs ? song.position / song.media.durationMs : undefined;
   });
 
@@ -85,6 +94,7 @@
     else if (!state.active && chosen === 'call') chosen = lastTab();
     talk = state;
   }));
+  $effect(() => live('discreet', () => call('discreet_state'), ({ status }) => (discreet = status === 'on' || status === 'partly')));
   $effect(() => {
     const stops = [on('island:quiet', (value) => (covered = value)), on('visuals:paused', (value) => (paused = value))];
     return () => stops.forEach((stop) => stop());
@@ -106,7 +116,10 @@
   // The window only gets the mouse on its regions, so on Windows the backend follows the pointer.
   // It says nothing while a button is held: dragging something past here neither opens nor closes.
   const AWAY: Point = { x: -1, y: -1 };
-  const point = (p: Point) => opener.pointer(reaches(width, shape, p));
+  function point(p: Point): void {
+    aiming = onButton(width, shape, button, p);
+    opener.pointer(reaches(width, shape, p));
+  }
   $effect(() => (isTauri ? on('pointer', point) : undefined));
   function move(e: PointerEvent): void {
     if (isTauri || e.buttons) return;
@@ -130,6 +143,11 @@
     opener.show();
     // Opened with the keyboard, so it goes on there.
     if (e.detail === 0) requestAnimationFrame(() => root.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());
+  }
+  function enter(id: string): void {
+    void join(id);
+    // The browser comes to the front, below the panel.
+    opener.rest();
   }
   function settings(): void {
     void attempt(() => call('open_hub', { page: 'settings', tab: 'island' }));
@@ -169,7 +187,7 @@
     </div>
   {:else if topic && !small}
     <div class="closed" style:top="{frame.gap}px" in:arrive out:fade={{ duration: 120 }}>
-      <Capsule {topic} call={talk} focus={focus.value} {song} now={second.ms} still={paused} {frame} bind:width={capsule} onclick={press} />
+      <Capsule {topic} call={talk} focus={focus.value} {song} now={second.ms} still={paused} {frame} minutes={countdown.minutes} {discreet} bind:width={capsule} bind:button onclick={press} onjoin={enter} />
     </div>
   {:else if floating}
     <button type="button" class="handle" style:width="{HANDLE.w}px" style:height="{HANDLE.h}px" aria-label={t('open')} title={t('open')} onclick={press}><i></i></button>

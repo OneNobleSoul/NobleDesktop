@@ -2,7 +2,7 @@
 import type { AppNotification } from '$lib/types';
 
 export interface Note {
-  kind: 'message' | 'notification' | 'reminder';
+  kind: 'message' | 'notification' | 'reminder' | 'appointment';
   /** News about the same subject replace each other. */
   subject: string;
   title: string;

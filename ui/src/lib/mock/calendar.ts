@@ -33,16 +33,25 @@ const weekly: Weekly[] = [
   [0, '', 0, 'holidays', 'Ruhetag'],
 ];
 
+/** One calendar for every problem, which is also as many as there can be. */
+const troubled = (now: number): CalendarInfo[] =>
+  (['offline', 'timeout', 'certificate', 'denied', 'missing', 'status', 'redirect', 'large', 'format', 'file'] as const).map((problem, i) => ({
+    ...blank, id: problem, name: i % 3 ? `Kalender ${i + 1}` : `Kalender ${i + 1} mit einem Namen, der in keine Zeile passt und weitergeht`, color: `hsl(${i * 36} 70% 65%)`, problem,
+    kind: problem === 'file' ? 'file' : 'link', place: problem === 'file' ? 'termine.ics' : `kalender-${i + 1}.example.org`, encrypted: i !== 1, updatedAt: now - i * 50 * 60_000, skipped: i === 2 ? 1 : 0, enabled: i !== 4,
+  }));
+
 /**
  * A link with the code of a problem in it, such as `https://a.example/denied`, fails that way.
- * `?calendar=due` reports the next appointment a moment after the start.
+ * `?calendar=due` reports the next appointment a moment after the start, `many` has full days, `problems`
+ * has every problem, and with `error` or `loading` nothing can be read.
  */
 export function calendarMock(
   emit: Emit,
   empty: boolean,
 ): Handlers<'calendar_list' | 'calendar_add' | 'calendar_update' | 'calendar_remove' | 'calendar_refresh' | 'calendar_events' | 'appointment_join'> {
   const now = Date.now();
-  let list: CalendarInfo[] = empty ? [] : samples(now);
+  const mode = param('calendar');
+  let list: CalendarInfo[] = empty ? [] : mode === 'problems' ? troubled(now) : samples(now);
   const tell = () => emit('calendars', list);
   const info = (id: string) => {
     const found = list.find((c) => c.id === id);
@@ -68,7 +77,7 @@ export function calendarMock(
     };
   };
   /** Always ten minutes ahead, so there is a countdown to look at. */
-  const next = () => appointment('next', 'work', 'Abstimmung zur Ausstellung', new Date(Math.ceil(now / 60_000) * 60_000 + 10 * 60_000), 45, '', ['Zoom', 'zoom.us']);
+  const next = () => appointment('next', 'work', 'Abstimmung zur Ausstellung', new Date(Math.floor(now / 60_000) * 60_000 + 10 * 60_000), 45, '', ['Zoom', 'zoom.us']);
   const onDay = (day: Date): Appointment[] =>
     weekly.flatMap(([weekday, time, minutes, calendar, title, place, join], i) => {
       if (day.getDay() !== weekday) return [];
@@ -76,7 +85,10 @@ export function calendarMock(
       return [appointment(`${i}-${isoDay(day)}`, calendar, title, new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m), minutes, place, join)];
     });
 
-  if (param('calendar') === 'due') {
+  const busy = (day: Date): Appointment[] =>
+    mode === 'many' ? Array.from({ length: 24 }, (_, i) => appointment(`many-${i}-${isoDay(day)}`, 'work', `Besprechung ${i + 1}`, new Date(day.getFullYear(), day.getMonth(), day.getDate(), i), 45)) : [];
+
+  if (mode === 'due') {
     setTimeout(() => {
       const { id, title, start, startAt, joinName } = next();
       emit('appointment:due', { id, title, start, startAt, minutes: 10, joinName });
@@ -84,7 +96,10 @@ export function calendarMock(
   }
 
   return {
-    calendar_list: () => structuredClone(list),
+    calendar_list: () => {
+      if (mode === 'error') throw new Error('the file is damaged');
+      return mode === 'loading' ? new Promise(() => {}) : structuredClone(list);
+    },
     calendar_add: async ({ draft }) => {
       await later(null, 900);
       const problem = draft.path ? (/\.ics$/i.test(draft.path) ? '' : 'file') : problemOf(draft.link);
@@ -116,12 +131,13 @@ export function calendarMock(
       return structuredClone(list);
     },
     calendar_events: ({ from, to }) => {
+      if (mode === 'error') throw new Error('the file is damaged');
       const first = new Date(`${from}T00:00`);
       const days = Math.round((new Date(`${to}T00:00`).getTime() - first.getTime()) / DAY);
       if (!(days >= 0 && days <= 62)) throw new Error('at most 62 days at once');
       const shown = new Set(list.filter((c) => c.enabled).map((c) => c.id));
       const coming = next();
-      return [...Array.from({ length: days }, (_, i) => onDay(addDays(first, i))).flat(), ...(coming.start >= from && coming.start < to ? [coming] : [])]
+      return [...Array.from({ length: days }, (_, i) => addDays(first, i)).flatMap((day) => [...onDay(day), ...busy(day)]), ...(coming.start >= from && coming.start < to ? [coming] : [])]
         .filter((a) => shown.has(a.calendar))
         .sort((a, b) => a.start.slice(0, 10).localeCompare(b.start.slice(0, 10)) || Number(b.allDay) - Number(a.allDay) || a.startAt - b.startAt);
     },
