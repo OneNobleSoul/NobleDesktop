@@ -238,7 +238,7 @@ mod tests {
     }
 
     fn result(order: &Order, parts: &[Media]) -> Option<String> {
-        convert_args(order, parts).map(|(file, _)| file.display().to_string())
+        convert_args(order, parts).map(|(file, _)| file.display().to_string().replace('\\', "/"))
     }
 
     #[test]

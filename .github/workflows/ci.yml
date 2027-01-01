@@ -61,7 +61,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo test --workspace --no-fail-fast
       - name: Tests, die ein echtes Windows brauchen
         if: ${{ !cancelled() }}
         run: cargo test -p noble-win -- --ignored --nocapture --test-threads=1 reads_the_real the_hidden_taskbar_slides_out lists_the_start_menu icon_has_the_requested_size
