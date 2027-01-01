@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "bergmorgen",
+  "name": { "de": "Bergmorgen", "en": "Mountain Morning" },
+  "description": { "de": "Klare Luft, ferne Grate und Nebel, der noch im Tal liegt.", "en": "Clear air, distant ridges and fog still resting in the valley." },
+  "author": "OneNobleSoul",
+  "tags": ["light", "nature", "calm"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "mountains", "seed": 3, "speed": 0.7 },
+    "palette": { "scheme": "light", "bg": "#e6edf2", "surface": "#f9fbfc", "text": "#1f2d36", "muted": "#3f515c", "accent": "#2f7796", "accent2": "#f0a37c" },
+    "surface": { "material": "frostedGlass", "radius": 18, "opacity": 0.6, "font": "sans" },
+    "effects": { "kind": "fog", "intensity": 0.4, "wind": 0.3 },
+    "companion": { "skin": "fox", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "arrow", "color": "#2f7796", "size": 32 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.06, "w": 460, "h": 190, "config": { "surface": false } },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.1042, "y": 0.42, "w": 300, "h": 300, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.8021, "y": 0.056, "w": 340, "h": 320, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.8021, "y": 0.404, "w": 340, "h": 144, "config": {} }
+    ]
+  }
+}

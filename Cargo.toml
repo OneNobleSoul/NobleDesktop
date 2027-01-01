@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = ["crates/noble-core", "crates/noble-image", "crates/noble-win", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+authors = ["OneNobleSoul"]
+repository = "https://github.com/OneNobleSoul/NobleDesktop"
+
+[workspace.dependencies]
+noble-core = { path = "crates/noble-core" }
+noble-image = { path = "crates/noble-image" }
+noble-win = { path = "crates/noble-win" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+windows = "0.62"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+# The picture model is unusably slow without optimisation.
+[profile.dev.package.tract-core]
+opt-level = 3
+[profile.dev.package.tract-data]
+opt-level = 3
+[profile.dev.package.tract-hir]
+opt-level = 3
+[profile.dev.package.tract-linalg]
+opt-level = 3
+[profile.dev.package.tract-nnef]
+opt-level = 3
+[profile.dev.package.tract-onnx]
+opt-level = 3
+[profile.dev.package.ndarray]
+opt-level = 3
+[profile.dev.package.matrixmultiply]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"

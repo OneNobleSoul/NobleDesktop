@@ -1,0 +1,36 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+
+  interface Props { title: string; onclose: () => void; children: Snippet; actions?: Snippet }
+  let { title, onclose, children, actions }: Props = $props();
+  let dialog: HTMLDialogElement;
+  $effect(() => {
+    dialog.showModal();
+    return () => dialog.close();
+  });
+</script>
+
+<dialog bind:this={dialog} aria-label={title} oncancel={(e) => { e.preventDefault(); onclose(); }} onclick={(e) => e.target === dialog && onclose()}>
+  <div class="inner">
+    <h2>{title}</h2>
+    <div class="body">{@render children()}</div>
+    {#if actions}<footer>{@render actions()}</footer>{/if}
+  </div>
+</dialog>
+
+<style>
+  dialog {
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    width: min(520px, 90vw);
+    max-height: 85vh;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 30px 80px rgb(0 0 0 / 0.45);
+  }
+  dialog::backdrop { background: rgb(var(--bg-rgb) / 0.6); backdrop-filter: blur(6px); }
+  .inner { display: grid; gap: 16px; padding: 24px; }
+  h2 { font: 650 20px/1.2 var(--font-display); }
+  footer { display: flex; justify-content: flex-end; gap: 8px; }
+</style>

@@ -1,0 +1,17 @@
+[package]
+name = "noble-image"
+description = "Reads, cuts out and enlarges pictures for the mood boards of NobleDesktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+# Without the parts for language models.
+tract-onnx = { version = "0.23", default-features = false }
+
+[lints]
+workspace = true

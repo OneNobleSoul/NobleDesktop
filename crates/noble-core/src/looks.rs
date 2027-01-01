@@ -1,0 +1,609 @@
+//! Looks: built-in ones, the user's own collection and the exchange format for files.
+//!
+//! Look files come from strangers. Reading one validates every field, and nothing in it can point
+//! to a file or a network share.
+
+use crate::model::{Appearance, AppearancePart, LocalText, Look, Settings, WallpaperKind};
+use crate::store::write_atomic;
+use crate::{CoreError, Result};
+use serde_json::Value;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
+
+mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/builtin_looks.rs"));
+}
+
+/// Version of the file format.
+pub const FORMAT: u32 = 1;
+/// Largest look file that is read.
+pub const MAX_FILE_BYTES: usize = 256 * 1024;
+
+const MAX_ID: usize = 48;
+const MAX_NAME: usize = 60;
+const MAX_DESCRIPTION: usize = 300;
+const MAX_AUTHOR: usize = 60;
+const MAX_TAGS: usize = 12;
+const MAX_TAG: usize = 24;
+
+/// Windows treats these as devices, with any extension.
+const RESERVED_NAMES: [&str; 4] = ["con", "prn", "aux", "nul"];
+
+/// The looks that ship with the app, in the order of their file names.
+pub fn builtin() -> Vec<Look> {
+    let parsed = embedded::FILES.iter().filter_map(|bytes| parse_look(bytes).ok());
+    parsed.map(|look| Look { builtin: true, ..look }).collect()
+}
+
+/// Reads a look file from an untrusted source.
+///
+/// Missing fields get the default appearance. References to local files are removed, see [`serialize_look`].
+pub fn parse_look(bytes: &[u8]) -> Result<Look> {
+    let mut look = read_look(bytes)?;
+    remove_local_files(&mut look.appearance);
+    Ok(look)
+}
+
+/// Writes a look for sharing. Paths of images and videos are left out: they do not work on another
+/// PC and often contain the name of the user.
+pub fn serialize_look(look: &Look) -> Result<Vec<u8>> {
+    let mut shared = checked(look.clone())?;
+    remove_local_files(&mut shared.appearance);
+    to_file(&shared)
+}
+
+/// Puts a look into the settings, except for the parts the user wants to keep.
+///
+/// A mix of two looks is no longer the chosen look, so `active_look` stays empty in that case.
+pub fn apply(settings: &mut Settings, look: &Look, keep: &[AppearancePart]) {
+    let current = std::mem::replace(&mut settings.appearance, look.appearance.clone());
+    let next = &mut settings.appearance;
+    for part in keep {
+        match part {
+            AppearancePart::Wallpaper => next.wallpaper = current.wallpaper.clone(),
+            AppearancePart::Palette => next.palette = current.palette.clone(),
+            AppearancePart::Material => next.surface = current.surface.clone(),
+            AppearancePart::Effects => next.effects = current.effects.clone(),
+            AppearancePart::Companion => next.companion = current.companion.clone(),
+            AppearancePart::Cursor => next.cursor = current.cursor.clone(),
+            AppearancePart::Dock => next.dock = current.dock.clone(),
+            AppearancePart::Widgets => next.widgets = current.widgets.clone(),
+        }
+    }
+    settings.active_look = keep.is_empty().then(|| look.id.clone());
+}
+
+/// Parses and validates without touching local paths, which are fine in the user's own collection.
+fn read_look(bytes: &[u8]) -> Result<Look> {
+    if bytes.len() > MAX_FILE_BYTES {
+        return invalid("the file is too large for a look");
+    }
+    let json = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let look: Look = serde_json::from_slice(json).map_err(|e| CoreError::Invalid(format!("not a look file: {e}")))?;
+    if look.format != FORMAT {
+        return invalid(&format!("look format {} is not supported", look.format));
+    }
+    checked(look)
+}
+
+/// Validates all texts and brings the appearance into its documented ranges.
+fn checked(mut look: Look) -> Result<Look> {
+    check_id(&look.id)?;
+    check_text("name", &look.name, 1, MAX_NAME)?;
+    check_text("description", &look.description, 0, MAX_DESCRIPTION)?;
+    check_string("author", &look.author, 0, MAX_AUTHOR)?;
+    if look.tags.len() > MAX_TAGS {
+        return invalid(&format!("more than {MAX_TAGS} tags"));
+    }
+    for tag in &look.tags {
+        check_string("tag", tag, 1, MAX_TAG)?;
+    }
+    sanitize(&mut look.appearance);
+    look.format = FORMAT;
+    look.builtin = false;
+    Ok(look)
+}
+
+fn sanitize(appearance: &mut Appearance) {
+    crate::sanitize::sanitize_appearance(appearance);
+}
+
+/// The id becomes a file name, so the allowed characters are also the protection against path traversal.
+fn check_id(id: &str) -> Result<()> {
+    let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+    if !(1..=MAX_ID).contains(&id.len()) || !id.bytes().all(allowed) {
+        return invalid("the id of a look needs 1 to 48 characters from a-z, 0-9 and -");
+    }
+    let numbered_device = id.len() == 4 && (id.starts_with("com") || id.starts_with("lpt")) && id.as_bytes()[3].is_ascii_digit();
+    if RESERVED_NAMES.contains(&id) || numbered_device {
+        return invalid(&format!("Windows does not allow the name {id}"));
+    }
+    Ok(())
+}
+
+fn check_text(field: &str, text: &LocalText, min: usize, max: usize) -> Result<()> {
+    match text {
+        LocalText::Plain(text) => check_string(field, text, min, max),
+        LocalText::Localized { de, en } => {
+            check_string(field, de, min, max)?;
+            check_string(field, en, min, max)
+        }
+    }
+}
+
+fn check_string(field: &str, text: &str, min: usize, max: usize) -> Result<()> {
+    let length = text.trim().chars().count();
+    if length < min || text.chars().count() > max {
+        return invalid(&format!("{field} needs {min} to {max} characters"));
+    }
+    if text.chars().any(char::is_control) {
+        return invalid(&format!("{field} contains control characters"));
+    }
+    Ok(())
+}
+
+fn invalid<T>(message: &str) -> Result<T> {
+    Err(CoreError::Invalid(message.to_owned()))
+}
+
+/// Takes every reference to a file out of an appearance. The wallpaper falls back to its scene.
+///
+/// This is more than tidiness: opening `\\server\share\x.png` sends the user's Windows login to that server.
+fn remove_local_files(appearance: &mut Appearance) {
+    let wallpaper = &mut appearance.wallpaper;
+    if matches!(wallpaper.kind, WallpaperKind::Image | WallpaperKind::Video) {
+        wallpaper.kind = WallpaperKind::Scene;
+    }
+    wallpaper.path.clear();
+    for widget in &mut appearance.widgets {
+        widget.config.values_mut().for_each(clear_paths);
+    }
+}
+
+fn clear_paths(value: &mut Value) {
+    match value {
+        Value::String(text) if is_file_reference(text) => text.clear(),
+        Value::Array(items) => items.iter_mut().for_each(clear_paths),
+        Value::Object(fields) => fields.values_mut().for_each(clear_paths),
+        _ => {}
+    }
+}
+
+/// Absolute Windows and Unix paths, network shares, device paths and file URLs.
+fn is_file_reference(text: &str) -> bool {
+    let text = text.trim_start();
+    let has_drive = matches!(text.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+    let is_url = text.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"));
+    text.starts_with(['/', '\\']) || has_drive || is_url
+}
+
+fn to_file(look: &Look) -> Result<Vec<u8>> {
+    let failed = |e: serde_json::Error| CoreError::Invalid(format!("cannot save the look: {e}"));
+    let mut value = serde_json::to_value(look).map_err(failed)?;
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("builtin");
+    }
+    let mut bytes = serde_json::to_vec_pretty(&value).map_err(failed)?;
+    bytes.push(b'\n');
+    if bytes.len() > MAX_FILE_BYTES {
+        return invalid("the look is too large");
+    }
+    Ok(bytes)
+}
+
+/// Built-in looks plus the user's own ones, which live in a folder with one file each.
+#[derive(Debug)]
+pub struct LookStore {
+    dir: PathBuf,
+    builtin: Vec<Look>,
+    own: Vec<Look>,
+}
+
+impl LookStore {
+    /// Loads all looks from `dir` and creates the folder when needed. Files that are not valid looks are skipped.
+    pub fn open(dir: &Path) -> Result<Self> {
+        fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, e))?;
+        let builtin = builtin();
+        let mut own: Vec<Look> = Vec::new();
+        for entry in fs::read_dir(dir).map_err(|e| CoreError::io(dir, e))?.flatten() {
+            if let Some(look) = load_own(&entry) {
+                if !contains(&builtin, &look.id) {
+                    own.push(look);
+                }
+            }
+        }
+        own.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(Self {
+            dir: dir.to_owned(),
+            builtin,
+            own,
+        })
+    }
+
+    /// Built-in looks first, then the user's own ones by id.
+    pub fn list(&self) -> Vec<Look> {
+        self.builtin.iter().chain(&self.own).cloned().collect()
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Look> {
+        self.builtin.iter().chain(&self.own).find(|look| look.id == id)
+    }
+
+    /// Saves a look of the user. An own look with the same id is replaced, a built-in one never is.
+    pub fn save(&mut self, look: Look) -> Result<Look> {
+        let look = checked(look)?;
+        self.refuse_builtin(&look.id)?;
+        write_atomic(&self.file(&look.id), &to_file(&look)?)?;
+        match self.own.binary_search_by(|own| own.id.cmp(&look.id)) {
+            Ok(at) => self.own[at] = look.clone(),
+            Err(at) => self.own.insert(at, look.clone()),
+        }
+        Ok(look)
+    }
+
+    /// Adds a look from an untrusted file. It gets a free id, so it never replaces an existing look.
+    pub fn import(&mut self, bytes: &[u8]) -> Result<Look> {
+        let mut look = parse_look(bytes)?;
+        look.id = self.free_id(&look.id);
+        self.save(look)
+    }
+
+    /// Deletes a look of the user.
+    pub fn delete(&mut self, id: &str) -> Result<()> {
+        self.refuse_builtin(id)?;
+        let Some(at) = self.own.iter().position(|look| look.id == id) else {
+            return Err(CoreError::NotFound(format!("look {id}")));
+        };
+        let file = self.file(id);
+        // `write_atomic` keeps the previous version next to the file.
+        for path in [file.with_extension("json.bak"), file] {
+            match fs::remove_file(&path) {
+                Err(e) if e.kind() != ErrorKind::NotFound => return Err(CoreError::io(path, e)),
+                _ => {}
+            }
+        }
+        self.own.remove(at);
+        Ok(())
+    }
+
+    /// `name`, or `name-2`, `name-3` and so on when it is taken.
+    fn free_id(&self, id: &str) -> String {
+        let mut candidate = id.to_owned();
+        let mut number = 2;
+        while self.get(&candidate).is_some() {
+            let suffix = format!("-{number}");
+            let kept = id.len().min(MAX_ID - suffix.len());
+            candidate = format!("{}{suffix}", &id[..kept]);
+            number += 1;
+        }
+        candidate
+    }
+
+    fn refuse_builtin(&self, id: &str) -> Result<()> {
+        if contains(&self.builtin, id) {
+            return Err(CoreError::Refused(format!("{id} is a built-in look")));
+        }
+        Ok(())
+    }
+
+    fn file(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.json"))
+    }
+}
+
+fn contains(looks: &[Look], id: &str) -> bool {
+    looks.iter().any(|look| look.id == id)
+}
+
+/// Reads one file of the collection. The file name has to match the id, otherwise saving and
+/// deleting would act on a different file than the one that was loaded.
+fn load_own(entry: &fs::DirEntry) -> Option<Look> {
+    let is_file = entry.file_type().is_ok_and(|t| t.is_file());
+    let path = entry.path();
+    if !is_file || path.extension()? != "json" {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    File::open(&path)
+        .and_then(|file| file.take(MAX_FILE_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .ok()?;
+    read_look(&bytes)
+        .ok()
+        .filter(|look| path.file_stem().is_some_and(|stem| stem == look.id.as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Fit, Material, WidgetInstance};
+    use serde_json::json;
+
+    fn file(changes: Value) -> Vec<u8> {
+        let mut look = json!({
+            "format": 1, "id": "forest", "name": "Forest", "author": "Someone",
+            "appearance": { "surface": { "material": "paper" } }
+        });
+        for (key, value) in changes.as_object().unwrap() {
+            look[key] = value.clone();
+        }
+        look.to_string().into_bytes()
+    }
+
+    fn look(id: &str) -> Look {
+        parse_look(&file(json!({ "id": id }))).unwrap()
+    }
+
+    fn message(changes: Value) -> String {
+        parse_look(&file(changes)).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn every_embedded_look_is_valid() {
+        let looks = builtin();
+        for bytes in embedded::FILES {
+            parse_look(bytes).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&bytes[..80])));
+        }
+        assert_eq!(looks.len(), embedded::FILES.len());
+        assert!(!looks.is_empty());
+        for (i, look) in looks.iter().enumerate() {
+            assert!(look.builtin);
+            assert!(!contains(&looks[..i], &look.id), "{} exists twice", look.id);
+        }
+    }
+
+    #[test]
+    fn missing_fields_come_from_the_default_appearance() {
+        let look = parse_look(&file(json!({}))).unwrap();
+        assert_eq!(look.appearance.surface.material, Material::Paper);
+        let expected = Appearance {
+            surface: look.appearance.surface.clone(),
+            ..Default::default()
+        };
+        assert_eq!(look.appearance, expected);
+        assert_eq!(look.appearance.surface.radius, Appearance::default().surface.radius);
+    }
+
+    #[test]
+    fn accepts_a_byte_order_mark_and_unknown_fields() {
+        let mut bytes = b"\xef\xbb\xbf".to_vec();
+        bytes.extend(file(json!({ "future": 1, "builtin": true })));
+        assert!(!parse_look(&bytes).unwrap().builtin);
+    }
+
+    #[test]
+    fn refuses_other_formats_and_broken_files() {
+        for format in [json!(0), json!(2), json!("1"), json!(null), json!(-1)] {
+            assert!(parse_look(&file(json!({ "format": format }))).is_err());
+        }
+        assert!(parse_look(br#"{"id":"forest","name":"Forest"}"#).is_err());
+        for bytes in [&b""[..], b"null", b"[]", b"{", b"\xff\xfe", "[".repeat(100_000).as_bytes()] {
+            assert!(parse_look(bytes).is_err());
+        }
+        let mut large = file(json!({}));
+        large.resize(MAX_FILE_BYTES + 1, b' ');
+        assert!(parse_look(&large).is_err());
+        large.pop();
+        assert!(parse_look(&large).is_ok());
+    }
+
+    #[test]
+    fn refuses_ids_that_are_unsafe_as_file_names() {
+        let too_long = "a".repeat(49);
+        for id in [
+            "", "..", "../x", "a/b", "a\\b", "A", "a.b", "ä", "a b", "con", "nul", "com1", "lpt9", &too_long,
+        ] {
+            assert!(parse_look(&file(json!({ "id": id }))).is_err(), "{id}");
+        }
+        for id in ["a", "-", "com", "com10", "concrete", "night-2", &too_long[1..]] {
+            assert!(parse_look(&file(json!({ "id": id }))).is_ok(), "{id}");
+        }
+    }
+
+    #[test]
+    fn checks_the_length_of_all_texts() {
+        assert!(message(json!({ "name": "" })).contains("name"));
+        assert!(message(json!({ "name": "  " })).contains("name"));
+        assert!(message(json!({ "name": "x".repeat(61) })).contains("name"));
+        assert!(message(json!({ "name": {"de": "Wald", "en": ""} })).contains("name"));
+        assert!(message(json!({ "name": "a\u{0}b" })).contains("control"));
+        assert!(message(json!({ "description": "x".repeat(301) })).contains("description"));
+        assert!(message(json!({ "author": "x".repeat(61) })).contains("author"));
+        assert!(message(json!({ "tags": ["x".repeat(25)] })).contains("tag"));
+        assert!(message(json!({ "tags": [""] })).contains("tag"));
+        assert!(message(json!({ "tags": vec!["x"; 13] })).contains("tags"));
+        assert!(parse_look(&file(json!({ "name": "ä".repeat(60) }))).is_ok());
+    }
+
+    #[test]
+    fn imported_wallpapers_fall_back_to_the_scene() {
+        for kind in ["image", "video"] {
+            let wallpaper = json!({ "kind": kind, "path": "C:\\Users\\me\\x.png", "scene": "ocean", "fit": "contain" });
+            let look = parse_look(&file(json!({ "appearance": { "wallpaper": wallpaper } }))).unwrap();
+            assert_eq!(look.appearance.wallpaper.kind, WallpaperKind::Scene);
+            assert_eq!(look.appearance.wallpaper.scene, "ocean");
+            assert_eq!(look.appearance.wallpaper.fit, Fit::Contain);
+            assert!(look.appearance.wallpaper.path.is_empty());
+        }
+        let color = json!({ "appearance": { "wallpaper": { "kind": "color", "path": "/etc/passwd" } } });
+        let look = parse_look(&file(color)).unwrap();
+        assert_eq!(look.appearance.wallpaper.kind, WallpaperKind::Color);
+        assert!(look.appearance.wallpaper.path.is_empty());
+    }
+
+    #[test]
+    fn imported_widgets_cannot_point_to_files() {
+        let config = json!({
+            "image": "\\\\evil.example\\share\\x.png",
+            "list": ["C:/x.png", { "deep": "FILE:///c:/x" }, "/etc/passwd", " \\\\?\\C:\\x"],
+            "text": "A: milk", "url": "https://example.com", "size": 3
+        });
+        let widget = json!({ "id": "w", "kind": "photo", "w": 200, "h": 200, "config": config });
+        let look = parse_look(&file(json!({ "appearance": { "widgets": [widget] } }))).unwrap();
+        let config = Value::Object(look.appearance.widgets[0].config.clone());
+        assert_eq!(
+            config,
+            json!({
+                "image": "", "list": ["", { "deep": "" }, "", ""],
+                "text": "A: milk", "url": "https://example.com", "size": 3
+            })
+        );
+    }
+
+    #[test]
+    fn shared_files_contain_no_private_paths() {
+        let mut look = look("forest");
+        look.builtin = true;
+        look.appearance.wallpaper.kind = WallpaperKind::Image;
+        look.appearance.wallpaper.path = "C:\\Users\\Real Name\\cat.png".into();
+        look.appearance.widgets.push(WidgetInstance {
+            id: "photo".into(),
+            config: json!({ "image": "D:\\Real Name\\dog.png" }).as_object().unwrap().clone(),
+            ..Default::default()
+        });
+        let bytes = serialize_look(&look).unwrap();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(!text.contains("Real Name") && !text.contains("builtin"), "{text}");
+        assert_eq!(parse_look(&bytes).unwrap().id, "forest");
+    }
+
+    #[test]
+    fn serialize_refuses_invalid_looks() {
+        assert!(serialize_look(&Look::default()).is_err());
+    }
+
+    #[test]
+    fn a_shared_look_survives_the_round_trip() {
+        for original in builtin() {
+            let copy = parse_look(&serialize_look(&original).unwrap()).unwrap();
+            assert_eq!(Look { builtin: true, ..copy }, original);
+        }
+    }
+
+    #[test]
+    fn apply_keeps_the_chosen_parts() {
+        let mut target = look("forest");
+        target.appearance.palette.accent = "#112233".into();
+        target.appearance.dock.icon_size = 60;
+        let mut settings = Settings::default();
+        settings.appearance.wallpaper.scene = "ocean".into();
+        settings.appearance.cursor.size = 48;
+
+        let mut all = settings.clone();
+        apply(&mut all, &target, &[]);
+        assert_eq!(all.appearance, target.appearance);
+        assert_eq!(all.active_look.as_deref(), Some("forest"));
+
+        let mut mixed = settings.clone();
+        apply(
+            &mut mixed,
+            &target,
+            &[AppearancePart::Wallpaper, AppearancePart::Cursor, AppearancePart::Cursor],
+        );
+        assert_eq!(mixed.appearance.wallpaper, settings.appearance.wallpaper);
+        assert_eq!(mixed.appearance.cursor, settings.appearance.cursor);
+        assert_eq!(mixed.appearance.palette, target.appearance.palette);
+        assert_eq!(mixed.active_look, None);
+
+        use AppearancePart::*;
+        let mut untouched = settings.clone();
+        apply(
+            &mut untouched,
+            &target,
+            &[Wallpaper, Palette, Material, Effects, Companion, Cursor, Dock, Widgets],
+        );
+        assert_eq!(untouched.appearance, settings.appearance);
+    }
+
+    #[test]
+    fn store_saves_replaces_and_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = LookStore::open(dir.path()).unwrap();
+        let mut own = look("forest");
+        own.appearance.wallpaper.kind = WallpaperKind::Image;
+        own.appearance.wallpaper.path = "C:\\pictures\\cat.png".into();
+        store.save(own.clone()).unwrap();
+        own.author = "Me".into();
+        store.save(own.clone()).unwrap();
+        store.save(look("abc")).unwrap();
+
+        let reopened = LookStore::open(dir.path()).unwrap();
+        assert_eq!(reopened.list(), store.list());
+        assert_eq!(reopened.get("forest"), Some(&own), "own looks keep their local wallpaper");
+        assert!(reopened.list().first().unwrap().builtin);
+
+        store.delete("forest").unwrap();
+        assert!(matches!(store.delete("forest"), Err(CoreError::NotFound(_))));
+        let left: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["abc.json"]);
+    }
+
+    #[test]
+    fn store_protects_builtin_looks() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = LookStore::open(dir.path()).unwrap();
+        let id = builtin()[0].id.clone();
+        assert!(matches!(store.save(look(&id)), Err(CoreError::Refused(_))));
+        assert!(matches!(store.delete(&id), Err(CoreError::Refused(_))));
+        fs::write(dir.path().join(format!("{id}.json")), to_file(&look(&id)).unwrap()).unwrap();
+        assert_eq!(LookStore::open(dir.path()).unwrap().list(), builtin());
+    }
+
+    #[test]
+    fn store_never_leaves_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside.json");
+        fs::write(&outside, "{}").unwrap();
+        let mut store = LookStore::open(&dir.path().join("looks")).unwrap();
+        for id in ["../outside", "..\\outside", "/tmp/x", "sub/x"] {
+            let bad = Look {
+                id: id.into(),
+                ..look("a")
+            };
+            assert!(store.save(bad).is_err());
+            assert!(store.delete(id).is_err());
+        }
+        assert_eq!(fs::read_to_string(outside).unwrap(), "{}");
+    }
+
+    #[test]
+    fn import_picks_a_free_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = LookStore::open(dir.path()).unwrap();
+        let id = builtin()[0].id.clone();
+        let bytes = file(json!({ "id": id }));
+        assert_eq!(store.import(&bytes).unwrap().id, format!("{id}-2"));
+        assert_eq!(store.import(&bytes).unwrap().id, format!("{id}-3"));
+        let longest = file(json!({ "id": "x".repeat(MAX_ID) }));
+        store.import(&longest).unwrap();
+        assert_eq!(store.import(&longest).unwrap().id, format!("{}-2", "x".repeat(MAX_ID - 2)));
+    }
+
+    #[test]
+    fn store_skips_files_it_cannot_trust() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |name: &str, bytes: &[u8]| fs::write(dir.path().join(name), bytes).unwrap();
+        put("good.json", &to_file(&look("good")).unwrap());
+        put("renamed.json", &to_file(&look("original")).unwrap());
+        put("broken.json", b"{");
+        put("notes.txt", &to_file(&look("notes")).unwrap());
+        put("good.json.bak", b"{");
+        put("huge.json", &vec![b' '; MAX_FILE_BYTES + 10]);
+        fs::create_dir(dir.path().join("folder.json")).unwrap();
+        let store = LookStore::open(dir.path()).unwrap();
+        let own: Vec<_> = store.own.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(own, ["good"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn store_ignores_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        fs::write(&target, to_file(&look("linked")).unwrap()).unwrap();
+        let looks = dir.path().join("looks");
+        fs::create_dir(&looks).unwrap();
+        std::os::unix::fs::symlink(&target, looks.join("linked.json")).unwrap();
+        assert!(LookStore::open(&looks).unwrap().own.is_empty());
+    }
+}

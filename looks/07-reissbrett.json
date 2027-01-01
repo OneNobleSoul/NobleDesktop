@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "reissbrett",
+  "name": { "de": "Reißbrett", "en": "Drafting Table" },
+  "description": { "de": "Zahnräder auf blauem Papier, alles ordentlich im Raster.", "en": "Gears on blue paper, everything neatly on the grid." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "tech", "focus"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "blueprint", "seed": 1, "speed": 0.6 },
+    "palette": { "scheme": "dark", "bg": "#0b2550", "surface": "#113566", "text": "#ecf4ff", "muted": "#aac7e9", "accent": "#ffd166", "accent2": "#5fb4ff" },
+    "surface": { "material": "flat", "radius": 2, "opacity": 1, "font": "mono" },
+    "companion": { "skin": "russianBlue", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "crosshair", "color": "#ffd166", "size": 32 },
+    "dock": { "edge": "left", "iconSize": 40, "magnify": false },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.06, "w": 560, "h": 170, "config": { "style": "ruler" } },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.1042, "y": 0.25, "w": 272, "h": 310, "config": {} },
+      { "id": "focus", "kind": "focus", "monitor": 0, "x": 0.2542, "y": 0.25, "w": 272, "h": 310, "config": {} },
+      { "id": "system", "kind": "system", "monitor": 0, "x": 0.1042, "y": 0.582, "w": 560, "h": 110, "config": {} },
+      { "id": "note", "kind": "note", "monitor": 0, "x": 0.4083, "y": 0.06, "w": 280, "h": 170, "config": {} }
+    ]
+  }
+}

@@ -1,0 +1,209 @@
+{
+  "version": 1,
+  "onboarded": false,
+  "language": "auto",
+  "modules": {
+    "wallpaper": true,
+    "widgets": true,
+    "dock": true,
+    "effects": true,
+    "companion": true,
+    "cursor": true,
+    "clipboard": true,
+    "shelf": true,
+    "mixer": true,
+    "focus": true,
+    "guard": false,
+    "reminders": true,
+    "messages": false,
+    "nightLight": true,
+    "recorder": true,
+    "media": true,
+    "island": true,
+    "quick": true,
+    "files": true,
+    "board": true,
+    "lyrics": false,
+    "notifications": false,
+    "downloads": true
+  },
+  "activeLook": null,
+  "appearance": {
+    "wallpaper": {
+      "kind": "scene",
+      "scene": "aurora",
+      "path": "",
+      "fit": "cover",
+      "speed": 1.0,
+      "seed": 1,
+      "dim": 0.0,
+      "blur": 0.0,
+      "parallax": true
+    },
+    "palette": {
+      "scheme": "dark",
+      "bg": "#0b1020",
+      "surface": "#151c33",
+      "text": "#eef2ff",
+      "muted": "#97a3c7",
+      "accent": "#6ee7c7",
+      "accent2": "#8b7bff"
+    },
+    "surface": {
+      "material": "frostedGlass",
+      "radius": 20.0,
+      "opacity": 0.55,
+      "font": "sans"
+    },
+    "effects": {
+      "kind": "none",
+      "intensity": 0.4,
+      "wind": 0.1,
+      "followWeather": false
+    },
+    "companion": {
+      "skin": "midnight",
+      "name": "Noble",
+      "behavior": "roam",
+      "size": 1.0
+    },
+    "cursor": {
+      "shape": "system",
+      "color": "#6ee7c7",
+      "size": 32
+    },
+    "dock": {
+      "edge": "bottom",
+      "iconSize": 44,
+      "magnify": true,
+      "showClock": true
+    },
+    "widgets": []
+  },
+  "autoLook": {
+    "enabled": false,
+    "rules": []
+  },
+  "performance": {
+    "wallpaperFps": 30,
+    "renderScale": 0.75,
+    "pauseOnFullscreen": true,
+    "pauseOnBattery": true,
+    "pauseWhenCovered": true
+  },
+  "dock": {
+    "pinned": [],
+    "hideTaskbar": false,
+    "autohide": false,
+    "showRunning": true
+  },
+  "clipboard": {
+    "maxEntries": 500,
+    "retentionDays": 30,
+    "excludedApps": [
+      "keepass.exe",
+      "keepassxc.exe",
+      "1password.exe",
+      "bitwarden.exe",
+      "protonpass.exe",
+      "enpass.exe"
+    ],
+    "skipSecrets": true,
+    "captureImages": true
+  },
+  "focus": {
+    "workMin": 25,
+    "breakMin": 5,
+    "longBreakMin": 15,
+    "rounds": 4,
+    "sprintMin": 10,
+    "sprintBreakMin": 3,
+    "deepMin": 90,
+    "sound": true
+  },
+  "guard": {
+    "keywords": [
+      "YouTube",
+      "Instagram",
+      "TikTok",
+      "Facebook",
+      "Reddit",
+      "Netflix",
+      "Twitch"
+    ],
+    "processes": [],
+    "action": "nudge",
+    "graceSec": 10,
+    "onlyDuringFocus": true
+  },
+  "blocker": {
+    "domains": []
+  },
+  "nightLight": {
+    "enabled": false,
+    "mode": "schedule",
+    "temperature": 3800,
+    "from": "21:00",
+    "to": "07:00"
+  },
+  "turbo": {
+    "highPerformancePlan": true,
+    "pauseVisuals": true,
+    "closeApps": [],
+    "autoFullscreen": false
+  },
+  "weather": {
+    "enabled": false,
+    "label": "",
+    "lat": 0.0,
+    "lon": 0.0,
+    "unit": "celsius"
+  },
+  "messages": [
+    {
+      "id": "whatsapp",
+      "name": "WhatsApp",
+      "url": "https://web.whatsapp.com/",
+      "enabled": true
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram",
+      "url": "https://web.telegram.org/a/",
+      "enabled": true
+    }
+  ],
+  "hotkeys": {
+    "board": "Ctrl+Alt+B",
+    "clipboard": "Ctrl+Alt+V",
+    "focus": "Ctrl+Alt+F",
+    "hideAll": "Ctrl+Alt+H",
+    "mixer": "Ctrl+Alt+A",
+    "nextLook": "Ctrl+Alt+L",
+    "palette": "Ctrl+Alt+Space",
+    "quick": "Ctrl+Alt+C",
+    "shelf": "Ctrl+Alt+S"
+  },
+  "recorder": {
+    "fps": 30,
+    "systemAudio": true,
+    "microphone": false,
+    "folder": ""
+  },
+  "startup": {
+    "autostart": false,
+    "startHidden": false
+  },
+  "island": {
+    "hover": true,
+    "announce": true,
+    "quietWhenCovered": true
+  },
+  "files": {
+    "folders": []
+  },
+  "downloads": {
+    "folder": "",
+    "compatible": true
+  }
+}

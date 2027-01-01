@@ -1,0 +1,26 @@
+<script lang="ts">
+  import { fly } from 'svelte/transition';
+  import { dismiss, toasts } from './toast.svelte';
+</script>
+
+<div class="stack" role="status" aria-live="polite">
+  {#each toasts as t (t.id)}
+    <div class={['toast', { error: t.tone === 'error' }]} transition:fly={{ y: 16, duration: 180 }}>
+      <span>{t.text}</span>
+      {#if t.action}<button type="button" onclick={() => { t.action?.run(); dismiss(t.id); }}>{t.action.label}</button>{/if}
+    </div>
+  {/each}
+</div>
+
+<style>
+  .stack { position: fixed; inset: auto 0 20px; display: grid; gap: 8px; justify-items: center; pointer-events: none; z-index: 50; }
+  .toast {
+    display: flex; align-items: center; gap: 14px; max-width: min(560px, 90vw); padding: 10px 16px;
+    border-radius: 12px; background: var(--text); color: var(--bg); font-weight: 550; pointer-events: auto;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  }
+  .error { background: #e2485c; color: #fff; }
+  /* An error can be one long path. */
+  span { overflow-wrap: anywhere; }
+  button { flex: none; border: 0; padding: 4px 8px; border-radius: 7px; background: rgb(127 127 127 / 0.25); color: inherit; font-weight: 700; }
+</style>

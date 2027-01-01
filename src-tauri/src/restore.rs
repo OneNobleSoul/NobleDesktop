@@ -1,0 +1,159 @@
+//! Puts back what NobleDesktop changed in Windows. Every change is written to the
+//! journal first, so this also works after a crash and in the uninstaller.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use noble_core::journal::{Journal, RestoreEntry};
+use noble_core::model::{CursorShape, Settings};
+use noble_core::store::SettingsStore;
+use serde_json::Value;
+
+use crate::error::{AppError, Result};
+use crate::mute;
+use crate::state::{lock, now_ms};
+
+/// Things in Windows the app can change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Cursor,
+    PowerPlan,
+    Taskbar,
+    NightLight,
+    Autostart,
+    Hosts,
+    Microphones,
+}
+
+impl Change {
+    pub const ALL: [Change; 7] = [
+        Self::Cursor,
+        Self::PowerPlan,
+        Self::Taskbar,
+        Self::NightLight,
+        Self::Autostart,
+        Self::Hosts,
+        Self::Microphones,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Cursor => "cursor",
+            Self::PowerPlan => "powerPlan",
+            Self::Taskbar => "taskbar",
+            Self::NightLight => "nightLight",
+            Self::Autostart => "autostart",
+            Self::Hosts => "hosts",
+            Self::Microphones => "microphones",
+        }
+    }
+
+    /// German and English name in the restore list.
+    fn label(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Cursor => ("Mauszeiger", "Mouse pointer"),
+            Self::PowerPlan => ("Energieplan", "Power plan"),
+            Self::Taskbar => ("Taskleiste", "Taskbar"),
+            Self::NightLight => ("Bildschirmfarben", "Screen colours"),
+            Self::Autostart => ("Start mit Windows", "Start with Windows"),
+            Self::Hosts => ("Gesperrte Webseiten", "Blocked websites"),
+            Self::Microphones => ("Stumme Mikrofone", "Muted microphones"),
+        }
+    }
+}
+
+/// Remembers the original value. Call it before the change is made.
+pub fn remember(journal: &Mutex<Journal>, change: Change, detail: &str, original: Value) -> Result<()> {
+    let (de, en) = change.label();
+    lock(journal).record_once(change.id(), de, en, detail, original, now_ms())?;
+    Ok(())
+}
+
+/// For a change that grows while it lasts: the newest value counts. Call it before the change too.
+pub fn remember_latest(journal: &Mutex<Journal>, change: Change, original: Value) -> Result<()> {
+    if is_changed(journal, change) {
+        return Ok(lock(journal).amend(change.id(), original)?);
+    }
+    remember(journal, change, "", original)
+}
+
+pub fn is_changed(journal: &Mutex<Journal>, change: Change) -> bool {
+    lock(journal).original(change.id()).is_some()
+}
+
+/// Puts one change back and removes it from the journal. Does nothing when there is none.
+pub fn undo(journal: &Mutex<Journal>, change: Change) -> Result<()> {
+    let Some(original) = lock(journal).original(change.id()).cloned() else {
+        return Ok(());
+    };
+    match change {
+        Change::Cursor => noble_win::cursors::restore(&original)?,
+        Change::PowerPlan => {
+            let guid = original
+                .as_str()
+                .ok_or_else(|| AppError::msg("power plan missing in the journal"))?;
+            noble_win::power::set_scheme(guid)?;
+        }
+        Change::Taskbar => noble_win::taskbar::show(original.as_bool().unwrap_or(false))?,
+        Change::NightLight => noble_win::display::set_gamma(None)?,
+        Change::Autostart => noble_win::autostart::disable()?,
+        Change::Hosts => noble_win::elevated::apply_hosts(&[])?,
+        // Keeps the ones in the journal that cannot be reached.
+        Change::Microphones => return mute::end(journal),
+    }
+    lock(journal).forget(change.id())?;
+    Ok(())
+}
+
+/// Puts back everything. Continues after an error and returns what could not be restored.
+pub fn undo_all(journal: &Mutex<Journal>) -> (Vec<RestoreEntry>, Vec<AppError>) {
+    let before = lock(journal).entries();
+    let mut errors = Vec::new();
+    // Bound first: the lock must be free again before `undo` takes it.
+    let ids = lock(journal).ids_for_restore();
+    for id in ids {
+        if let Some(change) = Change::ALL.into_iter().find(|c| c.id() == id) {
+            if let Err(error) = undo(journal, change) {
+                errors.push(error);
+            }
+        }
+    }
+    let left = lock(journal).entries();
+    let restored = before.into_iter().filter(|e| !left.iter().any(|l| l.id == e.id)).collect();
+    (restored, errors)
+}
+
+/// Switches off everything that changes Windows, otherwise the app would change it again.
+pub fn switch_off(settings: &mut Settings) {
+    settings.appearance.cursor.shape = CursorShape::System;
+    settings.dock.hide_taskbar = false;
+    settings.night_light.enabled = false;
+    settings.startup.autostart = false;
+}
+
+/// `--restore` without a user interface. Returns the exit code.
+pub fn run_headless(data: PathBuf) -> i32 {
+    // Two processes must not work with the same files, and a running app would hide the taskbar again.
+    if !crate::app::end_running() {
+        eprintln!("NobleDesktop is still running");
+        return 1;
+    }
+    let errors = restore_offline(&data).unwrap_or_else(|error| vec![error]);
+    for error in &errors {
+        eprintln!("{error}");
+    }
+    i32::from(!errors.is_empty())
+}
+
+fn restore_offline(data: &Path) -> Result<Vec<AppError>> {
+    let (_, mut errors) = undo_all(&Mutex::new(Journal::open(data)?));
+    let mut settings = SettingsStore::open(data)?;
+    let mut next = settings.get().clone();
+    switch_off(&mut next);
+    if next != *settings.get() {
+        if let Err(error) = settings.replace(next) {
+            errors.push(error.into());
+        }
+    }
+    Ok(errors)
+}

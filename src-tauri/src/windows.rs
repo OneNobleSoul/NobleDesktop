@@ -1,0 +1,591 @@
+//! Creates, places and removes the windows of the app.
+//!
+//! Windows are built outside of the main thread: WebView2 needs the main thread to
+//! keep pumping messages while a webview is created.
+
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use noble_core::model::{DockEdge, ModuleId, Settings};
+use noble_win::monitors::{Monitor, Rect};
+use serde_json::json;
+use tauri::webview::{Color, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow};
+
+use crate::error::{AppError, Result};
+use crate::log::log;
+use crate::state::{lock, AppState};
+use crate::worker;
+
+pub const HUB: &str = "hub";
+pub const DOCK: &str = "dock";
+pub const ISLAND: &str = "island";
+pub const FLYOUT: &str = "flyout";
+pub const RECORDER: &str = "recorder";
+
+/// All own windows share one browser process, which needs identical arguments.
+/// Chromium takes the wallpaper for covered and stops drawing it, so that check is off.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+--disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required";
+
+/// Colour of a window until its page has loaded, which would be white otherwise.
+const NIGHT: Color = Color(12, 14, 26, 255);
+
+pub fn enabled(settings: &Settings, module: ModuleId) -> bool {
+    settings.modules.get(&module).copied().unwrap_or(true)
+}
+
+/// Raw handle for the Windows functions, 0 on other systems.
+pub fn handle(window: &WebviewWindow) -> isize {
+    #[cfg(windows)]
+    return window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        0
+    }
+}
+
+/// Shows or hides a borderless window. The toolkit would write its own window styles each time,
+/// and the layers would lose their place on the desktop and let no more clicks through.
+pub fn set_visible(window: &WebviewWindow, on: bool) -> Result<()> {
+    match handle(window) {
+        0 if on => window.show()?,
+        0 => window.hide()?,
+        hwnd => noble_win::desktop::set_visible(hwnd, on)?,
+    }
+    Ok(())
+}
+
+/// Gives the keyboard focus to a borderless window. The toolkit takes them for hidden.
+pub fn focus(window: &WebviewWindow) -> Result<()> {
+    match handle(window) {
+        0 => window.set_focus()?,
+        hwnd => noble_win::desktop::focus(hwnd)?,
+    }
+    Ok(())
+}
+
+/// The toolkit says no as soon as the web view inside has the focus.
+pub fn is_focused(window: &WebviewWindow) -> bool {
+    match handle(window) {
+        0 => window.is_focused().unwrap_or(false),
+        hwnd => noble_win::appwindows::is_foreground(hwnd),
+    }
+}
+
+/// Lets the user type into a widget without raising it above the open windows.
+pub fn focus_desk(app: &AppHandle, label: &str) {
+    let label = label.to_owned();
+    worker::queue(app, move |app| {
+        let monitors = monitors(app);
+        let Some(window) = app.get_webview_window(&label) else { return };
+        let Some(monitor) = monitor_index(&label).and_then(|i| monitors.get(i)) else {
+            return;
+        };
+        let lower = || place(&window, monitor);
+        let result = focus(&window).and_then(|()| lower()).and_then(|()| {
+            // Windows may raise the window a moment after it got the focus.
+            std::thread::sleep(Duration::from_millis(60));
+            lower()
+        });
+        if let Err(error) = result {
+            log!("focus {label}: {error}");
+        }
+    });
+}
+
+/// Lets the user type into the island.
+pub fn focus_island(app: &AppHandle) {
+    worker::queue(app, |app| {
+        let Some(window) = app.get_webview_window(ISLAND) else { return };
+        if let Err(error) = focus(&window) {
+            log!("focus island: {error}");
+        }
+    });
+}
+
+/// The app the user worked in before gets the keyboard back once the island has closed.
+pub fn return_focus(app: &AppHandle) {
+    worker::queue(app, |app| {
+        let has_focus = app.get_webview_window(ISLAND).is_some_and(|window| is_focused(&window));
+        let before = lock(&app.state::<AppState>().runtime).paste_target;
+        if has_focus && before != 0 {
+            // That window may be closed by now, and then there is nothing to return to.
+            let _ = noble_win::appwindows::activate(before);
+        }
+    });
+}
+
+/// Layer windows a desktop with these settings needs.
+fn wanted(settings: &Settings, monitors: usize, hidden: bool) -> BTreeSet<String> {
+    let mut labels = BTreeSet::new();
+    if hidden {
+        return labels;
+    }
+    for index in 0..monitors {
+        if enabled(settings, ModuleId::Wallpaper) {
+            labels.insert(format!("wallpaper-{index}"));
+        }
+        if enabled(settings, ModuleId::Widgets) {
+            labels.insert(format!("desk-{index}"));
+        }
+        // Effects are everywhere. The companion and its speech bubbles live on the first monitor.
+        let speaks = [ModuleId::Companion, ModuleId::Guard, ModuleId::Reminders]
+            .into_iter()
+            .any(|m| enabled(settings, m));
+        if enabled(settings, ModuleId::Effects) || (index == 0 && speaks) {
+            labels.insert(format!("overlay-{index}"));
+        }
+    }
+    for (module, label) in [(ModuleId::Dock, DOCK), (ModuleId::Island, ISLAND)] {
+        if enabled(settings, module) && monitors > 0 {
+            labels.insert(label.into());
+        }
+    }
+    labels
+}
+
+fn is_layer(label: &str) -> bool {
+    [DOCK, ISLAND].contains(&label) || ["wallpaper-", "desk-", "overlay-"].iter().any(|prefix| label.starts_with(prefix))
+}
+
+pub fn monitor_index(label: &str) -> Option<usize> {
+    label.rsplit_once('-').and_then(|(_, n)| n.parse().ok())
+}
+
+/// Brings the open windows in line with settings and monitors.
+pub fn reconcile(app: &AppHandle) {
+    worker::queue(app, |app| {
+        let state = app.state::<AppState>();
+        let settings = state.settings();
+        let hidden = lock(&state.runtime).hidden;
+        let monitors = monitors(app);
+        let wanted = wanted(&settings, monitors.len(), hidden);
+        for (label, window) in app.webview_windows() {
+            if is_layer(&label) && !wanted.contains(&label) {
+                if label == DOCK {
+                    noble_win::taskbar::appbar_unregister(handle(&window));
+                }
+                uncover(&label, &window);
+                let _ = window.destroy();
+                lock(&state.hits).remove(&label);
+            }
+        }
+        // The desk is placed relative to the wallpaper, so that one has to exist first.
+        let (first, rest): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|label| label.starts_with("wallpaper-"));
+        for label in first.into_iter().chain(rest) {
+            let monitor = monitor_index(&label).and_then(|i| monitors.get(i)).or(monitors.first());
+            let Some(monitor) = monitor else { continue };
+            let result = match app.get_webview_window(&label) {
+                Some(window) => place(&window, monitor),
+                None => create_layer(app, &label, monitor),
+            };
+            if let Err(error) = result {
+                log!("window {label}: {error}");
+            }
+        }
+    });
+}
+
+/// Hides a wallpaper window before it is closed, otherwise its last frame would stay on the desktop.
+pub fn uncover(label: &str, window: &WebviewWindow) {
+    if label.starts_with("wallpaper-") {
+        let _ = noble_win::desktop::detach_wallpaper(handle(window));
+    }
+}
+
+/// Monitors from Windows, or from the toolkit where `noble_win` has no answer.
+pub fn monitors(app: &AppHandle) -> Vec<Monitor> {
+    let list = noble_win::monitors::list();
+    if !list.is_empty() {
+        return list;
+    }
+    let primary = app.primary_monitor().ok().flatten().map(|m| *m.position());
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+        .map(|(index, m)| {
+            let (position, size, work) = (m.position(), m.size(), m.work_area());
+            Monitor {
+                index: index as u32,
+                name: m.name().cloned().unwrap_or_default(),
+                x: position.x,
+                y: position.y,
+                width: size.width as i32,
+                height: size.height as i32,
+                scale: m.scale_factor(),
+                primary: primary == Some(*position),
+                work_x: work.position.x,
+                work_y: work.position.y,
+                work_width: work.size.width as i32,
+                work_height: work.size.height as i32,
+            }
+        })
+        .collect()
+}
+
+fn builder<'a>(app: &'a AppHandle, label: &str, query: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html?{query}").into()))
+        .title("NobleDesktop")
+        .additional_browser_args(BROWSER_ARGS)
+        .visible(false)
+}
+
+/// Borderless window without taskbar entry, the base of everything except the hub.
+fn bare<'a>(app: &'a AppHandle, label: &str, query: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    builder(app, label, query)
+        .decorations(false)
+        .shadow(false)
+        .skip_taskbar(true)
+        .resizable(false)
+        .transparent(true)
+        .focused(false)
+}
+
+fn create_layer(app: &AppHandle, label: &str, monitor: &Monitor) -> Result<()> {
+    let view = label.split('-').next().unwrap_or(label);
+    let query = format!("view={view}&monitor={}", monitor.index);
+    let window = match view {
+        // Files dropped on the shelf arrive through the native handler of desk and dock.
+        "desk" => bare(app, label, &query).build()?,
+        "wallpaper" => bare(app, label, &query)
+            .transparent(false)
+            .background_color(NIGHT)
+            .focusable(false)
+            .build()?,
+        "overlay" => bare(app, label, &query).focusable(false).always_on_top(true).build()?,
+        _ => bare(app, label, &query).always_on_top(true).inner_size(400.0, 80.0).build()?,
+    };
+    place(&window, monitor)?;
+    set_visible(&window, true)
+}
+
+/// Moves a layer window to its monitor and into its layer.
+fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
+    let label = window.label();
+    let hwnd = handle(window);
+    if hwnd == 0 {
+        // Not on Windows: good enough for development.
+        let area = if label.starts_with("desk-") {
+            monitor.work_area()
+        } else if label == ISLAND {
+            island_rect(&window.state::<AppState>().settings(), monitor)
+        } else {
+            monitor.bounds()
+        };
+        if is_layer(label) && label != DOCK {
+            window.set_position(tauri::PhysicalPosition::new(area.x, area.y))?;
+            window.set_size(tauri::PhysicalSize::new(area.w.max(1) as u32, area.h.max(1) as u32))?;
+        }
+        return Ok(());
+    }
+    // On the way to a monitor with another scale the toolkit resizes the window once more,
+    // so the second round sets the final size.
+    for _ in 0..2 {
+        if label.starts_with("wallpaper-") {
+            noble_win::desktop::attach_wallpaper(hwnd, &monitor.bounds())?;
+        } else if label.starts_with("desk-") {
+            noble_win::desktop::make_desk_window(hwnd, &monitor.work_area())?;
+        } else if label.starts_with("overlay-") {
+            noble_win::desktop::make_overlay_window(hwnd, &monitor.bounds())?;
+        } else if label == ISLAND {
+            noble_win::desktop::make_overlay_window(hwnd, &island_rect(&window.state::<AppState>().settings(), monitor))?;
+        } else {
+            noble_win::desktop::make_panel(hwnd)?;
+        }
+    }
+    forget_click_through(window);
+    Ok(())
+}
+
+/// The next step of the pointer service decides again whether clicks go through.
+fn forget_click_through(window: &WebviewWindow) {
+    if let Some(hit) = lock(&window.state::<AppState>().hits).get_mut(window.label()) {
+        hit.through = None;
+    }
+}
+
+/// Rectangle of the dock or a panel: centred on its edge, inside the work area. It touches the edge,
+/// because the visible gap is part of the window and catches the pointer.
+pub fn dock_rect(edge: DockEdge, width: f64, height: f64, monitor: &Monitor, area: Rect) -> Rect {
+    let px = |css: f64| (css * monitor.scale).round() as i32;
+    let (w, h) = (px(width).clamp(1, area.w.max(1)), px(height).clamp(1, area.h.max(1)));
+    let centre_x = area.x + (area.w - w) / 2;
+    let centre_y = area.y + (area.h - h) / 2;
+    match edge {
+        DockEdge::Bottom => Rect::new(centre_x, area.bottom() - h, w, h),
+        DockEdge::Top => Rect::new(centre_x, area.y, w, h),
+        DockEdge::Left => Rect::new(area.x, centre_y, w, h),
+        DockEdge::Right => Rect::new(area.right() - w, centre_y, w, h),
+    }
+}
+
+/// Size of the island window in CSS pixels: the open panel with room for its shadow and messages.
+const ISLAND_SIZE: (f64, f64) = (600.0, 440.0);
+
+/// Space above the island in CSS pixels. A dock that stays visible has reserved its edge and is
+/// no part of the work area. One that hides itself has not, so the island leaves it the room.
+pub fn island_offset(settings: &Settings) -> f64 {
+    /// Padding of the dock and its gap to the edge.
+    const DOCK_FRAME: f64 = 32.0;
+    let dock = &settings.appearance.dock;
+    if enabled(settings, ModuleId::Dock) && settings.dock.autohide && dock.edge == DockEdge::Top {
+        f64::from(dock.icon_size) + DOCK_FRAME
+    } else {
+        0.0
+    }
+}
+
+fn island_rect(settings: &Settings, monitor: &Monitor) -> Rect {
+    let mut area = monitor.work_area();
+    let offset = (island_offset(settings) * monitor.scale).round() as i32;
+    area.y += offset;
+    area.h -= offset;
+    dock_rect(DockEdge::Top, ISLAND_SIZE.0, ISLAND_SIZE.1, monitor, area)
+}
+
+/// Moves first: on a monitor with another scale the toolkit adapts the size by itself.
+pub fn set_rect(window: &WebviewWindow, rect: Rect) -> Result<()> {
+    let position = tauri::PhysicalPosition::new(rect.x, rect.y);
+    window.set_position(position)?;
+    window.set_size(tauri::PhysicalSize::new(rect.w.max(1) as u32, rect.h.max(1) as u32))?;
+    window.set_position(position)?;
+    Ok(())
+}
+
+/// Shows the main window, creating it when needed.
+///
+/// Page and tab become part of an address. Only known names get this far, see `commands::shell::open_hub`.
+pub fn open_hub(app: &AppHandle, page: Option<String>, tab: Option<String>) {
+    worker::queue(app, move |app| {
+        let result = match app.get_webview_window(HUB) {
+            Some(window) => page
+                .map_or(Ok(()), |page| window.emit("hub:page", json!({ "page": page, "tab": tab })))
+                .map(|()| window),
+            None => {
+                let mut query = "view=hub".to_owned();
+                for (name, value) in [("page", page), ("tab", tab)] {
+                    query.extend(value.map(|value| format!("&{name}={value}")));
+                }
+                builder(app, HUB, &query)
+                    // For the button that pastes a link.
+                    .enable_clipboard_access()
+                    .inner_size(1180.0, 760.0)
+                    .min_inner_size(960.0, 640.0)
+                    .center()
+                    .prevent_overflow()
+                    .decorations(false)
+                    .shadow(true)
+                    .background_color(NIGHT)
+                    .build()
+            }
+        };
+        match result.and_then(|window| window.show().and_then(|()| window.unminimize()).and_then(|()| window.set_focus())) {
+            Ok(()) => {}
+            Err(error) => log!("hub: {error}"),
+        }
+    });
+}
+
+/// Size of the flyout window in CSS pixels. The panel inside is smaller, the rest is transparent.
+const FLYOUT_SIZE: (f64, f64) = (700.0, 620.0);
+
+/// Panel that was hidden last. A click on its dock button takes the focus away and hides it,
+/// so the click itself must not open it again.
+static LAST_HIDDEN: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+
+pub fn hide_flyout(app: &AppHandle) -> Result<()> {
+    if let Some(window) = app.get_webview_window(FLYOUT) {
+        if window.is_visible()? {
+            *lock(&LAST_HIDDEN) = Some((window.title().unwrap_or_default(), Instant::now()));
+            set_visible(&window, false)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn toggle_flyout(app: &AppHandle, id: &'static str) {
+    worker::queue(app, move |app| {
+        if let Err(error) = show_flyout(app, id) {
+            log!("flyout {id}: {error}");
+        }
+    });
+}
+
+fn show_flyout(app: &AppHandle, id: &'static str) -> Result<()> {
+    let just_hidden = lock(&LAST_HIDDEN)
+        .take()
+        .is_some_and(|(last, at)| last == id && at.elapsed() < Duration::from_millis(250));
+    if just_hidden {
+        return Ok(());
+    }
+    let state = app.state::<AppState>();
+    crate::services::remember_foreground(app);
+    let window = match app.get_webview_window(FLYOUT) {
+        Some(window) => {
+            if window.is_visible()? && is_focused(&window) && window.title().unwrap_or_default() == id {
+                return set_visible(&window, false);
+            }
+            window
+        }
+        // The panel hides itself when it loses the focus, unless the user pinned it.
+        None => bare(app, FLYOUT, &format!("view=flyout&panel={id}"))
+            .always_on_top(true)
+            .focused(true)
+            .build()?,
+    };
+    // The title is never visible. It remembers which panel is open.
+    window.set_title(id)?;
+    window.emit_to(FLYOUT, "flyout:show", id)?;
+    let monitors = monitors(app);
+    let monitor = monitor_under_pointer(&monitors).ok_or_else(|| AppError::msg("no monitor found"))?;
+    let rect = flyout_rect(id, state.settings().appearance.dock.edge, monitor);
+    set_rect(&window, rect)?;
+    place(&window, monitor)?;
+    set_visible(&window, true)?;
+    // The scale of another monitor may only arrive once the window is visible.
+    set_rect(&window, rect)?;
+    focus(&window)
+}
+
+/// Panels open next to the dock, the palette in the upper part of the screen.
+fn flyout_rect(id: &str, edge: DockEdge, monitor: &Monitor) -> Rect {
+    let area = monitor.work_area();
+    if id != "palette" {
+        return dock_rect(edge, FLYOUT_SIZE.0, FLYOUT_SIZE.1, monitor, area);
+    }
+    let centred = dock_rect(DockEdge::Top, FLYOUT_SIZE.0, FLYOUT_SIZE.1, monitor, area);
+    Rect::new(centred.x, area.y + (area.h - centred.h) / 4, centred.w, centred.h)
+}
+
+pub fn monitor_under_pointer(monitors: &[Monitor]) -> Option<&Monitor> {
+    let (x, y) = noble_win::input::cursor_pos();
+    monitors
+        .iter()
+        .find(|m| m.bounds().contains(&Rect::new(x, y, 1, 1)))
+        .or(monitors.first())
+}
+
+pub fn open_recorder(app: &AppHandle) {
+    worker::queue(app, |app| {
+        let Some(monitor) = monitors(app).into_iter().next() else { return };
+        let result = match app.get_webview_window(RECORDER) {
+            Some(window) => Ok(window),
+            None => {
+                let area = monitor.work_area();
+                let px = |css: f64| (css * monitor.scale).round() as i32;
+                let (w, h) = (px(440.0), px(220.0));
+                bare(app, RECORDER, "view=recorder")
+                    .always_on_top(true)
+                    .focused(true)
+                    // The bar does not belong into the recording.
+                    .content_protected(true)
+                    .build()
+                    .map_err(AppError::from)
+                    .and_then(|window| {
+                        let rect = Rect::new(area.x + (area.w - w) / 2, area.bottom() - h - px(96.0), w, h);
+                        set_rect(&window, rect).map(|()| window)
+                    })
+            }
+        };
+        let shown = result.and_then(|window| {
+            place(&window, &monitor)?;
+            set_visible(&window, true)?;
+            focus(&window)
+        });
+        if let Err(error) = shown {
+            log!("recorder: {error}");
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn monitor(scale: f64) -> Monitor {
+        Monitor {
+            index: 0,
+            name: String::new(),
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale,
+            primary: true,
+            work_x: 0,
+            work_y: 0,
+            work_width: 1920,
+            work_height: 1032,
+        }
+    }
+
+    #[test]
+    fn layers_follow_the_modules() {
+        let mut settings = Settings::default();
+        let all = wanted(&settings, 2, false);
+        assert_eq!(all.len(), 8);
+        assert!(!wanted(&settings, 0, false).contains(ISLAND), "no monitor, no island");
+        assert!(wanted(&settings, 2, true).is_empty());
+        settings.modules.insert(ModuleId::Effects, false);
+        let less = wanted(&settings, 2, false);
+        assert!(less.contains("overlay-0"), "the companion still needs the first overlay");
+        assert!(!less.contains("overlay-1"));
+        for module in [ModuleId::Companion, ModuleId::Guard] {
+            settings.modules.insert(module, false);
+        }
+        assert!(
+            wanted(&settings, 2, false).contains("overlay-0"),
+            "reminders need a place for their bubble"
+        );
+        settings.modules.insert(ModuleId::Reminders, false);
+        assert!(!wanted(&settings, 2, false).contains("overlay-0"));
+        settings.modules.insert(ModuleId::Island, false);
+        assert!(!wanted(&settings, 2, false).contains(ISLAND));
+    }
+
+    #[test]
+    fn the_island_hangs_below_a_dock_at_the_top() {
+        let m = monitor(1.5);
+        let mut settings = Settings::default();
+        settings.appearance.dock.icon_size = 48;
+        let free = island_rect(&settings, &m);
+        assert_eq!((free.x, free.y, free.w, free.h), (510, 0, 900, 660));
+
+        settings.appearance.dock.edge = DockEdge::Top;
+        settings.dock.autohide = true;
+        assert_eq!(island_rect(&settings, &m).y, 120);
+        settings.dock.autohide = false;
+        assert_eq!(island_rect(&settings, &m).y, 0, "a visible dock is no part of the work area");
+        settings.dock.autohide = true;
+        settings.modules.insert(ModuleId::Dock, false);
+        assert_eq!(island_rect(&settings, &m).y, 0);
+
+        let tiny = Monitor { work_height: 300, ..m };
+        assert_eq!(island_rect(&settings, &tiny).h, 300, "never larger than the screen");
+    }
+
+    #[test]
+    fn dock_sits_on_its_edge() {
+        let m = monitor(1.5);
+        let area = m.work_area();
+        let bottom = dock_rect(DockEdge::Bottom, 600.0, 80.0, &m, area);
+        assert_eq!((bottom.w, bottom.h), (900, 120));
+        assert_eq!(bottom.bottom(), area.bottom());
+        assert_eq!(bottom.x, (1920 - 900) / 2);
+        let left = dock_rect(DockEdge::Left, 80.0, 600.0, &m, area);
+        assert_eq!(left.x, area.x);
+        let huge = dock_rect(DockEdge::Bottom, 9000.0, 80.0, &m, area);
+        assert_eq!(huge.w, area.w);
+    }
+
+    #[test]
+    fn labels_carry_the_monitor() {
+        assert_eq!(monitor_index("desk-3"), Some(3));
+        assert_eq!(monitor_index("dock"), None);
+        assert!(is_layer("overlay-0") && is_layer("dock") && is_layer("island") && !is_layer("hub") && !is_layer("message-whatsapp"));
+    }
+}

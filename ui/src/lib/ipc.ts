@@ -1,0 +1,303 @@
+// The only place where the UI talks to the backend.
+// `Commands` maps every command to its arguments and result. The Rust side lives in
+// src-tauri/src/commands, the browser simulation in mock.ts.
+
+import type {
+  AppearancePart, AppWindow, AudioState, BlockerState, BoardDoc, BoardImage, BoardInfo, CallState,
+  CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, DiskNode, DiskProgress,
+  Download, DownloadInfo, DownloadQuality, DownloadTools, Env, FileHit, FileIndexState, FileKind,
+  FlyoutId, FocusMode, FocusState, GuardWarning, HubPage, InstalledApp, Look, MediaState,
+  NotificationState, Platform, PowerAction, QuickState, RadioKind, Rect, RestoreEntry, Settings,
+  StartApp, SystemStats, TurboState, UnreadState, WindowsSettingsPage,
+} from './types';
+
+type None = Record<string, never>;
+
+export type DeepPartial<T> = T extends unknown[] ? T : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> | null } : T;
+
+export interface Commands {
+  // Settings. A patch is a JSON merge patch (RFC 7396): arrays are replaced as a whole.
+  get_settings: [None, Settings];
+  patch_settings: [{ patch: DeepPartial<Settings> }, Settings];
+  reset_settings: [None, Settings];
+  get_env: [None, Env];
+
+  // Looks
+  list_looks: [None, Look[]];
+  apply_look: [{ id: string; keep: AppearancePart[] }, Settings];
+  /** Goes back to the appearance before the last look change. */
+  undo_look: [None, Settings];
+  save_look: [{ look: Look }, Look];
+  delete_look: [{ id: string }, void];
+  /** Opens a save dialog. Resolves to the path, or null when cancelled. */
+  export_look: [{ id: string }, string | null];
+  /** Opens a file dialog. Resolves to null when cancelled. */
+  import_look: [None, Look | null];
+
+  // Collections
+  items_list: [{ kind: CollectionName }, Collections[CollectionName][]];
+  items_save: [{ kind: CollectionName; item: Partial<Collections[CollectionName]> }, Collections[CollectionName]];
+  items_delete: [{ kind: CollectionName; id: string }, void];
+
+  // Clipboard history
+  clip_list: [{ query: string; limit: number }, ClipEntry[]];
+  /** Copies a password or token. The history does not record it. */
+  copy_secret: [{ text: string }, void];
+  clip_copy: [{ id: string }, void];
+  /** Copies, hides the flyout and sends Ctrl+V to the previously focused window. */
+  clip_paste: [{ id: string }, void];
+  clip_pin: [{ id: string; pinned: boolean }, void];
+  clip_delete: [{ id: string }, void];
+  clip_clear: [{ keepPinned: boolean }, void];
+  /** PNG as data URL. */
+  clip_image: [{ id: string }, string];
+
+  // File shelf
+  shelf_add: [{ paths: string[] }, void];
+  shelf_open: [{ id: string }, void];
+  shelf_reveal: [{ id: string }, void];
+  /** Starts a native drag of the file out of the window. */
+  shelf_drag: [{ ids: string[] }, void];
+
+  // Windows and apps
+  windows_list: [None, AppWindow[]];
+  window_activate: [{ hwnd: number }, void];
+  window_minimize: [{ hwnd: number }, void];
+  window_close: [{ hwnd: number }, void];
+  apps_list: [None, StartApp[]];
+  app_launch: [{ target: string }, void];
+  /** Icon of an exe, lnk or shell target as PNG data URL. Empty string when there is none. */
+  app_icon: [{ target: string }, string];
+
+  // Audio and media
+  audio_state: [None, AudioState];
+  audio_set_master: [{ volume?: number; muted?: boolean }, void];
+  audio_set_session: [{ id: string; volume?: number; muted?: boolean }, void];
+  media_state: [None, MediaState];
+  media_control: [{ action: 'playPause' | 'next' | 'previous' }, void];
+  media_seek: [{ positionMs: number }, void];
+  /** The microphone Windows uses for calls. Programs can use another one. */
+  mic_set: [{ volume?: number; muted?: boolean }, void];
+  call_state: [None, CallState];
+  /** Mutes every microphone, or opens the ones this has muted. */
+  call_mute: [{ muted: boolean }, void];
+
+  // Quick settings
+  quick_state: [None, QuickState];
+  radio_set: [{ kind: RadioKind; on: boolean }, void];
+  brightness_set: [{ level: number }, void];
+  power_action: [{ action: PowerAction }, void];
+  /** Shows the hidden taskbar for a few seconds, to reach the icons next to its clock. */
+  taskbar_peek: [None, void];
+  open_windows_settings: [{ page: WindowsSettingsPage }, void];
+  notifications_state: [None, NotificationState];
+  /** Asks Windows for permission. */
+  notifications_request: [None, NotificationState];
+  /** Removes them from Windows as well. Null means all. */
+  notifications_clear: [{ ids: number[] | null }, void];
+
+  // File search. Only names are read, and nothing leaves the PC.
+  files_search: [{ query: string; /** Null means every kind. */ kind: FileKind | null; limit: number }, FileHit[]];
+  files_state: [None, FileIndexState];
+  files_rescan: [None, void];
+  /** Opens a file or folder with its default program. */
+  file_open: [{ path: string }, void];
+
+  // Mood boards
+  board_list: [None, BoardInfo[]];
+  board_load: [{ id: string }, BoardDoc];
+  /** Creates the board when the id is empty. */
+  board_save: [{ doc: BoardDoc }, BoardInfo];
+  board_delete: [{ id: string }, void];
+  /** Pictures that arrived from the web window. Every picture is returned only once. */
+  board_inbox: [None, BoardImage[]];
+  /** Copies a picture into the folder of the boards. `data` is a data URL. */
+  board_image_add: [{ path?: string; data?: string; source: string }, BoardImage];
+  /** Address a webview can load. */
+  board_image_url: [{ file: string }, string];
+  /** Opens a save dialog. Null when cancelled. */
+  board_image_save: [{ file: string; name: string }, string | null];
+  board_image_copy: [{ file: string }, void];
+  /** Removes the background on this PC and returns a new picture. */
+  board_image_cutout: [{ file: string }, BoardImage];
+  /** Twice the size, sharpened. Returns a new picture. */
+  board_image_enlarge: [{ file: string }, BoardImage];
+  /** Saves a picture of the whole board (PNG as data URL) through a dialog. */
+  board_export: [{ name: string; data: string }, string | null];
+  /** Opens a separate window with a web page. Pictures from there land in the inbox. */
+  web_open: [{ url: string }, void];
+
+  // Downloads with yt-dlp, which the user installs separately
+  dl_tools: [None, DownloadTools];
+  /** Starts the installation with winget in a visible console window. */
+  dl_install: [None, void];
+  dl_probe: [{ url: string }, DownloadInfo];
+  dl_start: [{ info: DownloadInfo; quality: DownloadQuality }, Download];
+  dl_cancel: [{ id: string }, void];
+  dl_list: [None, Download[]];
+  /** Removes finished entries from the list. The files stay. */
+  dl_clear: [None, void];
+
+  // System
+  stats_get: [None, SystemStats];
+  focus_state: [None, FocusState];
+  focus_start: [{ mode: FocusMode; label: string }, FocusState];
+  focus_toggle: [None, FocusState];
+  focus_skip: [None, FocusState];
+  focus_stop: [None, FocusState];
+  guard_dismiss: [{ minutes: number }, void];
+  blocker_state: [None, BlockerState];
+  /** Writes the hosts file. Windows asks for administrator rights. */
+  blocker_apply: [{ domains: string[] }, BlockerState];
+  turbo_state: [None, TurboState];
+  turbo_set: [{ on: boolean }, TurboState];
+
+  // Cleanup, disk usage, installed apps
+  cleanup_scan: [None, CleanupCategory[]];
+  cleanup_run: [{ ids: string[] }, CleanupResult];
+  /** Starts a scan and returns the job id. Progress arrives as `disk:progress`. */
+  disk_scan: [{ path: string }, string];
+  disk_cancel: [{ job: string }, void];
+  /** Children are limited to the largest entries, the rest is summed up as `…`. */
+  disk_node: [{ job: string; path: string }, DiskNode];
+  apps_installed: [None, InstalledApp[]];
+  app_uninstall: [{ id: string }, void];
+
+  // Messages
+  messages_open: [{ id: string }, void];
+  messages_unread: [None, UnreadState[]];
+
+  // Recorder. Chunks are base64.
+  rec_begin: [{ extension: 'webm' | 'mp4' }, string];
+  rec_chunk: [{ id: string; data: string }, void];
+  rec_end: [{ id: string; discard: boolean }, string];
+
+  // Shell
+  pick_file: [{ kind: 'image' | 'video' | 'folder' | 'any' }, string | null];
+  /** Data URL or asset URL a webview can load. */
+  file_url: [{ path: string }, string];
+  open_url: [{ url: string }, void];
+  reveal_path: [{ path: string }, void];
+  /** The tab is an id from the page. Without one the page opens the way it was left. */
+  open_hub: [{ page: HubPage | null; tab?: string }, void];
+  /** The hub was asked to close, but something is not saved. Otherwise the app removes the window after four seconds. */
+  hub_stays: [None, void];
+  flyout_toggle: [{ id: FlyoutId }, void];
+  flyout_hide: [None, void];
+  open_recorder: [None, void];
+  /** Areas of the calling window that accept the mouse. Everything else is click-through. */
+  set_hit_regions: [{ regions: Rect[] }, void];
+  /** Gives the keyboard to the calling desk window or the island. A click does not do that there. */
+  focus_window: [None, void];
+  /** Dock only: visible size, so the window and the reserved screen edge fit. */
+  dock_resize: [{ width: number; height: number }, void];
+  set_edit_mode: [{ on: boolean }, void];
+  /** Global hotkeys rest while the user records a new one. */
+  hotkeys_pause: [{ on: boolean }, void];
+  /** Combinations in the settings that another program holds, so they do nothing. */
+  hotkeys_taken: [None, string[]];
+
+  // Restore
+  restore_list: [None, RestoreEntry[]];
+  /** Puts back everything NobleDesktop changed in Windows. */
+  restore_all: [None, RestoreEntry[]];
+  quit: [None, void];
+}
+
+export interface Events {
+  settings: Settings;
+  looks: null;
+  items: { kind: CollectionName };
+  clipboard: null;
+  windows: AppWindow[];
+  audio: AudioState;
+  media: MediaState;
+  call: CallState;
+  /** True while a maximized or fullscreen window is in front on the monitor of the island. */
+  'island:quiet': boolean;
+  notifications: NotificationState;
+  files: FileIndexState;
+  'board:inbox': null;
+  /** A board was saved or deleted. */
+  boards: null;
+  downloads: Download[];
+  stats: SystemStats;
+  focus: FocusState;
+  turbo: TurboState;
+  'guard:warn': GuardWarning;
+  'guard:clear': null;
+  'reminder:due': { id: string; text: string };
+  'messages:unread': UnreadState[];
+  'disk:progress': DiskProgress;
+  /** Pointer in CSS pixels relative to the monitor of the receiving window. */
+  pointer: { x: number; y: number; idleMs: number };
+  platforms: Platform[];
+  /** Sent after every registration of the hotkeys, see `hotkeys_taken`. */
+  'hotkeys:taken': string[];
+  /** True when live visuals should stop (fullscreen app, battery, turbo, covered). Repeated every few seconds. */
+  'visuals:paused': boolean;
+  /** Short message the companion shows in a speech bubble. */
+  say: { text: string; ms: number };
+  'edit:mode': boolean;
+  'hub:page': { page: HubPage; tab: string | null };
+  'flyout:show': FlyoutId;
+  weather: null;
+}
+
+export type Args<C extends keyof Commands> = Commands[C][0];
+export type Result<C extends keyof Commands> = Commands[C][1];
+
+export interface Backend {
+  call<C extends keyof Commands>(cmd: C, args: Args<C>): Promise<Result<C>>;
+  on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Promise<() => void>;
+}
+
+export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+let backend: Promise<Backend> | undefined;
+
+function load(): Promise<Backend> {
+  backend ??= isTauri
+    ? Promise.all([import('@tauri-apps/api/core'), import('@tauri-apps/api/event'), import('@tauri-apps/api/webviewWindow')]).then(
+        ([core, , win]) => ({
+          call: (cmd, args) => core.invoke(cmd, args as Record<string, unknown>),
+          on: (event, handler) => win.getCurrentWebviewWindow().listen(event, (e) => handler(e.payload as never)),
+        }),
+      )
+    : import('./mock').then((m) => m.createMock());
+  return backend;
+}
+
+type OptionalArgs<C extends keyof Commands> = Args<C> extends None ? [] : [args: Args<C>];
+
+/** Calls a backend command. Rejects with a readable `Error`. */
+export async function call<C extends keyof Commands>(cmd: C, ...args: OptionalArgs<C>): Promise<Result<C>> {
+  const b = await load();
+  try {
+    return await b.call(cmd, (args[0] ?? {}) as Args<C>);
+  } catch (e) {
+    throw e instanceof Error ? e : new Error(typeof e === 'string' ? e : JSON.stringify(e));
+  }
+}
+
+/** Subscribes to a backend event. The returned function unsubscribes at any time. */
+export function on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): () => void {
+  let stop: (() => void) | undefined;
+  let stopped = false;
+  void load()
+    .then((b) => b.on(event, handler))
+    .then((off) => (stopped ? off() : (stop = off)));
+  return () => {
+    stopped = true;
+    stop?.();
+  };
+}
+
+/** Typed access to a stored collection. */
+export const items = <K extends CollectionName>(kind: K) => ({
+  list: () => call('items_list', { kind }) as unknown as Promise<Collections[K][]>,
+  save: (item: Partial<Collections[K]>) =>
+    call('items_save', { kind, item: item as Partial<Collections[CollectionName]> }) as unknown as Promise<Collections[K]>,
+  remove: (id: string) => call('items_delete', { kind, id }),
+  onChange: (fn: () => void) => on('items', (e) => e.kind === kind && fn()),
+});

@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "papierwerk",
+  "name": { "de": "Papierwerk", "en": "Paperwork" },
+  "description": { "de": "Gefaltete Fächer, warmes Papier und eine Serifenschrift wie aus dem Notizbuch.", "en": "Folded fans, warm paper and a serif font straight from a notebook." },
+  "author": "OneNobleSoul",
+  "tags": ["light", "warm", "minimal"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "paperFolds", "seed": 3, "speed": 0.6 },
+    "palette": { "scheme": "light", "bg": "#f1e7d8", "surface": "#fffaf0", "text": "#2c231d", "muted": "#6a5a4d", "accent": "#c44a2a", "accent2": "#2f6f7a" },
+    "surface": { "material": "paper", "radius": 5, "opacity": 1, "font": "serif" },
+    "companion": { "skin": "cream", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "arrow", "color": "#c44a2a", "size": 32 },
+    "dock": { "magnify": false },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 400, "h": 190, "config": { "style": "words" } },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.325, "y": 0.056, "w": 300, "h": 300, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.1042, "y": 0.27, "w": 400, "h": 346, "config": {} },
+      { "id": "note", "kind": "note", "monitor": 0, "x": 0.325, "y": 0.38, "w": 300, "h": 228, "config": { "tone": "accent2" } },
+      { "id": "reading", "kind": "reading", "monitor": 0, "x": 0.4938, "y": 0.056, "w": 300, "h": 210, "config": {} }
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "id": "pixelpark",
+  "name": { "de": "Pixelpark", "en": "Pixel Park" },
+  "description": { "de": "Harte Kanten, Pixelschrift und ein bisschen Konfetti auf weichen Farbwellen.", "en": "Hard edges, pixel type and a little confetti on soft waves of colour." },
+  "author": "OneNobleSoul",
+  "tags": ["light", "retro", "playful"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "gradientMesh", "seed": 3 },
+    "palette": { "scheme": "light", "bg": "#d6eeff", "surface": "#ffffff", "text": "#23254a", "muted": "#565a8a", "accent": "#e0457b", "accent2": "#3aa0e8" },
+    "surface": { "material": "flat", "radius": 0, "opacity": 1, "font": "pixel" },
+    "effects": { "kind": "confetti", "intensity": 0.35, "wind": 0.1 },
+    "companion": { "skin": "pixel", "behavior": "followMouse", "size": 1.1 },
+    "cursor": { "shape": "pixel", "color": "#e0457b", "size": 36 },
+    "dock": { "iconSize": 48 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 360, "h": 170, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.1042, "y": 0.25, "w": 360, "h": 320, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.3042, "y": 0.056, "w": 300, "h": 310, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.3042, "y": 0.392, "w": 300, "h": 170, "config": {} },
+      { "id": "system", "kind": "system", "monitor": 0, "x": 0.7917, "y": 0.056, "w": 360, "h": 170, "config": { "style": "rings" } },
+      { "id": "moon", "kind": "moon", "monitor": 0, "x": 0.7917, "y": 0.252, "w": 360, "h": 260, "config": {} }
+    ]
+  }
+}

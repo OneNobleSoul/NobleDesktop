@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "rootshell",
+  "name": { "de": "Rootshell", "en": "Rootshell" },
+  "description": { "de": "Für lange Nächte am Prompt: Netzwerk, Zwischenablage und Last im Blick.", "en": "For long nights at the prompt: network, clipboard and load at a glance." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "tech", "focus"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "terminalRain", "seed": 9, "speed": 0.7, "dim": 0.15, "parallax": false },
+    "palette": { "scheme": "dark", "bg": "#040805", "surface": "#0a130d", "text": "#d8f5e0", "muted": "#86ad90", "accent": "#4ade80", "accent2": "#f5c542" },
+    "surface": { "material": "flat", "radius": 3, "opacity": 1, "font": "mono" },
+    "companion": { "skin": "pixel", "behavior": "roam", "size": 0.9 },
+    "cursor": { "shape": "crosshair", "color": "#4ade80", "size": 32 },
+    "dock": { "iconSize": 36, "magnify": false },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.099, "y": 0.048, "w": 360, "h": 140, "config": { "seconds": true } },
+      { "id": "system", "kind": "system", "monitor": 0, "x": 0.099, "y": 0.208, "w": 360, "h": 200, "config": {} },
+      { "id": "network", "kind": "network", "monitor": 0, "x": 0.099, "y": 0.428, "w": 360, "h": 250, "config": {} },
+      { "id": "clipboard", "kind": "clipboard", "monitor": 0, "x": 0.2948, "y": 0.048, "w": 360, "h": 300, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.2948, "y": 0.36, "w": 360, "h": 323, "config": {} },
+      { "id": "disks", "kind": "disks", "monitor": 0, "x": 0.4906, "y": 0.048, "w": 300, "h": 160, "config": {} }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "kirschgarten",
+  "name": { "de": "Kirschgarten", "en": "Cherry Garden" },
+  "description": { "de": "Blütenblätter treiben an einem hellen Frühlingsmorgen über den Hügel.", "en": "Petals drift across the hill on a bright spring morning." },
+  "author": "OneNobleSoul",
+  "tags": ["light", "nature", "playful"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "sakuraHill", "seed": 4 },
+    "palette": { "scheme": "light", "bg": "#fce8ef", "surface": "#fff9fb", "text": "#3b2030", "muted": "#775062", "accent": "#d4487a", "accent2": "#6d9a78" },
+    "surface": { "material": "liquidGlass", "radius": 30, "opacity": 0.5, "font": "rounded" },
+    "effects": { "kind": "sakura", "intensity": 0.4, "wind": 0.35 },
+    "companion": { "skin": "calico", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "heart", "color": "#d4487a", "size": 32 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 340, "h": 152, "config": {} },
+      { "id": "reminders", "kind": "reminders", "monitor": 0, "x": 0.1042, "y": 0.232, "w": 340, "h": 220, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.1042, "y": 0.48, "w": 340, "h": 300, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.8021, "y": 0.056, "w": 340, "h": 144, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.8021, "y": 0.226, "w": 340, "h": 300, "config": {} }
+    ]
+  }
+}

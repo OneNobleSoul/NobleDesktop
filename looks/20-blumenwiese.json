@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "blumenwiese",
+  "name": { "de": "Blumenwiese", "en": "Wildflowers" },
+  "description": { "de": "Gräser im Wind, Margeriten und ein langer Nachmittag im Freien.", "en": "Grass in the wind, daisies and a long afternoon outside." },
+  "author": "OneNobleSoul",
+  "tags": ["light", "nature", "colorful"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "meadow", "seed": 4 },
+    "palette": { "scheme": "light", "bg": "#e6f2da", "surface": "#fbfdf5", "text": "#22321b", "muted": "#3f5235", "accent": "#3f8f3a", "accent2": "#f2a93b" },
+    "surface": { "material": "frostedGlass", "radius": 26, "opacity": 0.6, "font": "rounded" },
+    "effects": { "kind": "dust", "intensity": 0.35, "wind": 0.3 },
+    "companion": { "skin": "rabbit", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "paw", "color": "#3f8f3a", "size": 32 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.06, "w": 480, "h": 190, "config": { "surface": false } },
+      { "id": "note", "kind": "note", "monitor": 0, "x": 0.1042, "y": 0.27, "w": 340, "h": 320, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.2938, "y": 0.27, "w": 340, "h": 320, "config": {} },
+      { "id": "reminders", "kind": "reminders", "monitor": 0, "x": 0.8021, "y": 0.06, "w": 340, "h": 190, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.8021, "y": 0.272, "w": 340, "h": 300, "config": {} }
+    ]
+  }
+}

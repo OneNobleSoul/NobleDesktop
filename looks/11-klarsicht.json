@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "klarsicht",
+  "name": { "de": "Klarsicht", "en": "Clear Sight" },
+  "description": { "de": "Schwarz, Weiß und Gelb mit großer Schrift, großem Zeiger und ohne Ablenkung.", "en": "Black, white and yellow with large type, a large pointer and no distractions." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "minimal", "focus"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "topography", "seed": 1, "speed": 0.4, "dim": 0.45, "parallax": false },
+    "palette": { "scheme": "dark", "bg": "#000000", "surface": "#050505", "text": "#ffffff", "muted": "#d9d9d9", "accent": "#ffe600", "accent2": "#4dd2ff" },
+    "surface": { "material": "flat", "radius": 10, "opacity": 1, "font": "sans" },
+    "companion": { "skin": "tuxedo", "behavior": "roam", "size": 1.4 },
+    "cursor": { "shape": "arrow", "color": "#ffe600", "size": 64 },
+    "dock": { "iconSize": 64, "magnify": false },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 620, "h": 260, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.1042, "y": 0.344, "w": 420, "h": 420, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.3354, "y": 0.344, "w": 420, "h": 420, "config": {} },
+      { "id": "focus", "kind": "focus", "monitor": 0, "x": 0.75, "y": 0.056, "w": 440, "h": 420, "config": {} },
+      { "id": "reminders", "kind": "reminders", "monitor": 0, "x": 0.75, "y": 0.51, "w": 440, "h": 250, "config": {} }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+name: Fehler / Bug
+description: Etwas funktioniert nicht / Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Was passiert, und was hast du erwartet? / What happens, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Schritte / Steps
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version von NobleDesktop und Windows / Version of NobleDesktop and Windows
+      placeholder: 0.1.0, Windows 11 24H2
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        `%APPDATA%\NobleDesktop\nobledesktop.log`. Bitte vorher auf private Dateipfade prüfen.
+        Please check it for private file paths first.
+      render: text

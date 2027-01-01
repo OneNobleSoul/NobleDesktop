@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    # main wird beim Release geprüft.
+    branches-ignore: [main]
+    paths-ignore: ['docs/**', '*.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Ein eigener Branch mit Pull Request ist durch den Push schon geprüft. Nur Forks brauchen einen Lauf.
+jobs:
+  ui:
+    name: Oberfläche
+    if: &once github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
+  core:
+    name: Logik
+    if: *once
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy -p noble-core --all-targets -- -D warnings
+      - run: cargo test -p noble-core
+
+  windows:
+    name: Windows
+    if: *once
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: npm ci
+      - run: npm run build
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --no-fail-fast
+      - name: Tests, die ein echtes Windows brauchen
+        if: ${{ !cancelled() }}
+        run: cargo test -p noble-win -- --ignored --nocapture --test-threads=1 reads_the_real the_hidden_taskbar_slides_out lists_the_start_menu icon_has_the_requested_size
+      - run: node tools/licenses.mjs --check
+      # Also after a failed test, so one run shows as much as possible.
+      - run: npm run tauri build
+        if: ${{ !cancelled() }}
+      # A full storage says nothing about the code, so it does not fail the build.
+      - id: installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: installer
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Installieren, starten, entfernen
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh tools/smoke.ps1 -Setup (Get-ChildItem target/release/bundle/nsis/*-setup.exe)[0].FullName -Out smoke
+      - id: smoke
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: smoke
+          path: smoke
+          retention-days: 14
+      - name: Dateien ins Log schreiben, wenn der Speicher voll ist
+        if: ${{ !cancelled() && (steps.installer.outcome == 'failure' || steps.smoke.outcome == 'failure') }}
+        shell: pwsh
+        run: ./tools/log-files.ps1 smoke/*.jpg, target/release/bundle/nsis/*-setup.exe

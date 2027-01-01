@@ -1,0 +1,50 @@
+import type { Component } from 'svelte';
+import type { LocalText, WidgetInstance } from '../types';
+import { deviceWidgets } from './defs/device';
+import { dailyWidgets } from './defs/daily';
+import { timeWidgets } from './defs/time';
+
+/** In the order of the galleries. */
+export const WIDGET_KINDS = [
+  'clock', 'analogClock', 'calendar', 'weather', 'tasks', 'note', 'habits', 'water', 'board', 'reminders', 'reading', 'focus', 'media', 'system',
+  'network', 'disks', 'mixer', 'clipboard', 'shelf', 'photo', 'countdown', 'worldClock', 'launcher', 'messages', 'moon', 'quote',
+] as const;
+export type WidgetKind = (typeof WIDGET_KINDS)[number];
+
+export interface WidgetProps {
+  widget: WidgetInstance;
+  /** Saves options of this widget. */
+  onconfig: (config: Record<string, unknown>) => void;
+}
+
+/** Options shown in the hub and in the edit mode of the desk. */
+export type ConfigField = {
+  /** Shown only while another option has this value. */
+  when?: { key: string; value: string };
+} & (
+  | { key: string; type: 'text' | 'date' | 'image' | 'timezone'; label: LocalText; default: string }
+  | { key: string; type: 'toggle'; label: LocalText; default: boolean }
+  | { key: string; type: 'number'; label: LocalText; default: number; min: number; max: number }
+  | { key: string; type: 'choice'; label: LocalText; default: string; options: { value: string; label: LocalText }[] }
+  /** Several lines of text in one string. */
+  | { key: string; type: 'lines'; label: LocalText; hint: LocalText; default: string }
+);
+
+export interface WidgetDef {
+  kind: WidgetKind;
+  name: LocalText;
+  description: LocalText;
+  icon: Component;
+  size: { w: number; h: number };
+  min: { w: number; h: number };
+  max: { w: number; h: number };
+  config: ConfigField[];
+  /** The widget draws its own shape, so it gets no surface. */
+  floats?: (widget: WidgetInstance) => boolean;
+  load: () => Promise<{ default: Component<WidgetProps> }>;
+}
+
+const byKind = new Map<string, WidgetDef>([...timeWidgets, ...dailyWidgets, ...deviceWidgets].map((d) => [d.kind, d]));
+
+export const widgetDefs: WidgetDef[] = WIDGET_KINDS.flatMap((kind) => byKind.get(kind) ?? []);
+export const widgetDef = (kind: string): WidgetDef | undefined => byKind.get(kind);

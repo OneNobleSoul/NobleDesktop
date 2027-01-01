@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "regentag",
+  "name": { "de": "Regentag", "en": "Rainy Day" },
+  "description": { "de": "Tropfen am Fenster, Lichter im Dunst und Zeit zum Lesen.", "en": "Drops on the window, lights in the haze and time to read." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "cozy", "calm"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "rainWindow", "seed": 2, "speed": 0.8 },
+    "palette": { "scheme": "dark", "bg": "#141b24", "surface": "#1f2a36", "text": "#eef2f5", "muted": "#a9b6c2", "accent": "#f2b880", "accent2": "#6fa3b8" },
+    "surface": { "material": "clearGlass", "radius": 24, "opacity": 0.5, "font": "sans" },
+    "companion": { "skin": "greyTabby", "behavior": "sleep", "size": 1 },
+    "cursor": { "shape": "arrow", "color": "#f2b880", "size": 32 },
+    "dock": { "iconSize": 42 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 460, "h": 220, "config": { "style": "words" } },
+      { "id": "weather", "kind": "weather", "monitor": 0, "x": 0.1042, "y": 0.312, "w": 460, "h": 190, "config": { "days": false } },
+      { "id": "note", "kind": "note", "monitor": 0, "x": 0.7917, "y": 0.056, "w": 360, "h": 230, "config": {} },
+      { "id": "reading", "kind": "reading", "monitor": 0, "x": 0.7917, "y": 0.312, "w": 360, "h": 230, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.7917, "y": 0.58, "w": 360, "h": 144, "config": {} }
+    ]
+  }
+}

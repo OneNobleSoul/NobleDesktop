@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "tiefsee",
+  "name": { "de": "Tiefsee", "en": "Deep Sea" },
+  "description": { "de": "Ein Wal zieht vorbei, Licht fällt durch die Oberfläche, Blasen steigen auf.", "en": "A whale passes by, light falls through the surface, bubbles rise." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "calm", "nature"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "underwater", "seed": 2, "speed": 0.8 },
+    "palette": { "scheme": "dark", "bg": "#04202c", "surface": "#0a3040", "text": "#e8fbff", "muted": "#98c6d2", "accent": "#58e0d0", "accent2": "#4c9be8" },
+    "surface": { "material": "liquidGlass", "radius": 32, "opacity": 0.5, "font": "rounded" },
+    "effects": { "kind": "bubbles", "intensity": 0.5, "wind": 0.1 },
+    "companion": { "skin": "siamese", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "dot", "color": "#58e0d0", "size": 32 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.056, "w": 380, "h": 170, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.1042, "y": 0.256, "w": 380, "h": 150, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.1042, "y": 0.436, "w": 380, "h": 320, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.8021, "y": 0.056, "w": 340, "h": 310, "config": {} },
+      { "id": "shelf", "kind": "shelf", "monitor": 0, "x": 0.8021, "y": 0.396, "w": 340, "h": 190, "config": {} }
+    ]
+  }
+}

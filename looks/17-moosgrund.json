@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "moosgrund",
+  "name": { "de": "Moosgrund", "en": "Moss Hollow" },
+  "description": { "de": "Tief im Wald glimmen Glühwürmchen zwischen den Stämmen.", "en": "Deep in the forest fireflies glow between the trees." },
+  "author": "OneNobleSoul",
+  "tags": ["dark", "nature", "cozy"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "forestMist", "seed": 5, "speed": 0.7 },
+    "palette": { "scheme": "dark", "bg": "#0b1712", "surface": "#14281f", "text": "#eaf6ec", "muted": "#a1bfa9", "accent": "#b5d96b", "accent2": "#4fa583" },
+    "surface": { "material": "tintedGlass", "radius": 26, "opacity": 0.55, "font": "rounded" },
+    "effects": { "kind": "fireflies", "intensity": 0.55, "wind": 0 },
+    "companion": { "skin": "redPanda", "behavior": "roam", "size": 1 },
+    "cursor": { "shape": "paw", "color": "#b5d96b", "size": 32 },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.1042, "y": 0.06, "w": 360, "h": 152, "config": {} },
+      { "id": "note", "kind": "note", "monitor": 0, "x": 0.1042, "y": 0.236, "w": 360, "h": 240, "config": {} },
+      { "id": "media", "kind": "media", "monitor": 0, "x": 0.1042, "y": 0.512, "w": 360, "h": 144, "config": {} },
+      { "id": "calendar", "kind": "calendar", "monitor": 0, "x": 0.8125, "y": 0.06, "w": 320, "h": 304, "config": {} },
+      { "id": "moon", "kind": "moon", "monitor": 0, "x": 0.8125, "y": 0.392, "w": 320, "h": 250, "config": {} }
+    ]
+  }
+}

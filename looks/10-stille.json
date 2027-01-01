@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "stille",
+  "name": { "de": "Stille", "en": "Stillness" },
+  "description": { "de": "Uhr, Timer, die Aufgaben von heute und eine Notiz. Mehr nicht.", "en": "Clock, timer, the tasks of today and a note. Nothing more." },
+  "author": "OneNobleSoul",
+  "tags": ["light", "minimal", "focus"],
+  "appearance": {
+    "wallpaper": { "kind": "scene", "scene": "silk", "seed": 2, "speed": 0.25, "blur": 6, "parallax": false },
+    "palette": { "scheme": "light", "bg": "#e9ecef", "surface": "#ffffff", "text": "#1c2126", "muted": "#58626c", "accent": "#6c8bb2", "accent2": "#d8dfe6" },
+    "surface": { "material": "flat", "radius": 20, "opacity": 1, "font": "sans" },
+    "companion": { "skin": "russianBlue", "behavior": "sleep", "size": 0.9 },
+    "cursor": { "shape": "system", "color": "#6c8bb2", "size": 32 },
+    "dock": { "iconSize": 36, "magnify": false, "showClock": false },
+    "widgets": [
+      { "id": "clock", "kind": "clock", "monitor": 0, "x": 0.25, "y": 0.19, "w": 960, "h": 200, "config": { "style": "ruler" } },
+      { "id": "focus", "kind": "focus", "monitor": 0, "x": 0.25, "y": 0.43, "w": 304, "h": 320, "config": {} },
+      { "id": "tasks", "kind": "tasks", "monitor": 0, "x": 0.4208, "y": 0.43, "w": 304, "h": 320, "config": { "show": "today" } },
+      { "id": "note", "kind": "note", "monitor": 0, "x": 0.5917, "y": 0.43, "w": 304, "h": 320, "config": {} }
+    ]
+  }
+}

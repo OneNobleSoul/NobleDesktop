@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#1b2550" />
+      <stop offset="1" stop-color="#0a0f22" />
+    </linearGradient>
+    <linearGradient id="n" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8ff5d6" />
+      <stop offset="0.55" stop-color="#6ee7c7" />
+      <stop offset="1" stop-color="#8b7bff" />
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#bg)" />
+  <!-- An N whose two upper corners are cat ears. -->
+  <path fill="url(#n)" stroke="url(#n)" stroke-width="44" stroke-linejoin="round"
+    d="M264 226 L392 372 L632 640 L632 372 L760 226 L760 790 L650 790 L374 484 L374 790 L264 790 Z" />
+</svg>
