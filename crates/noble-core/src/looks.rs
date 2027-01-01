@@ -3,7 +3,7 @@
 //! Look files come from strangers. Reading one validates every field, and nothing in it can point
 //! to a file or a network share.
 
-use crate::model::{Appearance, AppearancePart, LocalText, Look, Settings, WallpaperKind};
+use crate::model::{Appearance, AppearancePart, CompanionBed, LocalText, Look, Settings, WallpaperKind, Wear};
 use crate::store::write_atomic;
 use crate::{CoreError, Result};
 use serde_json::Value;
@@ -55,10 +55,17 @@ pub fn serialize_look(look: &Look) -> Result<Vec<u8>> {
 
 /// Puts a look into the settings, except for the parts the user wants to keep.
 ///
+/// A look that brings no clothes or bed of its own leaves those of the companion alone.
 /// A mix of two looks is no longer the chosen look, so `active_look` stays empty in that case.
 pub fn apply(settings: &mut Settings, look: &Look, keep: &[AppearancePart]) {
     let current = std::mem::replace(&mut settings.appearance, look.appearance.clone());
     let next = &mut settings.appearance;
+    if next.companion.wear == Wear::default() {
+        next.companion.wear = current.companion.wear;
+    }
+    if next.companion.bed == CompanionBed::default() {
+        next.companion.bed = current.companion.bed;
+    }
     for part in keep {
         match part {
             AppearancePart::Wallpaper => next.wallpaper = current.wallpaper.clone(),
@@ -334,7 +341,7 @@ fn load_own(entry: &fs::DirEntry) -> Option<Look> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Fit, Material, WidgetInstance};
+    use crate::model::{Fit, HeadWear, Material, NeckWear, WidgetInstance};
     use serde_json::json;
 
     fn file(changes: Value) -> Vec<u8> {
@@ -562,6 +569,26 @@ mod tests {
             &[Wallpaper, Palette, Material, Effects, Companion, Cursor, Dock, Widgets],
         );
         assert_eq!(untouched.appearance, settings.appearance);
+    }
+
+    #[test]
+    fn a_look_without_clothes_does_not_undress_the_companion() {
+        let mut settings = Settings::default();
+        settings.appearance.companion.wear.head = HeadWear::Crown;
+        settings.appearance.companion.bed = CompanionBed::Box;
+        for look in builtin() {
+            apply(&mut settings, &look, &[]);
+            let companion = &settings.appearance.companion;
+            assert_eq!(companion.wear.head, HeadWear::Crown, "{}", look.id);
+            assert_eq!(companion.bed, CompanionBed::Box, "{}", look.id);
+        }
+        let mut dressed = look("forest");
+        dressed.appearance.companion.wear.neck = NeckWear::Scarf;
+        apply(&mut settings, &dressed, &[]);
+        assert_eq!(
+            settings.appearance.companion.wear, dressed.appearance.companion.wear,
+            "one with clothes changes all of them"
+        );
     }
 
     #[test]

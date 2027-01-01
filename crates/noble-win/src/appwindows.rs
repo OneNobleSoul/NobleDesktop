@@ -107,6 +107,13 @@ pub fn is_fullscreen(monitor: &Monitor) -> bool {
     imp::is_fullscreen(monitor)
 }
 
+/// True while the user is in the app that fills the monitor. That ends when the start menu or a window
+/// opens in front of it, but not when the focus goes to another monitor. `before` is the last answer. It
+/// stays while the focus says nothing, for example in one of our panels.
+pub fn is_immersed(monitor: &Monitor, before: bool) -> bool {
+    imp::is_immersed(monitor, before)
+}
+
 /// True when windows hide the whole wallpaper of the monitor, so nobody would see it move.
 pub fn is_covered(monitor: &Monitor) -> bool {
     imp::is_covered(monitor)
@@ -271,20 +278,51 @@ fn without_span(piece: (i32, i32), cut: (i32, i32)) -> impl Iterator<Item = (i32
     [left, right].into_iter().filter(|(from, to)| from < to)
 }
 
-/// Looks at the windows from front to back until one fills the monitor.
+/// Looks at the windows from front to back until one fills the monitor, and returns it when it is fullscreen.
 #[cfg(any(windows, test))]
-fn shows_fullscreen(surfaces: &[Surface], monitor: &Monitor) -> bool {
+fn fullscreen<'a>(surfaces: &'a [Surface], monitor: &Monitor) -> Option<&'a Surface> {
     let (screen, work) = (monitor.bounds(), monitor.work_area());
-    for window in surfaces.iter().filter(|s| s.app) {
-        if window.rect.contains(&screen) {
-            // Without a reserved taskbar a maximized window has the size of the monitor, too.
-            return !(window.maximized && work == screen);
-        }
-        if window.rect.contains(&work) {
-            return false;
-        }
+    let window = surfaces.iter().find(|s| s.app && s.rect.contains(&work))?;
+    // Without a reserved taskbar a maximized window has the size of the monitor, too.
+    (window.rect.contains(&screen) && !(window.maximized && work == screen)).then_some(window)
+}
+
+/// The window with the focus, seen from a fullscreen app.
+#[cfg(any(windows, test))]
+struct Focus<'a> {
+    /// It is the fullscreen app, or belongs to it.
+    same_app: bool,
+    /// One of our panels, which open above everything.
+    own_panel: bool,
+    class: &'a str,
+    rect: Rect,
+}
+
+/// The desktop covers all monitors, so nobody can tell which one is meant. The others come and go
+/// while the user switches between apps.
+#[cfg(any(windows, test))]
+const IN_PASSING: [&str; 6] = [
+    "Progman",
+    "WorkerW",
+    "ForegroundStaging",
+    "XamlExplorerHostIslandWindow",
+    "MultitaskingViewFrame",
+    "TaskSwitcherWnd",
+];
+
+/// True when the user has turned from the fullscreen app to something else on the same monitor. `None` when
+/// the focus says nothing about that: the palette opens in a game, and the dock is clicked after leaving it.
+#[cfg(any(windows, test))]
+fn has_left(focus: &Focus, monitor: &Monitor) -> Option<bool> {
+    if focus.own_panel || IN_PASSING.contains(&focus.class) {
+        return None;
     }
-    false
+    let screen = monitor.bounds();
+    let (x, y) = (focus.rect.x + focus.rect.w / 2, focus.rect.y + focus.rect.h / 2);
+    let is_here = x >= screen.x && x < screen.right() && y >= screen.y && y < screen.bottom();
+    // The start menu may cover the monitor. Anything else that does is a layer above the game.
+    let is_layer = focus.rect.contains(&screen) && focus.class != "Windows.UI.Core.CoreWindow";
+    Some(is_here && !focus.same_app && !is_layer)
 }
 
 /// A window that merely lies near the edge is not meant, the user can move that one.
@@ -400,6 +438,10 @@ mod imp {
     }
 
     pub fn is_fullscreen(_: &Monitor) -> bool {
+        false
+    }
+
+    pub fn is_immersed(_: &Monitor, _: bool) -> bool {
         false
     }
 
@@ -548,7 +590,34 @@ mod imp {
     }
 
     pub fn is_fullscreen(monitor: &Monitor) -> bool {
-        shows_fullscreen(&surfaces(), monitor)
+        fullscreen(&surfaces(), monitor).is_some()
+    }
+
+    pub fn is_immersed(monitor: &Monitor, before: bool) -> bool {
+        let surfaces = surfaces();
+        let Some(app) = fullscreen(&surfaces, monitor) else {
+            return false;
+        };
+        let window = focused_window();
+        // Nobody has the focus for a moment when it changes.
+        let Some(rect) = extended_frame(window) else {
+            return before;
+        };
+        let pid = process_id(window);
+        let app = HWND(app.hwnd as _);
+        let focus = Focus {
+            // Another window with an entry of its own in Alt+Tab is not the video in this one.
+            same_app: root_owner(window) == root_owner(app) || pid == process_id(app) && !is_app(window),
+            own_panel: pid == std::process::id() && ex_style(window).contains(WS_EX_TOOLWINDOW),
+            class: &class_name(window),
+            rect,
+        };
+        match has_left(&focus, monitor) {
+            None => before,
+            // Asked last, so nobody opens the process of a game for its name.
+            Some(true) => program(pid).0.eq_ignore_ascii_case("GameBar.exe"),
+            Some(false) => true,
+        }
     }
 
     pub fn is_covered(monitor: &Monitor) -> bool {
@@ -1745,6 +1814,45 @@ mod tests {
         );
     }
 
+    fn is_full(surfaces: &[Surface], monitor: &Monitor) -> bool {
+        fullscreen(surfaces, monitor).is_some()
+    }
+
+    #[test]
+    fn a_game_is_left_for_the_start_menu_but_not_for_another_monitor() {
+        const SMALL: Rect = Rect::new(600, 300, 640, 600);
+        let left = |class: &str, rect: Rect| {
+            let focus = Focus {
+                same_app: false,
+                own_panel: false,
+                class,
+                rect,
+            };
+            has_left(&focus, &screen())
+        };
+        let (yes, no) = (Some(true), Some(false));
+        assert_eq!(left("Windows.UI.Core.CoreWindow", SMALL), yes, "the start menu");
+        assert_eq!(
+            left("Windows.UI.Core.CoreWindow", screen().bounds()),
+            yes,
+            "one as large as the screen"
+        );
+        assert_eq!(left("Notepad", SMALL), yes);
+        assert_eq!(left("Notepad", Rect::new(2000, 0, 640, 480)), no, "on the monitor to the right");
+        let layer = left("Chrome_WidgetWin_1", screen().bounds());
+        assert_eq!(layer, no, "a layer of another program above the game");
+        assert_eq!(left("Progman", screen().bounds()), None, "the desktop is on every monitor");
+        assert_eq!(left("ForegroundStaging", Rect::new(0, 0, 0, 0)), None, "Alt+Tab");
+        let of = |same_app, own_panel| Focus {
+            same_app,
+            own_panel,
+            class: "C",
+            rect: SMALL,
+        };
+        assert_eq!(has_left(&of(true, false), &screen()), no, "a dialog of the game");
+        assert_eq!(has_left(&of(false, true), &screen()), None, "the palette or a click on the dock");
+    }
+
     #[test]
     fn borderless_windows_are_fullscreen_maximized_ones_are_not() {
         let screen = screen();
@@ -1754,11 +1862,11 @@ mod tests {
             ..surface(2, screen.work_area())
         };
         let small = surface(3, Rect::new(10, 10, 300, 300));
-        assert!(shows_fullscreen(&[full], &screen));
-        assert!(shows_fullscreen(&[small, full], &screen));
-        assert!(!shows_fullscreen(&[maximized, full], &screen));
-        assert!(!shows_fullscreen(&[small], &screen));
-        assert!(!shows_fullscreen(&[], &screen));
+        assert!(is_full(&[full], &screen));
+        assert!(is_full(&[small, full], &screen));
+        assert!(!is_full(&[maximized, full], &screen));
+        assert!(!is_full(&[small], &screen));
+        assert!(!is_full(&[], &screen));
     }
 
     #[test]
@@ -1768,15 +1876,15 @@ mod tests {
             ..screen()
         };
         let window = surface(1, screen.bounds());
-        assert!(!shows_fullscreen(&[Surface { maximized: true, ..window }], &screen));
-        assert!(shows_fullscreen(&[window], &screen));
+        assert!(!is_full(&[Surface { maximized: true, ..window }], &screen));
+        assert!(is_full(&[window], &screen));
     }
 
     #[test]
     fn fullscreen_on_another_monitor_does_not_count() {
         let right = monitor(Rect::new(1920, 0, 1920, 1080), false);
-        assert!(!shows_fullscreen(&[surface(1, right.bounds())], &screen()));
-        assert!(shows_fullscreen(&[surface(1, right.bounds())], &right));
+        assert!(!is_full(&[surface(1, right.bounds())], &screen()));
+        assert!(is_full(&[surface(1, right.bounds())], &right));
     }
 
     #[test]

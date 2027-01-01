@@ -2,6 +2,7 @@ import type { Component } from 'svelte';
 import type { GuestWidget, LocalText, WidgetInstance } from '../types';
 import { deviceWidgets } from './defs/device';
 import { dailyWidgets } from './defs/daily';
+import { gameWidgets } from './defs/games';
 import { timeWidgets } from './defs/time';
 import { guestDef, guestDefs, guestId } from './guests.svelte';
 
@@ -9,6 +10,7 @@ import { guestDef, guestDefs, guestId } from './guests.svelte';
 export const WIDGET_KINDS = [
   'clock', 'analogClock', 'calendar', 'weather', 'tasks', 'note', 'habits', 'water', 'board', 'reminders', 'reading', 'focus', 'media', 'system',
   'network', 'disks', 'mixer', 'clipboard', 'shelf', 'photo', 'countdown', 'worldClock', 'launcher', 'messages', 'moon', 'quote',
+  'playtime', 'crosshair', 'agents',
 ] as const;
 export type WidgetKind = (typeof WIDGET_KINDS)[number];
 
@@ -48,7 +50,7 @@ export interface WidgetDef {
   load: () => Promise<{ default: Component<WidgetProps> }>;
 }
 
-const byKind = new Map<string, WidgetDef>([...timeWidgets, ...dailyWidgets, ...deviceWidgets].map((d) => [d.kind, d]));
+const byKind = new Map<string, WidgetDef>([...timeWidgets, ...dailyWidgets, ...deviceWidgets, ...gameWidgets].map((d) => [d.kind, d]));
 
 /** The built-in ones. */
 export const widgetDefs: WidgetDef[] = WIDGET_KINDS.flatMap((kind) => byKind.get(kind) ?? []);

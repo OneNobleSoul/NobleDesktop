@@ -59,7 +59,7 @@
       {/if}
       {#if dock}<MiniDock {dock} material={a.surface.material} apps={app.settings.dock.pinned.length} />{/if}
       {#if has('companion')}
-        <div class="pet" style:left="{spot.left}px" style:top="{spot.top}px"><Companion skin={a.companion.skin} size={pet} animated={live} /></div>
+        <div class="pet" style:left="{spot.left}px" style:top="{spot.top}px"><Companion skin={a.companion.skin} wear={a.companion.wear} size={pet} animated={live} /></div>
       {/if}
     </div>
     {#if live && a.effects.kind !== 'none' && has('effects')}<EffectLive effects={a.effects} color={a.palette.accent} />{/if}

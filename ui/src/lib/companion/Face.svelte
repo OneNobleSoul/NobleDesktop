@@ -1,14 +1,21 @@
 <script lang="ts">
+  import type { Wear } from '../types';
   import type { Coat } from './coats';
   import type { Build } from './rig/builds';
   import type { FaceFrame } from './rig/face';
   import type { Paint } from './rig/paint';
+  import FaceWear from './wear/FaceWear.svelte';
+  import HeadWear from './wear/HeadWear.svelte';
 
-  interface Props { f: FaceFrame; coat: Coat; build: Build; paint: Paint; id: string }
-  let { f, coat, build, paint, id }: Props = $props();
+  interface Props { f: FaceFrame; coat: Coat; build: Build; paint: Paint; id: string; wear?: Wear }
+  let { f, coat, build, paint, id, wear }: Props = $props();
   const bare = $derived(coat.finish === 'bare');
   const eye = $derived(build.eye);
-  const stroke = $derived(paint.neon ? `url(#${id}-neon)` : 'none');
+  // A yawn opens the mouth to the sides as well.
+  const gape = $derived(1 + Math.max(0, f.mouth - 1) * 0.9);
+  const glow = $derived(paint.neon ? `url(#${id}-neon)` : undefined);
+  const stroke = $derived(glow ?? 'none');
+  const hat = $derived(wear && wear.head !== 'none' ? wear.head : undefined);
 </script>
 
 {#snippet marks(list: Coat['face'])}
@@ -45,6 +52,7 @@
 {/snippet}
 
 <g transform={f.headT}>
+  {#if hat}<HeadWear kind={hat} {f} {id} {glow} layer="back" />{/if}
   {@render ear(f.earRT, paint.ears[1])}
   {@render ear(f.earLT, paint.ears[0])}
   <path d={f.head} fill="url(#{id}-head)" {stroke} stroke-width="2" />
@@ -60,17 +68,20 @@
   </g>
   {@render oneEye(f.eyeLT, 'el')}
   {@render oneEye(f.eyeRT, 'er')}
+  {#if wear && wear.face !== 'none'}<FaceWear kind={wear.face} {f} {build} {id} {glow} />{/if}
   <g transform={f.noseT}>
     {#if build.whiskers > 0 && !bare}
       <path d="M-14 1Q-27 -3 -40 -3M-14 4Q-27 4 -39 8M14 1Q27 -3 40 -3M14 4Q27 4 39 8" transform={f.whiskerT} fill="none" stroke={paint.whisker} stroke-width=".9" stroke-linecap="round" opacity=".5" />
     {/if}
     {#if f.mouth > 0.15}
-      <path d="M-5.4 5Q0 6.4 5.4 5Q5 {6 + f.mouth * 9} 0 {6 + f.mouth * 10}Q-5 {6 + f.mouth * 9} -5.4 5Z" fill="#6b2433" />
+      <path d="M-5.4 5Q0 6.4 5.4 5Q5 {6 + f.mouth * 9} 0 {6 + f.mouth * 10}Q-5 {6 + f.mouth * 9} -5.4 5Z" fill="#6b2433" transform="scale({gape} 1)" />
     {/if}
     {#if f.tongue > 0.1}
-      <path d="M-3 {5 + f.mouth * 3}Q0 {4 + f.mouth * 3} 3 {5 + f.mouth * 3}Q3.4 {7 + f.tongue * 6} 0 {8 + f.tongue * 6}Q-3.4 {7 + f.tongue * 6} -3 {5 + f.mouth * 3}Z" fill="#ef8b95" />
+      <path d="M-3 {5 + f.mouth * 3}Q0 {4 + f.mouth * 3} 3 {5 + f.mouth * 3}Q3.4 {7 + f.tongue * 6} 0 {8 + f.tongue * 6}Q-3.4 {7 + f.tongue * 6} -3 {5 + f.mouth * 3}Z" fill="#ef8b95" transform="scale({gape} 1)" />
     {/if}
+    {#if gape > 1.3 && !build.hops}<path d="M-7.4 5.2L-5.7 10L-3.8 5.6ZM7.4 5.2L5.7 10L3.8 5.6Z" fill="#fff" />{/if}
     <path d="M-3.9 -1.5Q0 -2.9 3.9 -1.5Q3.4 1.5 0 2.9Q-3.4 1.5 -3.9 -1.5Z" fill={coat.nose} />
     <path d="M0 2.7V4.6M0 4.6Q-2.8 8.4 -6.8 5.8M0 4.6Q2.8 8.4 6.8 5.8" fill="none" stroke={paint.line} stroke-width="1.5" stroke-linecap="round" opacity=".8" />
   </g>
+  {#if hat}<HeadWear kind={hat} {f} {id} {glow} layer="front" />{/if}
 </g>

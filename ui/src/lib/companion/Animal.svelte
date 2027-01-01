@@ -1,13 +1,15 @@
 <script lang="ts">
   // Layers from back to front: rim, tail, far legs, body, near legs, markings, head.
+  import type { Wear } from '../types';
   import type { Coat } from './coats';
   import Face from './Face.svelte';
   import type { Build } from './rig/builds';
   import type { Frame } from './rig/frame';
   import type { Paint, Ramp } from './rig/paint';
+  import NeckWear from './wear/NeckWear.svelte';
 
-  interface Props { f: Frame; coat: Coat; build: Build; paint: Paint; id: string }
-  let { f, coat, build, paint, id }: Props = $props();
+  interface Props { f: Frame; coat: Coat; build: Build; paint: Paint; id: string; wear?: Wear }
+  let { f, coat, build, paint, id, wear }: Props = $props();
 
   const RUFF = 'M-17 -13C-21 -3 -19 6 -15 13L-10 8L-7 17L-2.5 10L2 19L5 10L10 15L11 6L16 8C20 0 19 -9 15 -14Z';
   const TUFT = 'M-7 -11C0 -9 5 -5 9 1L3 1.5L6 8L-0.5 7L-1.5 12L-9 9Z';
@@ -38,8 +40,26 @@
 {/snippet}
 
 {#snippet tailAround()}
-  <path d={f.tail} fill="none" stroke={paint.neon ? contour : paint.line} stroke-width={paint.neon ? 4 : 2.8} opacity={paint.neon ? 1 : 0.45} />
+  {@render around(f.tail)}
   {@render tail()}
+{/snippet}
+
+{#snippet marks(clip: string, rumpOnly = false)}
+  {#if bodyMarks}
+    <g clip-path="url(#{id}-{clip})">
+      {#each coat.patches ?? [] as p, i (i)}{#if !rumpOnly || p.u < 0.4}<path d={f.patches[i]} fill={p.color} />{/if}{/each}
+      {#if coat.stripes}<path d={f.stripes} fill={coat.stripes} opacity=".85" />{/if}
+      {#if coat.rosettes}<path d={f.rings} fill={coat.rosettes[0]} opacity=".9" /><path d={f.cores} fill={coat.rosettes[1]} />{/if}
+      {#if f.stars}
+        <ellipse cx={f.shadowX - 22} cy="-46" rx="30" ry="24" fill="url(#{id}-nebula)" /><ellipse cx={f.shadowX + 26} cy="-34" rx="24" ry="20" fill="url(#{id}-nebula)" opacity=".6" />
+        <path d={f.stars} fill="#fff" opacity=".95" />
+      {/if}
+    </g>
+  {/if}
+{/snippet}
+
+{#snippet around(d: string)}
+  <path {d} fill="none" stroke={paint.neon ? contour : paint.line} stroke-width={paint.neon ? 4 : 2.8} opacity={paint.neon ? 1 : 0.45} />
 {/snippet}
 
 {#snippet nearArm()}
@@ -94,24 +114,24 @@
   </g>
   <path d={f.legN} fill={fur} />
   <path d={f.legLine} fill="none" stroke={contour} stroke-linecap="round" stroke-width="1.8" opacity={paint.neon ? 0.8 : f.contour} />
-  {#if bodyMarks}
-    <g clip-path="url(#{id}-trunk)">
-      {#each coat.patches ?? [] as p, i (i)}<path d={f.patches[i]} fill={p.color} />{/each}
-      {#if coat.stripes}<path d={f.stripes} fill={coat.stripes} opacity=".85" />{/if}
-      {#if coat.rosettes}<path d={f.rings} fill={coat.rosettes[0]} opacity=".9" /><path d={f.cores} fill={coat.rosettes[1]} />{/if}
-      {#if f.stars}
-        <ellipse cx={f.shadowX - 22} cy="-46" rx="30" ry="24" fill="url(#{id}-nebula)" /><ellipse cx={f.shadowX + 26} cy="-34" rx="24" ry="20" fill="url(#{id}-nebula)" opacity=".6" />
-        <path d={f.stars} fill="#fff" opacity=".95" />
-      {/if}
-    </g>
-  {/if}
+  {@render marks('trunk')}
   {#if coat.socks}<path d={f.sockLegN} fill={paint.socks} />{/if}
   {#if !f.armOver}{@render nearArm()}{/if}
   {#if coat.ruff}<path d={RUFF} transform={f.ruffT} fill={coat.ruff} />{/if}
   <g fill="none" stroke={contour} stroke-linecap="round" stroke-width="1.8" opacity={paint.neon ? 0.8 : f.contour}><path d={f.armLine} /><path d={f.toes} /></g>
+  {#if wear && wear.neck !== 'none'}<NeckWear kind={wear.neck} {f} {id} glow={paint.neon ? `url(#${id}-neon)` : undefined} />{/if}
   {#if f.tailFront && !f.tailOver}{@render tailAround()}{/if}
   {#if coat.fluff}<g transform={f.headT} fill={paint.head[1]?.[1]}><path d={TUFT} transform={f.tuftLT} /><path d={TUFT} transform={f.tuftRT} /></g>{/if}
-  <Face {f} {coat} {build} {paint} {id} />
+  <Face {f} {coat} {build} {paint} {id} {wear} />
   {#if f.tailOver}{@render tailAround()}{/if}
-  {#if f.armOver}{@render nearArm()}{/if}
+  {#if f.armOver}{@render around(f.armEdge)}{@render nearArm()}{/if}
+  {#if f.legOver}
+    {@render around(f.legN)}
+    <clipPath id="{id}-thigh"><path d={f.thigh} /></clipPath>
+    <path d={f.legN} fill={fur} />
+    {@render marks('thigh', true)}
+    {#if f.legBands}<path d={f.legBands} fill="none" stroke={coat.stripes ?? coat.rosettes?.[0]} stroke-width="3.4" stroke-linecap="round" opacity=".85" />{/if}
+    {#if coat.socks}<path d={f.sockLegN} fill={paint.socks} />{/if}
+    <path d={f.legToes} fill="none" stroke={paint.neon ? contour : paint.line} stroke-linecap="round" stroke-width="1.8" opacity={paint.neon ? 0.8 : f.contour} />
+  {/if}
 </g>

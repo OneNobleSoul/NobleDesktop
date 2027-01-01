@@ -1,5 +1,5 @@
 // The monitors in `app.env`. The glass needs them to find its place on the wallpaper.
-import { call } from '../ipc';
+import { call, on } from '../ipc';
 import { app, enabled } from './app.svelte';
 
 /** The dock takes its edge a moment after it changed, and only then the other windows follow. */
@@ -16,7 +16,7 @@ export async function refreshEnv(): Promise<void> {
   }
 }
 
-/** Refreshes `app.env` when the work area changes. Call it while a component is created. */
+/** Refreshes `app.env` when the work area or another monitor changes. Call it while a component is created. */
 export function watchWorkArea(): void {
   // As text, because every save brings a new settings object.
   const reserved = $derived.by(() => {
@@ -34,8 +34,10 @@ export function watchWorkArea(): void {
     // Another resolution or a taskbar that moved. The DOM types do not know this event yet.
     const display = screen as Partial<EventTarget>;
     display.addEventListener?.('change', later);
+    const off = on('monitors', later);
     return () => {
       clearTimeout(timer);
+      off();
       display.removeEventListener?.('change', later);
     };
   });

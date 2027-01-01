@@ -594,6 +594,7 @@ mod tests {
             "shelf.json",
             "restore.json",
             "focus.json",
+            "playtime.json",
             "notes.json.bak",
         ] {
             fs::write(pc.path().join(name), "private").unwrap();

@@ -31,6 +31,15 @@ describe('touch area', () => {
     expect(r.w).toBe(l.w);
     expect(500 - r.x).toBeCloseTo(l.x + l.w - 500);
   });
+  it('covers most of the animal and stays inside the drawing', () => {
+    for (const pose of ['sit', 'eat', 'bat', 'roll', 'yawn', 'scratch'] as const) {
+      const r = bodyRect(pose, true, 500, 800, 100);
+      expect(r.x, pose).toBeGreaterThanOrEqual(450);
+      expect(r.x + r.w, pose).toBeLessThanOrEqual(550);
+      expect(r.y + r.h, pose).toBeCloseTo(802, 0);
+      expect(r.w * r.h, pose).toBeGreaterThan(4000);
+    }
+  });
   it('reports only changes of more than a few pixels', () => {
     const a = [{ x: 10, y: 10, w: 50, h: 50 }];
     expect(moved(a, [{ x: 14, y: 10, w: 50, h: 50 }])).toBe(false);

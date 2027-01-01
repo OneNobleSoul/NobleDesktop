@@ -1,137 +1,52 @@
 <script lang="ts">
-  // Connects the brain of the companion with the screen: events in, position and pose out.
-  import { prefersReducedMotion } from 'svelte/motion';
-  import { Brain } from '$lib/companion/brain';
-  import Companion from '$lib/companion/Companion.svelte';
-  import { Loop } from '$lib/companion/loop';
-  import type { Pose } from '$lib/companion/skins';
-  import { attempt } from '$lib/components/toast.svelte';
+  // What the companion says and where it is. Every monitor has an overlay, one of them has the animal.
   import { call, on } from '$lib/ipc';
   import { app, enabled } from '$lib/state/app.svelte';
   import { watchWorkArea } from '$lib/state/env.svelte';
-  import { translator } from '$lib/state/i18n.svelte';
-  import type { Rect } from '$lib/types';
+  import type { CompanionPlace, Rect } from '$lib/types';
   import Bubble from './Bubble.svelte';
-  import Floaters from './Floaters.svelte';
-  import { bodyRect, bubbleSpot, moved, PAWS, type Spot } from './place';
+  import Carried from './Carried.svelte';
+  import Pet from './Pet.svelte';
+  import { bubbleSpot, moved, PAD, type Spot } from './place';
   import { freshMessages, lasting, Speeches } from './speech.svelte';
+  import { Wardrobe } from './wardrobe.svelte';
 
-  interface Props { paused: boolean }
-  let { paused }: Props = $props();
-  const t = translator({ pet: ['{name} streicheln', 'Pet {name}'] });
+  interface Props { monitor: number; paused: boolean }
+  let { monitor, paused }: Props = $props();
 
-  const BASE_SIZE = 96;
-  const PAD = 6;
-  const look = $derived(app.settings.appearance.companion);
-  const size = $derived(Math.round(BASE_SIZE * look.size));
-  const present = $derived(enabled('companion'));
-  const awake = $derived(present && !paused);
-
-  const brain = new Brain(BASE_SIZE);
+  let place = $state.raw<CompanionPlace>();
+  const present = $derived(enabled('companion') && place?.monitor === monitor);
   const speeches = new Speeches();
-  let floaters = $state<Floaters>();
-  let x = $state(0);
-  let y = $state(0);
-  let pose = $state<Pose>('sit');
-  let facing = $state<'left' | 'right'>('left');
-  let held = $state(false);
+  const wardrobe = new Wardrobe();
+  let body = $state.raw<Rect>();
+  let touchable = $state.raw<Rect[]>([]);
   let bubbleW = $state(0);
   let bubbleH = $state(0);
   let width = $state(innerWidth);
   let height = $state(innerHeight);
-  const monitor = $derived(app.env.monitors[0]);
+  const screen = $derived(app.env.monitors[monitor]);
   // The lower edge of the work area, so the dock and the taskbar stay below the paws.
   const FLOOR = 2;
-  const ground = $derived((monitor && monitor.height > 0 ? (height * (monitor.workY + monitor.workHeight - monitor.y)) / monitor.height : height) - FLOOR);
+  const ground = $derived((screen && screen.height > 0 ? (height * (screen.workY + screen.workHeight - screen.y)) / screen.height : height) - FLOOR);
 
-  const body = $derived(bodyRect(pose, facing === 'right', x, y, size));
   const speech = $derived(speeches.current && (present || speeches.current.kind === 'guard' || speeches.current.kind === 'reminder') ? speeches.current : undefined);
   const spot = $derived<Spot>(
-    present ? bubbleSpot(body, bubbleW, bubbleH, width, height) : { x: width - bubbleW - 24, y: ground - bubbleH - 24, side: 'alone', tip: 0 },
+    present && body ? bubbleSpot(body, bubbleW, bubbleH, width, height) : { x: width - bubbleW - 24, y: ground - bubbleH - 24, side: 'alone', tip: 0 },
   );
-
-  // Movement -------------------------------------------------------------------
-
-  let floatIn = 3;
-  function show(): void {
-    x = brain.drawX;
-    y = brain.drawY;
-    pose = brain.pose;
-    facing = brain.facing;
-  }
-  const loop = new Loop((dt) => {
-    // After a long pause the world continues, it does not catch up.
-    brain.tick(Math.min(dt, brain.moving ? 0.05 : 0.6));
-    show();
-    floatIn -= dt;
-    if (floatIn < 0) {
-      floatIn = 4 + Math.random() * 4;
-      const side = facing === 'right' ? 1 : -1;
-      if (pose === 'sleep') floaters?.rise('z', x + side * size * 0.3, y - size * 0.36, size * 0.2);
-      else if (brain.body.nod) floaters?.rise('note', x + side * size * 0.36, y - size * 0.8, size * 0.17);
-    }
-    if (brain.moving) return 0;
-    return pose === 'sleep' ? 400 : 100;
-  });
-  brain.onheart = () => floaters?.rise('heart', x + (Math.random() - 0.5) * size * 0.5, y - size * 0.8, size * 0.19);
+  /** Keeps the animal still while it speaks. */
+  const attention = $derived(speeches.current ? { seconds: lasting(speeches.current) / 1000, startled: speeches.current.kind === 'guard' } : { seconds: 0, startled: false });
 
   watchWorkArea();
-  $effect(() => {
-    brain.setSize(size);
-    loop.kick();
-  });
-  $effect(() => {
-    brain.still = prefersReducedMotion.current;
-  });
-  $effect(() => {
-    if (brain.behavior === look.behavior) return;
-    brain.behavior = look.behavior;
-    // Window edges only arrive while it roams. Old ones would leave it standing in the air.
-    if (look.behavior !== 'roam') brain.setPlatforms([]);
-    loop.kick();
-  });
-  let placed = false;
-  $effect(() => {
-    if (placed) brain.setWorld(width, ground);
-    else {
-      brain.behavior = look.behavior;
-      brain.place(width, ground);
-      placed = true;
-    }
-    show();
-    loop.kick();
-  });
-  $effect(() => {
-    if (!present) return;
-    if (awake) {
-      loop.start();
-      return () => loop.stop();
-    }
-    brain.nap();
-    show();
-  });
 
-  // Events ---------------------------------------------------------------------
+  $effect(() => {
+    const off = on('companion:here', (now) => (place = now));
+    void call('companion_place').then((now) => (place ??= now), (e: unknown) => console.error('companion_place', e));
+    return off;
+  });
 
   $effect(() => {
     if (!present) return;
-    const hour = () => brain.setHour(new Date().getHours());
-    hour();
-    const clock = setInterval(hour, 5 * 60_000);
-    void call('focus_state').then((f) => brain.setFocus(f.phase), () => {});
-    void call('media_state').then((m) => brain.setMusic(m.playing), () => {});
-    const offs = [
-      on('platforms', (list) => {
-        brain.setPlatforms(list);
-        if (paused) brain.nap();
-        show();
-        loop.kick();
-      }),
-      on('pointer', (p) => brain.setPointer(p.x, p.y, p.idleMs)),
-      on('focus', (f) => brain.setFocus(f.phase)),
-      on('media', (m) => brain.setMusic(m.available && m.playing)),
-      on('say', (s) => speeches.say({ kind: 'say', ...s })),
-    ];
+    const offs = [on('say', (s) => speeches.say({ kind: 'say', ...s }))];
     let counts = call('messages_unread').catch(() => []);
     offs.push(
       on('messages:unread', async (list) => {
@@ -141,7 +56,6 @@
       }),
     );
     return () => {
-      clearInterval(clock);
       for (const off of offs) off();
     };
   });
@@ -160,101 +74,32 @@
 
   $effect(() => {
     const current = speeches.current;
-    if (!current) return brain.listen(0);
-    const ms = lasting(current);
-    brain.listen(ms / 1000, current.kind === 'guard');
-    loop.kick();
-    if (ms < Infinity) {
-      const timer = setTimeout(() => speeches.next(), ms);
-      return () => clearTimeout(timer);
-    }
+    const ms = current ? lasting(current) : Infinity;
+    if (ms === Infinity) return;
+    const timer = setTimeout(() => speeches.next(), ms);
+    return () => clearTimeout(timer);
   });
 
-  // Areas that accept the mouse ------------------------------------------------
-
-  // The first report also tells the app that speech bubbles can be shown now.
+  // Areas that accept the mouse. The first report also tells the app that speech bubbles can be shown now.
   let reported: Rect[] | undefined;
   $effect(() => {
-    const regions: Rect[] = [];
-    if (held) regions.push({ x: 0, y: 0, w: width, h: height });
-    else {
-      if (awake) regions.push({ x: body.x - PAD, y: body.y - PAD, w: body.w + 2 * PAD, h: body.h + 2 * PAD });
-      if (speech && bubbleW > 0) regions.push({ x: spot.x, y: spot.y, w: bubbleW, h: bubbleH });
-    }
+    const regions = present ? [...touchable] : [];
+    if (speech && bubbleW > 0) regions.push({ x: spot.x, y: spot.y, w: bubbleW, h: bubbleH });
     if (reported && !moved(reported, regions, PAD)) return;
     reported = regions;
     void call('set_hit_regions', { regions }).catch((e: unknown) => console.error('set_hit_regions', e));
   });
-
-  let lastX = 0;
-  let lastY = 0;
-  let pressed = false;
-  function press(e: PointerEvent): void {
-    if (e.button !== 0) return;
-    pressed = true;
-    [lastX, lastY] = [e.clientX, e.clientY];
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  }
-  function move(e: PointerEvent): void {
-    const distance = Math.hypot(e.clientX - lastX, e.clientY - lastY);
-    if (held) brain.drag(e.clientX, e.clientY);
-    else if (!pressed) brain.pet(Math.min(distance, 30));
-    else if (distance > 5) {
-      held = true;
-      brain.grab(e.clientX, e.clientY);
-    } else return;
-    [lastX, lastY] = [e.clientX, e.clientY];
-    show();
-    loop.kick();
-  }
-  function release(): void {
-    pressed = false;
-    if (!held) return;
-    held = false;
-    brain.release();
-    loop.kick();
-  }
-  function touch(action: () => void): void {
-    action();
-    loop.kick();
-  }
 </script>
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} />
 
-{#if present}
-  <div class="animal" style:width="{size}px" style:height="{size}px" style:transform="translate({x - size / 2}px, {y - size * PAWS}px)">
-    <Companion skin={look.skin} {pose} {facing} {size} gaze={brain.gaze} body={brain.body} animated={awake} />
-  </div>
-  <button
-    class={['touch', { held }]}
-    aria-label={t('pet', { name: look.name })}
-    disabled={paused}
-    style:width="{body.w}px"
-    style:height="{body.h}px"
-    style:transform="translate({body.x}px, {body.y}px)"
-    onpointerdown={press}
-    onpointermove={move}
-    onpointerup={release}
-    onpointercancel={release}
-    onclick={(e) => touch(() => brain.pet(e.detail === 0 ? 60 : 25))}
-    ondblclick={() => touch(() => brain.jumpForJoy())}
-    oncontextmenu={(e) => {
-      e.preventDefault();
-      void attempt(() => call('open_hub', { page: 'companion' }));
-    }}
-  ></button>
+{#if present && place}
+  <Pet {monitor} {paused} wear={wardrobe.wear} {width} {height} {ground} {attention} arrival={place.arrival} bind:body bind:touchable />
+{:else if enabled('companion')}
+  <Carried wear={wardrobe.wear} />
 {/if}
-<Floaters bind:this={floaters} />
 {#if speech}
   {#key speech}
     <Bubble {speech} {spot} bind:width={bubbleW} bind:height={bubbleH} onclose={() => speeches.next()} />
   {/key}
 {/if}
-
-<style>
-  .animal { position: absolute; left: 0; top: 0; will-change: transform; }
-  .animal :global(svg) { display: block; }
-  .touch { position: absolute; left: 0; top: 0; padding: 0; border: 0; border-radius: 40%; background: none; pointer-events: auto; cursor: grab; touch-action: none; }
-  .held { cursor: grabbing; }
-</style>

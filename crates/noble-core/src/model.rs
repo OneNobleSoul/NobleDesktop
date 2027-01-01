@@ -89,6 +89,41 @@ str_enum!(CompanionBehavior {
     FollowMouse,
     Sleep
 });
+str_enum!(HeadWear {
+    #[default]
+    None,
+    Party,
+    Santa,
+    Witch,
+    Crown,
+    TopHat,
+    Beanie,
+    Flower,
+    Headset
+});
+str_enum!(FaceWear {
+    #[default]
+    None,
+    Glasses,
+    Sunglasses,
+    Hearts,
+    Monocle
+});
+str_enum!(NeckWear {
+    #[default]
+    None,
+    Collar,
+    Bow,
+    Scarf,
+    Bandana
+});
+str_enum!(CompanionBed {
+    None,
+    #[default]
+    Cushion,
+    Basket,
+    Box
+});
 str_enum!(CursorShape {
     #[default]
     System,
@@ -182,7 +217,9 @@ str_enum!(
         /// Appointments from calendars the user has added.
         Calendar,
         /// Programs and their windows, started together.
-        Workspaces
+        Workspaces,
+        /// Games: playtime, turbo and things for players.
+        Games
     }
 );
 
@@ -299,6 +336,9 @@ pub struct Companion {
     pub behavior: CompanionBehavior,
     /// 0.5..=2.5
     pub size: f32,
+    pub wear: Wear,
+    /// Appears under the animal while it sleeps.
+    pub bed: CompanionBed,
 }
 impl Default for Companion {
     fn default() -> Self {
@@ -307,8 +347,19 @@ impl Default for Companion {
             name: "Noble".into(),
             behavior: CompanionBehavior::Roam,
             size: 1.0,
+            wear: Wear::default(),
+            bed: CompanionBed::default(),
         }
     }
+}
+
+/// What the animal wears. The colour of cloth comes from the palette.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Wear {
+    pub head: HeadWear,
+    pub face: FaceWear,
+    pub neck: NeckWear,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -482,6 +533,30 @@ impl Default for DockSettings {
             autohide: false,
             reserve: false,
             show_running: true,
+        }
+    }
+}
+
+/// Habits of the companion that stay the same with every look.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CompanionSettings {
+    /// The monitor it lives on, 0 is the main one. It waits there when this one is not connected.
+    pub monitor: u32,
+    /// It visits the other monitors, too.
+    pub everywhere: bool,
+    /// It jumps onto windows. Otherwise it stays on the ground.
+    pub climb: bool,
+    /// It puts on a hat on a few days of the year, unless it wears one already.
+    pub seasonal: bool,
+}
+impl Default for CompanionSettings {
+    fn default() -> Self {
+        Self {
+            monitor: 0,
+            everywhere: false,
+            climb: true,
+            seasonal: true,
         }
     }
 }
@@ -796,6 +871,56 @@ impl Default for CalendarSettings {
     }
 }
 
+/// A crosshair of VALORANT, as the game exports it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Crosshair {
+    pub id: String,
+    pub name: String,
+    pub code: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GamesSettings {
+    /// Programs that count as games besides the known ones, such as `game.exe`.
+    pub extra: Vec<String>,
+    /// Ids of known games that do not count.
+    pub skip: Vec<String>,
+    /// Turbo while a game runs.
+    pub turbo: bool,
+    /// Remind of a break after so many minutes. 0 is never.
+    pub break_min: u32,
+    /// The companion wears a headset while a game runs.
+    pub headset: bool,
+    pub dpi: u32,
+    /// Sensitivity in `sens_game`.
+    pub sens: f64,
+    /// Id from `ui/src/lib/games/sensitivity.ts`.
+    pub sens_game: String,
+    pub crosshairs: Vec<Crosshair>,
+    /// Agents the dice leave out, and names it does not know yet.
+    pub agents_skip: Vec<String>,
+    pub agents_extra: Vec<String>,
+}
+impl Default for GamesSettings {
+    fn default() -> Self {
+        Self {
+            extra: vec![],
+            skip: vec![],
+            turbo: false,
+            break_min: 120,
+            headset: true,
+            dpi: 800,
+            sens: 0.4,
+            sens_game: "valorant".into(),
+            crosshairs: vec![],
+            agents_skip: vec![],
+            agents_extra: vec![],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -810,6 +935,7 @@ pub struct Settings {
     pub performance: Performance,
     pub dock: DockSettings,
     pub desktop: DesktopSettings,
+    pub companion: CompanionSettings,
     pub clipboard: ClipboardSettings,
     pub focus: FocusSettings,
     pub guard: GuardSettings,
@@ -828,6 +954,7 @@ pub struct Settings {
     pub discreet: DiscreetSettings,
     pub screen_text: ScreenTextSettings,
     pub calendar: CalendarSettings,
+    pub games: GamesSettings,
 }
 
 /// `Ctrl+Alt` is `AltGr`. Letters that write a character on a German keyboard (Q, E, M) stay free.
@@ -876,6 +1003,7 @@ impl Default for Settings {
             Downloads,
             Calendar,
             Workspaces,
+            Games,
         ]
         .into_iter()
         .map(|m| (m, !matches!(m, Guard | Messages | Lyrics | Notifications)))
@@ -897,6 +1025,7 @@ impl Default for Settings {
             performance: Performance::default(),
             dock: DockSettings::default(),
             desktop: DesktopSettings::default(),
+            companion: CompanionSettings::default(),
             clipboard: ClipboardSettings::default(),
             focus: FocusSettings::default(),
             guard: GuardSettings::default(),
@@ -917,6 +1046,7 @@ impl Default for Settings {
             discreet: DiscreetSettings::default(),
             screen_text: ScreenTextSettings::default(),
             calendar: CalendarSettings::default(),
+            games: GamesSettings::default(),
         }
     }
 }

@@ -5,9 +5,11 @@ import { backupMock } from './backup';
 import { boardMock } from './board';
 import { calendarMock } from './calendar';
 import { desktopMock } from './desktop';
+import { companionMock } from './companion';
 import { discreetMock } from './discreet';
 import { downloadsMock } from './downloads';
 import { filesMock } from './files';
+import { gamesMock } from './games';
 import { guestsMock } from './guests';
 import { islandMock } from './island';
 import { quickMock } from './quick';
@@ -29,6 +31,8 @@ export const featureMocks = (emit: Emit, empty: boolean) => ({
   ...downloadsMock(emit, empty),
   ...workspacesMock(emit, empty),
   ...calendarMock(emit, empty),
+  ...companionMock(emit, empty),
+  ...gamesMock(emit, empty),
   ...guestsMock(emit, empty),
   ...discreetMock(emit, empty),
   ...screenTextMock(emit, empty),

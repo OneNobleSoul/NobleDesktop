@@ -29,4 +29,5 @@ export const moduleInfos: ModuleInfo[] = [
   { id: 'downloads', name: 'Downloads', text: { de: 'Speichert Videos und Ton über yt-dlp.', en: 'Saves videos and sound with yt-dlp.' }, page: 'downloads' },
   { id: 'calendar', name: { de: 'Kalender', en: 'Calendar' }, text: { de: 'Zeigt Termine aus deinen Kalendern. Es wird nur geladen, was du verbindest.', en: 'Shows appointments of your calendars. Only what you connect is loaded.' }, page: 'notes', tab: 'calendar' },
   { id: 'workspaces', name: { de: 'Arbeitsbereiche', en: 'Workspaces' }, text: { de: 'Programme und Fenster mit einem Klick.', en: 'Programs and windows with one click.' }, page: 'workspaces' },
+  { id: 'games', name: { de: 'Spiele', en: 'Games' }, text: { de: 'Merkt, wenn ein Spiel läuft, und zählt die Zeit. Liest nur, welche Programme offen sind.', en: 'Notices when a game runs and counts the time. Only reads which programs are open.' }, page: 'games' },
 ];

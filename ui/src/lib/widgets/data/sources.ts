@@ -1,6 +1,6 @@
 // All live data of the widgets. Each constant is a hook that shares one subscription.
 import { call, items, on } from '../../ipc';
-import type { AudioState, ClipEntry, CollectionName, Collections, FocusState, MediaState, SystemStats, UnreadState } from '../../types';
+import type { AudioState, ClipEntry, CollectionName, Collections, FocusState, GamesState, MediaState, SystemStats, UnreadState } from '../../types';
 import { source } from './live.svelte';
 import * as sample from './sample';
 
@@ -40,6 +40,13 @@ export const useFocus = source<FocusState>({
   load: () => call('focus_state'),
   listen: (set) => on('focus', set),
   sample: sample.focus,
+});
+
+export const useGames = source<GamesState>({
+  initial: { running: null, known: [], days: [] },
+  load: () => call('games_state'),
+  listen: (set) => on('games', set),
+  sample: sample.games,
 });
 
 export const useUnread = source<UnreadState[]>({

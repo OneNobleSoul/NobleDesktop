@@ -30,6 +30,10 @@ const MAX_MONITOR: u32 = 15;
 /// Longest language tag of Windows that means anything here.
 const MAX_LANGUAGE: usize = 35;
 const MAX_REMIND_MIN: u32 = 120;
+const MAX_BREAK_MIN: u32 = 600;
+const MAX_CROSSHAIRS: usize = 60;
+/// Characters in the code of a crosshair. The longest the game writes have about 300.
+const MAX_CROSSHAIR: usize = 1000;
 const WIDGET_SIZE: RangeInclusive<f32> = 40.0..=4000.0;
 
 /// Clamps and repairs everything in the settings. Running it twice changes nothing more.
@@ -61,7 +65,42 @@ pub fn sanitize_settings(settings: &mut Settings) {
     settings.files.folders.retain(|folder| is_absolute_path(folder));
     settings.files.folders.truncate(MAX_FOLDERS);
     sanitize_language(&mut settings.screen_text.language);
+    settings.companion.monitor = settings.companion.monitor.min(MAX_MONITOR);
     settings.calendar.remind_min = settings.calendar.remind_min.min(MAX_REMIND_MIN);
+    sanitize_games(&mut settings.games);
+}
+
+fn sanitize_games(games: &mut GamesSettings) {
+    let defaults = GamesSettings::default();
+    for program in &mut games.extra {
+        *program = program.trim().to_lowercase();
+        if !program.is_empty() && !program.ends_with(".exe") {
+            program.push_str(".exe");
+        }
+    }
+    games
+        .extra
+        .retain(|program| !program.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']));
+    clean_list(&mut games.extra, MAX_LIST, MAX_FILE_NAME);
+    clean_list(&mut games.skip, MAX_LIST, MAX_ID);
+    clean_list(&mut games.agents_skip, MAX_LIST, MAX_NAME);
+    clean_list(&mut games.agents_extra, MAX_LIST, MAX_NAME);
+    games.break_min = games.break_min.min(MAX_BREAK_MIN);
+    games.dpi = games.dpi.clamp(50, 64_000);
+    if !(0.0001..=1000.0).contains(&games.sens) {
+        games.sens = defaults.sens;
+    }
+    keep_id(&mut games.sens_game, &defaults.sens_game);
+    let is_code = |code: &str| {
+        code.len() <= MAX_CROSSHAIR && !code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ';' | '.' | '-'))
+    };
+    games.crosshairs.retain(|crosshair| is_code(&crosshair.code));
+    games.crosshairs.truncate(MAX_CROSSHAIRS);
+    let mut used = HashSet::new();
+    for crosshair in &mut games.crosshairs {
+        crosshair.id = unique_id(&mut used, &crosshair.id, "crosshair");
+        clean_text(&mut crosshair.name, MAX_NAME);
+    }
 }
 
 /// The part a look controls. Also used for look files from other people.
@@ -396,6 +435,44 @@ pub(crate) fn unique_id(used: &mut HashSet<String>, id: &str, fallback: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn games_are_cleaned() {
+        let crosshair = |id: &str, code: &str| Crosshair {
+            id: id.into(),
+            name: "Punkt\n".into(),
+            code: code.into(),
+        };
+        let mut settings = Settings {
+            games: GamesSettings {
+                extra: vec![" Game.EXE ".into(), "game".into(), r"C:\x.exe".into(), String::new()],
+                break_min: 9999,
+                dpi: 1,
+                sens: f64::NAN,
+                sens_game: "../x".into(),
+                crosshairs: vec![
+                    crosshair("a", "0;P;c;5;h;0;0t;1"),
+                    crosshair("a", "0;s;1;P;u;FF00FFFF;o;0.5"),
+                    crosshair("b", "<script>"),
+                    crosshair("c", ""),
+                ],
+                ..GamesSettings::default()
+            },
+            ..Settings::default()
+        };
+        sanitize_settings(&mut settings);
+        let games = &settings.games;
+        assert_eq!(games.extra, ["game.exe"]);
+        assert_eq!(
+            (games.break_min, games.dpi, games.sens, games.sens_game.as_str()),
+            (600, 50, 0.4, "valorant")
+        );
+        let ids: Vec<_> = games.crosshairs.iter().map(|c| (c.id.as_str(), c.name.as_str())).collect();
+        assert_eq!(ids, [("a", "Punkt"), ("a-2", "Punkt")]);
+        let once = settings.clone();
+        sanitize_settings(&mut settings);
+        assert_eq!(settings, once);
+    }
     use serde_json::json;
 
     fn sanitized(change: impl FnOnce(&mut Settings)) -> Settings {

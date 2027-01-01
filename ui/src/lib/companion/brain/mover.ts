@@ -6,6 +6,8 @@ import type { Pose } from '../skins';
 import { arc, World } from './world';
 
 export type Act = 'rest' | 'go' | 'crouch' | 'air' | 'held';
+/** An edge of the screen. */
+export type Side = 'left' | 'right';
 
 /** Where the hand holds the neck, as part of the height above the paws. */
 const GRIP = 0.54;
@@ -17,7 +19,7 @@ export class Mover {
   y = 0;
   act: Act = 'rest';
   pose: Pose = 'sit';
-  facing: 'left' | 'right' = 'left';
+  facing: Side = 'left';
   /** The window edge under the paws, null on the ground. */
   on: Platform | null = null;
   readonly world: World;
@@ -108,6 +110,7 @@ export class Mover {
 
   goTo(x: number, fast: boolean): void {
     if (this.act !== 'go') this.speed = 0;
+    this.jump = null;
     this.toX = this.world.clamp(x, this.on);
     this.fast = fast;
     this.act = 'go';
@@ -115,14 +118,27 @@ export class Mover {
     this.face(this.toX);
   }
 
+  /** Far enough off the screen that nothing of the animal is left to see. */
+  protected outside(side: Side): number {
+    return side === 'left' ? -this.size * 0.6 : this.world.width + this.size * 0.6;
+  }
+
+  /** Keeps walking where the screen ends. */
+  protected walkOut(side: Side, fast: boolean): void {
+    this.goTo(this.x, fast);
+    this.toX = this.outside(side);
+    this.face(this.toX);
+  }
+
   /** Jumps to another edge. Walks closer first when it is far away. */
-  leap(on: Platform | null, x: number): void {
+  leap(on: Platform | null, x: number, fast = false): void {
     const target = this.world.clamp(x, on);
     const reach = this.size * 3.4;
-    this.jump = { hwnd: on?.hwnd ?? null, x: target };
     const start = this.world.clamp(target - Math.sign(target - this.x) * reach * 0.7, this.on);
-    if (Math.abs(target - this.x) > reach && Math.abs(start - this.x) > this.size * 0.3) this.goTo(start, false);
-    else this.crouch();
+    const near = Math.abs(target - this.x) <= reach || Math.abs(start - this.x) <= this.size * 0.3;
+    if (!near) this.goTo(start, fast);
+    this.jump = { hwnd: on?.hwnd ?? null, x: target };
+    if (near) this.crouch();
   }
 
   /** Jumps up on the spot or towards `x`. */
@@ -154,8 +170,12 @@ export class Mover {
     this.handX = x;
     this.handY = y + this.size * GRIP;
   }
+  /** Speed it gets when the hand lets go now. */
+  get swung(): { vx: number; vy: number } {
+    return { vx: clamp(this.vx * 0.7, -900, 900), vy: clamp(this.vy * 0.6, -1100, 500) };
+  }
   release(): void {
-    if (this.act === 'held') this.drop(clamp(this.vx * 0.7, -900, 900), clamp(this.vy * 0.6, -1100, 500));
+    if (this.act === 'held') this.drop(this.swung.vx, this.swung.vy);
   }
 
   step(dt: number): void {

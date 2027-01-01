@@ -1,6 +1,6 @@
 // Content of the previews in the gallery and the hub. No real notes or copies show up there.
 import { locale } from '../../state/i18n.svelte';
-import type { AudioState, ClipEntry, FocusState, Habit, MediaState, Note, ReadingItem, Reminder, ShelfItem, SystemStats, Task, UnreadState } from '../../types';
+import type { AudioState, ClipEntry, FocusState, GamesState, Habit, MediaState, Note, ReadingItem, Reminder, ShelfItem, SystemStats, Task, UnreadState } from '../../types';
 import { addDays, isoDay } from './calendar';
 import { WATER, WATER_COLOR, WATER_GOAL } from './habits';
 import type { BoardPicture, StatsHistory } from './sources';
@@ -95,4 +95,14 @@ export function stats(): StatsHistory {
     addresses: [{ adapter: 'Ethernet', ip: '192.0.2.24', vpn: false }, { adapter: 'WireGuard', ip: '198.51.100.7', vpn: true }],
   };
   return { now, cpu, down, up };
+}
+
+export function games(): GamesState {
+  const valorant = { id: 'valorant', name: 'VALORANT' };
+  const roblox = { id: 'roblox', name: 'Roblox' };
+  const days = [95, 0, 130, 45, 0, 160, 84].map((minutes, i) => ({
+    date: isoDay(addDays(new Date(), i - 6)),
+    games: [{ ...valorant, seconds: minutes * 60 }, { ...roblox, seconds: i % 3 === 2 ? 40 * 60 : 0 }].filter((g) => g.seconds > 0),
+  }));
+  return { running: null, known: [valorant, roblox], days: days.filter((day) => day.games.length > 0) };
 }

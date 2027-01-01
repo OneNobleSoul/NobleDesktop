@@ -136,7 +136,8 @@ export function joint(ax: number, ay: number, bx: number, by: number, l1: number
   const dy = by - ay;
   const dist = Math.max(1, Math.hypot(dx, dy));
   const reach = Math.min(dist, (l1 + l2) * 0.999);
-  const along = (l1 * l1 - l2 * l2 + reach * reach) / (2 * reach);
+  // Ends closer together than the bones allow would throw the joint far away.
+  const along = Math.max(-l1, Math.min(l1, (l1 * l1 - l2 * l2 + reach * reach) / (2 * reach)));
   const off = dist > l1 + l2 ? 0 : Math.sqrt(Math.max(0, l1 * l1 - along * along)) * bend;
   const k = dist > l1 + l2 ? (dist * l1) / (l1 + l2) : along;
   spot.x = ax + (dx / dist) * k + (-dy / dist) * off;

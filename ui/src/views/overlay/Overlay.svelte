@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Transparent window above everything, one per monitor. The companion lives on the first one.
+  // Transparent window above everything, one per monitor. The companion goes from one to the next.
   import Toaster from '$lib/components/Toaster.svelte';
   import { on } from '$lib/ipc';
   import { app, enabled } from '$lib/state/app.svelte';
@@ -15,10 +15,8 @@
 
 <div class="overlay">
   {#if effects}<EffectLayer {paused} />{/if}
-  {#if monitor === 0}
-    <CompanionLayer {paused} />
-    <Toaster />
-  {/if}
+  <CompanionLayer {monitor} {paused} />
+  <Toaster />
 </div>
 
 <style>

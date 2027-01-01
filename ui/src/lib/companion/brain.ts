@@ -2,19 +2,28 @@
 // here. The overlay feeds it with events, calls `tick` and draws what it finds.
 import type { CompanionBehavior, FocusPhase, Platform } from '../types';
 import { choose, isNight, LASTS, type Mood, type Wish } from './brain/mood';
-import { Mover } from './brain/mover';
+import { Mover, type Side } from './brain/mover';
 import type { Pose } from './skins';
 
 const ALONE_MS = 180_000;
+/** After such a long time it is glad to see the user. */
+const MISSED_MS = 600_000;
+const YAWN = 2;
 
 export class Brain extends Mover {
   readonly gaze = { x: 0, y: 0 };
   /** Raised for every heart while the animal is petted. */
   onheart: () => void = () => {};
+  /** It would like to see another monitor. */
+  onwander: () => void = () => {};
+  /** It has walked off the screen on this side and waits there. */
+  onleft: (side: Side) => void = () => {};
+  /** Something to play with. Returns true while the animal is busy with it. */
+  errand: ((dt: number) => boolean) | null = null;
   /** Set for reduced motion: poses change, but nothing moves across the screen. */
   still = false;
 
-  private readonly mood: Mood = { calm: false, alone: false, night: false, awake: 0, windows: false };
+  private readonly mood: Mood = { calm: false, alone: false, night: false, awake: 0, windows: false, abroad: false };
   private music = false;
   private listening = 0;
   private purr = 0;
@@ -24,12 +33,24 @@ export class Brain extends Mover {
   private pointerX = -1;
   private pointerY = -1;
   private idleMs = 0;
+  /** `idleMs` before the last event. */
+  private away = 0;
   /** Seconds since the pointer moved. */
   private quiet = 60;
   private pounceIn = 1;
   private glanceIn = 2;
   private glanceX = 0;
   private glanceY = 0;
+  /** On its way off the screen. */
+  private exit: Side | null = null;
+  private hurries = false;
+  private busy = false;
+  private stays = false;
+  private missed = false;
+  /** The user has put it to bed. It sleeps until somebody wakes it. */
+  private napping = false;
+  /** Seconds it still hunts the red dot at the pointer. */
+  private laser = 0;
 
   constructor(size: number, private mode: CompanionBehavior = 'roam', private readonly random: () => number = Math.random) {
     super(size);
@@ -46,12 +67,76 @@ export class Brain extends Mover {
     else this.rest('sit', 2.5);
   }
 
+  // Other monitors ---------------------------------------------------------------
+
+  set abroad(on: boolean) {
+    this.mood.abroad = on;
+  }
+
+  /** Walks off the screen, or runs, and tells when it is gone. */
+  leave(side: Side, fast = false): void {
+    this.napping = false;
+    this.exit = side;
+    this.hurries = fast;
+    if (this.act === 'rest') this.left = Math.min(this.left, 0.2);
+    else if (this.act === 'go') this.next();
+  }
+
+  /** Changes its mind about leaving. */
+  stay(): void {
+    if (!this.exit) return;
+    this.exit = null;
+    // Otherwise it would still walk to its goal beside the screen.
+    if (this.act === 'go') this.rest('sit', 0.5);
+  }
+
+  /** Comes onto the screen from one side. */
+  enter(side: Side): void {
+    this.exit = null;
+    this.on = null;
+    this.y = this.world.ground;
+    const way = this.size * (1.2 + this.random() * 2.5);
+    const goal = this.world.clamp(side === 'left' ? way : this.world.width - way, null);
+    this.x = this.still ? goal : this.outside(side);
+    this.rest('sit', 2.5);
+    if (!this.still) this.goTo(goal, false);
+  }
+
+  /** Falls out of a hand that came from another monitor. */
+  fallFrom(x: number, y: number, vx: number, vy: number): void {
+    this.exit = null;
+    this.x = x;
+    this.y = Math.min(y, this.world.ground);
+    this.drop(vx, vy);
+  }
+
+  override grab(x: number, y: number): void {
+    this.exit = null;
+    this.napping = false;
+    super.grab(x, y);
+  }
+
+  private goOut(side: Side): void {
+    if (this.still) this.x = this.outside(side);
+    if (this.x <= this.outside('left') + 1 || this.x >= this.outside('right') - 1) {
+      this.exit = null;
+      this.rest('walk', Infinity);
+      return this.onleft(side);
+    }
+    const edge = this.on;
+    const { margin, width } = this.world;
+    // A window that reaches the edge of the screen is as good as the ground.
+    if (!edge || (side === 'left' ? edge.x <= margin : edge.x + edge.w >= width - margin)) return this.walkOut(side, this.hurries);
+    this.leap(null, side === 'left' ? edge.x - this.size : edge.x + edge.w + this.size, this.hurries);
+  }
+
   get behavior(): CompanionBehavior {
     return this.mode;
   }
   set behavior(mode: CompanionBehavior) {
     if (mode === this.mode) return;
     this.mode = mode;
+    this.napping = false;
     this.woken = 0;
     if (this.act === 'rest') this.left = Math.min(this.left, 0.3);
   }
@@ -63,6 +148,8 @@ export class Brain extends Mover {
     this.idleMs = idleMs;
     const alone = idleMs > ALONE_MS;
     if (this.mood.alone && !alone && this.pose === 'sleep' && this.act === 'rest') this.left = Math.min(this.left, 0.5 + this.random() * 3);
+    if (this.mood.alone && !alone && this.mode !== 'sleep') this.missed = this.away > MISSED_MS;
+    this.away = idleMs;
     this.mood.alone = alone;
     if (x < 0 || y < 0) return;
     if (Math.abs(x - this.pointerX) + Math.abs(y - this.pointerY) > 3) this.quiet = 0;
@@ -78,7 +165,7 @@ export class Brain extends Mover {
     const work = phase === 'work';
     if (work === this.mood.calm) return;
     this.mood.calm = work;
-    if (this.act !== 'rest' || this.listening > 0) return;
+    if (this.act !== 'rest' || this.listening > 0 || this.napping) return;
     if (work) this.left = Math.min(this.left, 1.5);
     else if (phase !== 'idle') this.rest('stretch', 2.6);
   }
@@ -105,6 +192,7 @@ export class Brain extends Mover {
     if (this.act === 'air' || this.act === 'held' || this.act === 'crouch') return;
     this.purr = Math.min(120, this.purr + distance);
     if (this.purr < 45) return;
+    this.napping = false;
     this.woken = 9;
     this.rest('happy', 1.8);
     if (this.heartIn <= 0) {
@@ -113,7 +201,35 @@ export class Brain extends Mover {
     }
   }
 
+  /** Lies down wherever it is and sleeps until it is woken. */
+  doze(): void {
+    this.laser = 0;
+    this.napping = true;
+    if (this.act !== 'air' && this.act !== 'held') this.rest('sleep', 600);
+  }
+  wakeUp(): void {
+    this.napping = false;
+    this.woken = 20;
+    if (this.pose === 'sleep') this.rest('stretch', 2.4);
+  }
+
+  /** Runs after the pointer for a while, whatever its character is. */
+  hunt(seconds: number): void {
+    this.napping = false;
+    this.laser = seconds;
+  }
+  get hunting(): boolean {
+    return this.laser > 0;
+  }
+
+  /** Waits where it is, for example while its menu is open. */
+  set waiting(on: boolean) {
+    this.stays = on;
+    if (on && this.act === 'go') this.rest('sit', 1);
+  }
+
   jumpForJoy(): void {
+    this.napping = false;
     this.woken = 9;
     if (this.still) this.rest('happy', 2);
     else this.hop(this.size * 0.95);
@@ -140,14 +256,28 @@ export class Brain extends Mover {
     if (this.listening > 0) this.listening = Math.max(0, this.listening - dt);
     if (this.act === 'rest' && this.pose !== 'sleep') this.woken -= dt;
     this.body.nod = this.music && this.act === 'rest' && (this.pose === 'sit' || this.pose === 'loaf');
-    if (this.mode === 'followMouse' && !this.still && this.listening === 0) this.chase(dt);
+    this.laser = Math.max(0, this.laser - dt);
+    const free = !this.still && this.listening === 0 && !this.exit && !this.stays && !this.napping;
+    this.busy = free && (this.errand?.(dt) || this.laser > 0);
+    if (this.busy) this.woken = Math.max(this.woken, 6);
+    if (free && (this.laser > 0 || (this.mode === 'followMouse' && !this.busy))) this.chase(dt, this.laser > 0);
     this.step(dt);
     this.look(dt);
   }
 
   private next(): void {
     if (this.listening > 0) return this.rest(this.pose === 'alert' ? 'alert' : 'sit', 0.5);
+    if (this.stays) return this.rest(this.pose === 'sleep' ? 'sleep' : 'sit', 0.5);
+    if (this.exit) return this.pose === 'sleep' ? this.rest('stretch', 2.4) : this.goOut(this.exit);
+    if (this.napping) return this.rest('sleep', 600);
+    if (this.busy) return this.rest(this.pose === 'sleep' ? 'stretch' : 'alert', this.pose === 'sleep' ? 1.2 : 0.3);
+    if (this.pose === 'yawn') return this.settle('sleep');
     if (this.pose === 'sleep' && this.mode !== 'sleep' && !this.mood.alone) return this.rest('stretch', 2.4);
+    if (this.missed) {
+      this.missed = false;
+      this.onheart();
+      return this.jumpForJoy();
+    }
     if (this.pose === 'walk' || this.pose === 'run') {
       // Arrived or landed. Sit down before the next idea.
       this.rest('sit', 0.8 + this.random() * 2.5);
@@ -155,7 +285,7 @@ export class Brain extends Mover {
     }
     if (this.mode === 'sleep') return this.goHome();
     const wish = choose(this.mood, this.random, this.pose === 'sit' ? 'sit' : undefined);
-    if (this.mode === 'followMouse' && ['walk', 'run', 'climb'].includes(wish)) return this.settle('sit');
+    if (this.mode === 'followMouse' && ['walk', 'run', 'climb', 'travel'].includes(wish)) return this.settle('sit');
     this.follow(wish);
   }
 
@@ -179,8 +309,13 @@ export class Brain extends Mover {
   }
 
   private follow(wish: Wish): void {
-    if (wish !== 'walk' && wish !== 'run' && wish !== 'climb') return this.settle(wish);
+    if (wish === 'sleep' && this.pose !== 'sleep') return this.rest('yawn', YAWN);
+    if (wish !== 'walk' && wish !== 'run' && wish !== 'climb' && wish !== 'travel') return this.settle(wish);
     if (this.still) return this.settle('sit');
+    if (wish === 'travel') {
+      this.settle('sit', 1);
+      return this.onwander();
+    }
     if (wish === 'climb') {
       const { platforms } = this.world;
       const others = platforms.filter((p) => p.hwnd !== this.on?.hwnd);
@@ -198,24 +333,25 @@ export class Brain extends Mover {
     this.goTo(this.x + (right ? far : -far), wish === 'run');
   }
 
-  /** Runs after the pointer and plays with it while it rests nearby. */
-  private chase(dt: number): void {
-    if (this.pointerX < 0 || this.idleMs > 25_000 || (this.act !== 'rest' && this.act !== 'go')) return;
+  /** Runs after the pointer and plays with it while it rests nearby. `wild` is for the red dot. */
+  private chase(dt: number, wild: boolean): void {
+    if (this.pointerX < 0 || (this.idleMs > 25_000 && !wild) || (this.act !== 'rest' && this.act !== 'go')) return;
     if (this.pose === 'happy' || this.pose === 'stretch') return;
+    if (wild && this.pose === 'sleep') return this.rest('stretch', 1.2);
     const target = this.world.clamp(this.pointerX, this.on);
     const gap = Math.abs(target - this.x);
     if (gap > this.size * (this.act === 'go' ? 0.5 : 0.95)) {
-      this.goTo(target - Math.sign(target - this.x) * this.size * 0.4, gap > this.size * (this.pose === 'run' ? 0.9 : 1.5));
+      this.goTo(target - Math.sign(target - this.x) * this.size * 0.4, wild || gap > this.size * (this.pose === 'run' ? 0.9 : 1.5));
       return;
     }
-    if (this.act === 'go') return this.rest('alert', 1.2);
-    if (this.quiet < 0.7) return;
+    if (this.act === 'go') return this.rest('alert', wild ? 0.3 : 1.2);
+    if (this.quiet < (wild ? 0.2 : 0.7)) return;
     const under = this.world.below(this.pointerX, this.pointerY);
     if (under?.hwnd !== this.on?.hwnd) return this.leap(under, this.pointerX);
-    if (this.quiet > 25) return;
+    if (this.quiet > 25 && !wild) return;
     this.pounceIn -= dt;
     if (this.pounceIn > 0) return;
-    this.pounceIn = 2.2 + this.random() * 3.5;
+    this.pounceIn = (2.2 + this.random() * 3.5) * (wild ? 0.25 : 1);
     this.face(this.pointerX);
     if (this.random() < 0.6) this.hop(Math.max(this.size * 0.4, Math.min(this.size * 2, this.y - this.size * 0.6 - this.pointerY)), this.pointerX);
     else this.rest('alert', 1.6);

@@ -60,9 +60,9 @@ pub fn is_desk_window(hwnd: isize) -> bool {
 }
 
 /// Puts a window above everything else. It never takes the focus and lets clicks through
-/// until [`set_click_through`] says otherwise.
-pub fn make_overlay_window(hwnd: isize, area: &Rect) -> Result<()> {
-    imp::make_overlay_window(hwnd, area)
+/// until [`set_click_through`] says otherwise. Without `show` a hidden window stays hidden.
+pub fn make_overlay_window(hwnd: isize, area: &Rect, show: bool) -> Result<()> {
+    imp::make_overlay_window(hwnd, area, show)
 }
 
 /// Marks a window as part of the desktop: not in Alt+Tab and without a taskbar button. In
@@ -156,7 +156,7 @@ mod imp {
         false
     }
 
-    pub fn make_overlay_window(_: isize, _: &Rect) -> Result<()> {
+    pub fn make_overlay_window(_: isize, _: &Rect, _: bool) -> Result<()> {
         Err(WinError::Unsupported)
     }
 
@@ -237,7 +237,8 @@ mod imp {
     /// Inside of `ICONS`. Without it the empty desktop still takes clicks and shows its menu.
     const ICON_LIST: PCWSTR = w!("SysListView32");
     const SPLIT_DESKTOP: u32 = 0x052C;
-    const SHOW_IN_PLACE: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_SHOWWINDOW.0 | SWP_FRAMECHANGED.0);
+    const IN_PLACE: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_FRAMECHANGED.0);
+    const SHOW_IN_PLACE: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(IN_PLACE.0 | SWP_SHOWWINDOW.0);
     /// Only layered windows pass clicks on to other processes. Such a window gets no opacity,
     /// because the web view draws past the surface the opacity belongs to.
     const CLICK_THROUGH: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0);
@@ -309,10 +310,10 @@ mod imp {
         }
     }
 
-    pub fn make_overlay_window(hwnd: isize, area: &Rect) -> Result<()> {
+    pub fn make_overlay_window(hwnd: isize, area: &Rect, show: bool) -> Result<()> {
         let window = window(hwnd)?;
         change_ex_style(window, |style| helper_style(style) | CLICK_THROUGH)?;
-        set_position(window, HWND_TOPMOST, area, SHOW_IN_PLACE)
+        set_position(window, HWND_TOPMOST, area, if show { SHOW_IN_PLACE } else { IN_PLACE })
     }
 
     pub fn make_panel(hwnd: isize) -> Result<()> {
@@ -961,7 +962,7 @@ mod imp {
             // Other programs may cover the screen of the test machine.
             set_position(app.0, HWND_TOPMOST, &MONITOR, SWP_NOACTIVATE).unwrap();
             let overlay = wallpaper();
-            make_overlay_window(overlay.id(), &MONITOR).unwrap();
+            make_overlay_window(overlay.id(), &MONITOR, true).unwrap();
             pump();
             assert_eq!(screen_rect(overlay.0), MONITOR);
             let style = ex_style(overlay.0);
@@ -980,7 +981,7 @@ mod imp {
         fn hiding_and_showing_keeps_all_styles() {
             let _desktop = desktop_lock();
             let overlay = wallpaper();
-            make_overlay_window(overlay.id(), &MONITOR).unwrap();
+            make_overlay_window(overlay.id(), &MONITOR, true).unwrap();
             let before = (style(overlay.0), ex_style(overlay.0));
             set_visible(overlay.id(), false).unwrap();
             pump();
@@ -989,6 +990,11 @@ mod imp {
             pump();
             assert!(visible(overlay.0));
             assert_eq!((style(overlay.0), ex_style(overlay.0)), before);
+            set_visible(overlay.id(), false).unwrap();
+            pump();
+            make_overlay_window(overlay.id(), &MONITOR, false).unwrap();
+            pump();
+            assert!(!visible(overlay.0), "it gets its place without being seen");
         }
 
         #[test]
@@ -1052,7 +1058,7 @@ mod imp {
                 assert!(!is_attached(hwnd));
                 assert!(!is_desk_window(hwnd));
                 assert!(make_desk_window(hwnd, &MONITOR).is_err());
-                assert!(make_overlay_window(hwnd, &MONITOR).is_err());
+                assert!(make_overlay_window(hwnd, &MONITOR, true).is_err());
                 assert!(set_click_through(hwnd, true).is_err());
                 assert!(set_visible(hwnd, true).is_err());
                 assert!(make_panel(hwnd).is_err());

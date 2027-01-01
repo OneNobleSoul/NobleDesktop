@@ -14,7 +14,8 @@ pub fn autohide() -> bool {
     imp::autohide()
 }
 
-/// Hides the taskbar on all monitors and gives its space to the apps.
+/// Hides the taskbar on all monitors and gives its space to the apps. It stays hidden while
+/// [`shell_events::watch`](crate::shell_events::watch) runs, otherwise Explorer may show it again.
 pub fn hide() -> Result<()> {
     imp::hide()
 }
@@ -165,12 +166,19 @@ mod imp {
 }
 
 #[cfg(windows)]
+pub(crate) use imp::{process, was_shown};
+
+#[cfg(all(windows, test))]
+pub(crate) use imp::keep_hidden_in_test;
+
+#[cfg(windows)]
 mod imp {
     use super::{check_thickness, is_exposed, strip, Contact, DockEdge, Monitor, Rect, Result};
-    use crate::appwindows::{bring_to_front, class_name, focus_tray, window};
+    use crate::appwindows::{bring_to_front, class_name, focus_tray, process_id, window};
     use crate::desktop::is_button_down;
     use crate::{monitors, WinError};
     use std::iter::successors;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
     use std::time::{Duration, Instant};
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
@@ -185,6 +193,14 @@ mod imp {
 
     const PRIMARY: PCWSTR = w!("Shell_TrayWnd");
     const SECONDARY: PCWSTR = w!("Shell_SecondaryTrayWnd");
+
+    /// The taskbar has to stay away, whatever Explorer does. Locked while it is hidden once more, so
+    /// that cannot come after somebody has shown it on purpose.
+    static KEEP_HIDDEN: Mutex<bool> = Mutex::new(false);
+
+    fn keep_hidden() -> MutexGuard<'static, bool> {
+        KEEP_HIDDEN.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     /// The taskbars, and the hidden icons of Windows 10 and 11.
     const BARS: [&str; 4] = [
@@ -210,8 +226,11 @@ mod imp {
     }
 
     pub fn hide() -> Result<()> {
-        // Without this setting an empty strip would remain where the taskbar was.
-        if let Some(bar) = bars(PRIMARY).next() {
+        *keep_hidden() = true;
+        crate::shell_events::look_for_explorer();
+        // Without this setting an empty strip would remain where the taskbar was. Explorer shows the
+        // taskbar once more when it changes.
+        if let Some(bar) = bars(PRIMARY).next().filter(|_| !autohide()) {
             set_autohide(bar, true);
         }
         set_visible(all_bars(), SW_HIDE);
@@ -219,6 +238,7 @@ mod imp {
     }
 
     pub fn show(autohide: bool) -> Result<()> {
+        *keep_hidden() = false;
         let bar = primary()?;
         set_visible(all_bars(), SW_SHOWNA);
         set_autohide(bar, autohide);
@@ -226,6 +246,7 @@ mod imp {
     }
 
     pub fn reveal() -> Result<bool> {
+        *keep_hidden() = false;
         let bar = primary()?;
         set_visible(all_bars(), SW_SHOWNA);
         // Explorer shows it a moment later, and a hidden window cannot take the focus.
@@ -330,6 +351,31 @@ mod imp {
                 ..Default::default()
             },
         );
+    }
+
+    /// The process of Explorer that owns the taskbar, 0 while there is none.
+    pub(crate) fn process() -> u32 {
+        bars(PRIMARY).next().map_or(0, process_id)
+    }
+
+    /// Explorer has shown one of its windows.
+    pub(crate) fn was_shown(window: HWND) {
+        let keep = keep_hidden();
+        if *keep && BARS[..2].contains(&class_name(window).as_str()) {
+            set_visible(std::iter::once(window), SW_HIDE);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn keep_hidden_in_test() -> impl Drop {
+        struct Kept;
+        impl Drop for Kept {
+            fn drop(&mut self) {
+                *keep_hidden() = false;
+            }
+        }
+        *keep_hidden() = true;
+        Kept
     }
 
     pub fn id() -> isize {

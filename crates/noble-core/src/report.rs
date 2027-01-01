@@ -105,6 +105,9 @@ pub const WIDGETS: &[&str] = &[
     "messages",
     "moon",
     "quote",
+    "playtime",
+    "crosshair",
+    "agents",
 ];
 
 /// Everything a report may say. Names of scenes, widgets, skins and the like are only given when they
@@ -289,9 +292,12 @@ pub fn sections(settings: &Settings, numbers: &Numbers) -> Vec<(&'static str, Ve
                     id(&look.effects.kind)
                 ),
                 format!(
-                    "companion {} {}, cursor {} {} px",
+                    "companion {} {}, screen {}{}{}, cursor {} {} px",
                     built_in(SKINS, &look.companion.skin),
                     id(&look.companion.behavior),
+                    settings.companion.monitor + 1,
+                    if settings.companion.everywhere { " and all others" } else { "" },
+                    if settings.companion.climb { "" } else { ", does not climb" },
                     id(&look.cursor.shape),
                     look.cursor.size
                 ),
