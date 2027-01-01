@@ -60,6 +60,27 @@ public static class P {
       MSG m; while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { }
     }) { IsBackground = true }.Start();
   }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct DM {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string name; public short spec, driver, size, extra; public int fields, x, y, orient, fixedOut;
+    public short color, duplex, yres, tt, collate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string form; public short log; public int bpp, w, h, flags, freq;
+    public int a, b, c, d, e, f, g, i;
+  }
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string d, int n, ref DM m);
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DM m, int flags);
+  [DllImport("user32", EntryPoint = "ChangeDisplaySettingsW")] static extern int ResetDisplay(IntPtr m, int flags);
+  public static void Modes() {
+    var m = new DM(); m.size = (short)Marshal.SizeOf(m); var all = new HashSet<string>();
+    for (int n = 0; EnumDisplaySettings(null, n, ref m); n++) all.Add(m.w + "x" + m.h); Note("modes " + string.Join(" ", all));
+  }
+  public static void Resize(int w, int h) {
+    var m = new DM(); m.size = (short)Marshal.SizeOf(m); EnumDisplaySettings(null, -1, ref m); m.w = w; m.h = h; m.fields = 0x180000;
+    Note("resize " + w + "x" + h + " -> " + ChangeDisplaySettings(ref m, 4));
+  }
+  public static void Back() { Note("back -> " + ResetDisplay(IntPtr.Zero, 0)); }
+  [StructLayout(LayoutKind.Sequential)] struct FL { public int cb; public IntPtr h; public int flags, count, time; }
+  [DllImport("user32")] static extern bool FlashWindowEx(ref FL f);
+  public static void Flash(IntPtr h) { var f = new FL(); f.cb = Marshal.SizeOf(f); f.h = h; f.flags = 3 | 12; f.count = 5; FlashWindowEx(ref f); Note("flash"); }
+  public static IntPtr Find(string title) { return FindWindow(null, title); }
   public static void Autohide(bool on) { var d = new ABD(); d.cb = Marshal.SizeOf(d); d.h = Bar; d.l = (IntPtr)(on ? 1 : 2); SHAppBarMessage(10, ref d); }
   public static void Show(bool on) { ShowWindowAsync(Bar, on ? 8 : 0); }
   public static void Alpha(bool clear) {
@@ -106,30 +127,35 @@ if ($Leave) { $form.Add_Deactivate({ $this.WindowState = 'Minimized' }) }
 Write-Host ([Environment]::OSVersion.VersionString)
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
 [P]::Watch(); Start-Sleep 1
-Step 'start' { }
-Step 'hidden' { [P]::Autohide($true); [P]::Show($false) }
-foreach ($minimize in $false, $true) {
-  foreach ($fight in $false, $true) {
-    $tag = "$(if ($minimize) { 'voll' } else { 'rahmenlos' })-$(if ($fight) { 'kampf' } else { 'frei' })"
-    [P]::Show($false); [P]::Fight = $fight; [P]::Fights = 0
-    $game = Game $minimize
-    Step "$tag-spiel" { } 300
-    Step "$tag-win" { [P]::Key(0x5B) }
-    Step "$tag-esc" { [P]::Key(0x1B) } 1500
-    if (-not $fight) { Step "$tag-hide" { [P]::Show($false) } 800; Step "$tag-win2" { [P]::Key(0x5B) } 800; Step "$tag-hide-offen" { [P]::Show($false) } 1500; Step "$tag-zu" { [P]::Key(0x1B) } 800 }
-    Step "$tag-alttab" { [P]::Key(0x12, 0x09) } 1200
-    Write-Host "fights $([P]::Fights)"
-    Stop-Process -Id $game.Id -Force; Start-Sleep 1
-  }
-}
+Step 'start' { [P]::Modes() } 500
+Step 'hide1' { [P]::Autohide($true); [P]::Show($false) } 1500
+Step 'hide2' { [P]::Show($false) } 800
+Step 'hide3' { [P]::Autohide($true); [P]::Show($false) } 1500
+Step 'hide4' { [P]::Show($false) } 800
+# Die Leiste ist wieder da, während das Startmenü aufgeht, und wird dann versteckt.
+Step 'sichtbar' { [P]::Show($true) } 800
+Step 'sichtbar-win' { [P]::Key(0x5B) } 1000
+Step 'sichtbar-versteckt' { [P]::Autohide($true); [P]::Show($false) } 1500
+Step 'sichtbar-zu' { [P]::Key(0x1B) } 1000
+Step 'hide5' { [P]::Show($false) } 800
+$game = Game $false
+[P]::Flash([P]::Find('Spiel'))
+Step 'klein' { [P]::Resize(800, 600) } 2500
+Step 'klein-hide' { [P]::Show($false) } 800
+Step 'gross' { [P]::Back() } 2500
+Step 'gross-hide' { [P]::Show($false) } 800
+# So verlässt ein Spiel im echten Vollbild den Bildschirm: Windows-Taste, Auflösung zurück, minimiert.
+Step 'spiel-klein' { [P]::Resize(800, 600) } 1500
+[P]::Show($false); Start-Sleep 1
+Step 'spiel-win' { [P]::Key(0x5B); [P]::Back() } 2500
+Step 'spiel-zu' { [P]::Key(0x1B) } 800
+[P]::Show($false); Start-Sleep 1
+[P]::Fight = $true; [P]::Fights = 0
+Step 'kampf-klein' { [P]::Resize(800, 600) } 1500
+Step 'kampf-win' { [P]::Key(0x5B); [P]::Back() } 2500
+Step 'kampf-zu' { [P]::Key(0x1B) } 800
+Write-Host "fights $([P]::Fights)"
+Step 'blinken' { Stop-Process -Id $game.Id -Force; $null = Start-Process notepad; Start-Sleep 2; $h = (Get-Process notepad | Select-Object -First 1).MainWindowHandle; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1; [P]::Flash($h) } 2000
 [P]::Fight = $false
-[P]::Show($false)
-Step 'alpha' { [P]::Alpha($true) } 600
-Step 'alpha-win' { [P]::Key(0x5B) }
-Step 'alpha-esc' { [P]::Key(0x1B) } 900
-[P]::Fight = $true
-Step 'alpha-kampf-win' { [P]::Key(0x5B) }
-Step 'alpha-kampf-esc' { [P]::Key(0x1B) } 900
-Step 'schnell' { foreach ($i in 1..6) { [P]::Key(0x5B); Start-Sleep -Milliseconds 250 } }
-[P]::Fight = $false
-Step 'zurueck' { [P]::Alpha($false); [P]::Show($true); [P]::Autohide($false) }
+Step 'blinken-frei' { [P]::Flash((Get-Process notepad | Select-Object -First 1).MainWindowHandle) } 2000
+Step 'zurueck' { [P]::Show($true); [P]::Autohide($false) } 800
