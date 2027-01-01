@@ -88,21 +88,22 @@ function Step([string] $name, [scriptblock] $do, [int] $ms = 2500) {
 }
 # $minimize wie ein Spiel im echten Vollbild, sonst wie eines im Fenster ohne Rahmen.
 function Game([bool] $minimize) {
-  $job = Start-Job -ArgumentList $minimize {
-    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    $leave = $args[0]
-    $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'Spiel'; $form.FormBorderStyle = 'None'; $form.StartPosition = 'Manual'
-    $form.BackColor = [System.Drawing.Color]::DarkGreen
-    $form.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $form.Add_Shown({ $this.TopMost = $true; $this.TopMost = $false; $this.Activate() })
-    if ($leave) { $form.Add_Deactivate({ $this.WindowState = 'Minimized' }) }
-    [System.Windows.Forms.Application]::Run($form)
-  }
-  Start-Sleep 6
-  $job
+  Set-Content "$PWD/$Out/game.ps1" @'
+param([switch] $Leave)
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Spiel'; $form.FormBorderStyle = 'None'; $form.StartPosition = 'Manual'
+$form.BackColor = [System.Drawing.Color]::DarkGreen
+$form.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$form.Add_Shown({ $this.TopMost = $true; $this.TopMost = $false; $this.Activate() })
+if ($Leave) { $form.Add_Deactivate({ $this.WindowState = 'Minimized' }) }
+[System.Windows.Forms.Application]::Run($form)
+'@
+  $process = Start-Process pwsh "-NoProfile -WindowStyle Hidden -File `"$PWD/$Out/game.ps1`" $(if ($minimize) { '-Leave' })" -PassThru
+  Start-Sleep 5
+  $process
 }
-Get-ComputerInfo -Property OsName, OsBuildNumber | Format-List | Out-String | Write-Host
+Write-Host ([Environment]::OSVersion.VersionString)
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
 [P]::Watch(); Start-Sleep 1
 Step 'start' { }
@@ -118,7 +119,7 @@ foreach ($minimize in $false, $true) {
     if (-not $fight) { Step "$tag-hide" { [P]::Show($false) } 800; Step "$tag-win2" { [P]::Key(0x5B) } 800; Step "$tag-hide-offen" { [P]::Show($false) } 1500; Step "$tag-zu" { [P]::Key(0x1B) } 800 }
     Step "$tag-alttab" { [P]::Key(0x12, 0x09) } 1200
     Write-Host "fights $([P]::Fights)"
-    Stop-Job $game; Remove-Job $game -Force; Start-Sleep 1
+    Stop-Process -Id $game.Id -Force; Start-Sleep 1
   }
 }
 [P]::Fight = $false
