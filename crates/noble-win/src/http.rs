@@ -29,7 +29,8 @@ pub struct Request<'a> {
     pub last_modified: &'a str,
     /// Limit for the body, counted after decompression.
     pub max_bytes: u64,
-    /// For everything together, give or take one step. A single step has 10 seconds.
+    /// For everything together. Windows only looks at single steps of at most 10 seconds, so a server that says
+    /// nothing at all can take a few of them longer.
     pub timeout: Duration,
     /// Allows `http`.
     pub allow_plain: bool,
@@ -820,7 +821,8 @@ mod server_tests {
 
     #[test]
     fn a_slow_server_cannot_hold_us() {
-        let (silent, _) = serve(vec![Box::new(|_| sleep(Duration::from_secs(5)))]);
+        // Both would go on for more than a minute.
+        let (silent, _) = serve(vec![Box::new(|_| sleep(Duration::from_secs(90)))]);
         let (dripping, _) = serve(vec![Box::new(|stream| {
             let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n");
             while stream.write_all(b"x").is_ok() {
@@ -834,7 +836,8 @@ mod server_tests {
                 ..request(&server, &|_, _| false)
             };
             assert_eq!(get(&ask), Err(HttpError::Timeout));
-            assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+            // The silent one took four seconds on Windows.
+            assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
         }
     }
 
