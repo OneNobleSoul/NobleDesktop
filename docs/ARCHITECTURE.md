@@ -44,6 +44,7 @@ examples/widgets    a custom widget to start from
 | `hub` | hub | normal window with own title bar |
 | `wallpaper-N` | wallpaper | child of the desktop, behind the icons, one per monitor |
 | `desk-N` | desk | bottom of the z-order, widgets, click-through outside of widgets |
+| `den-N` | den | bottom of the z-order, in front of the widgets. Only with `companion.behind`, for the companion alone |
 | `overlay-N` | overlay | topmost, effects and companion, click-through outside of the companion |
 | `dock` | dock | topmost, floats above maximized windows. Reserves its edge as app bar only with `dock.reserve` |
 | `island` | island | topmost at the top centre of the main monitor, click-through outside of the capsule or panel |
@@ -78,6 +79,10 @@ Rules for the backend that are easy to break:
 Every monitor has an overlay of its own, and the animal is in one of them. `companion.rs` knows which one and hands it
 over: it asks the overlay (`companion:call`), that one lets the animal walk out and answers with `companion_go`,
 then all overlays hear `companion:here`. An overlay that does not answer loses the animal after a minute.
+
+With `companion.behind` the animal is in `den-N` instead, and the overlay only speaks for it. `companion::stage()` names
+the window with the animal, `companion::tell()` talks to the one that speaks. The animal stands still on
+`companion:rests`, not on `visuals:paused`: with `companion.awake` it goes on in turbo and on battery.
 
 `games.rs` compares the names of the running programs with the list in `noble_core::games`. It must stay that way:
 no reading of a game's memory, files or local services, nothing injected, nothing drawn over a game that fills its
