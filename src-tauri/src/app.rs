@@ -16,7 +16,7 @@ use crate::restore::{self, Change};
 use crate::state::{lock, AppState};
 use crate::worker::Worker;
 use crate::{
-    actions, commands, crashes, discreet, downloads, guests, hotkeys, media, messages, services, sync, tray, update, windows, worker,
+    actions, commands, crashes, discreet, downloads, gone, guests, hotkeys, media, messages, services, sync, tray, update, windows, worker,
 };
 
 pub const IDENTIFIER: &str = "io.github.onenoblesoul.nobledesktop";
@@ -41,7 +41,7 @@ pub fn end_running() -> bool {
 
 pub fn run(request: Request) -> tauri::Result<()> {
     let first = request.clone();
-    let app = tauri::Builder::default()
+    let mut app = tauri::Builder::default()
         // Has to be the first plugin: a second process ends inside of it.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             match cli::parse(args.get(1..).unwrap_or_default()) {
@@ -81,6 +81,7 @@ pub fn run(request: Request) -> tauri::Result<()> {
             }
         })
         .build(tauri::generate_context!())?;
+    app.wry_plugin(gone::Cleaner);
     app.run(|app, event| match event {
         // The app lives in the notification area, also without any window.
         RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),

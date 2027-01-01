@@ -213,11 +213,20 @@ trap {
   Close-Report
 }
 
-# The runner greets with a message of Windows in the middle of the screen.
-foreach ($dialog in [Win]::Dialogs(0)) {
-  Say "  $([Win]::Describe($dialog, 'closed'))"
-  if (-not [Win]::Close($dialog)) { Say '  that is not allowed' }
+# The runner greets with messages of Windows in the middle of the screen. Some appear only once the one in front of
+# them is closed.
+function CloseDialogs {
+  foreach ($try in 1..5) {
+    $dialogs = [Win]::Dialogs(0)
+    if (-not $dialogs.Count) { break }
+    foreach ($dialog in $dialogs) {
+      Say "  $([Win]::Describe($dialog, 'closed'))"
+      if (-not [Win]::Close($dialog)) { Say '  that is not allowed' }
+    }
+    Start-Sleep 2
+  }
 }
+CloseDialogs
 
 $cursorKey = 'HKCU:\Control Panel\Cursors'
 $cursorBefore = (Get-Item $cursorKey).GetValue('Arrow', '')
@@ -287,6 +296,7 @@ Remove-Item $found
 # Types into the task widget of this look. Its place belongs to a screen of 1024 x 768.
 $screen = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
 if ($screen.Width -eq 1024 -and $screen.Height -eq 768) {
+  CloseDialogs
   $shell.MinimizeAll()
   Start-Sleep 3
   [Win]::MoveTo(214, 331)

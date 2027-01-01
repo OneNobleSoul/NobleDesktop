@@ -2440,6 +2440,8 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
+ "tauri-runtime",
+ "tauri-runtime-wry",
  "thiserror 2.0.28",
  "time",
  "webview2-com",

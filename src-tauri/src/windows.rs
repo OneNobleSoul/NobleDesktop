@@ -17,7 +17,7 @@ use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::messages::is_remote_window;
 use crate::state::{lock, AppState};
-use crate::{crashes, discreet, worker};
+use crate::{crashes, discreet, gone, worker};
 
 pub const HUB: &str = "hub";
 pub const DOCK: &str = "dock";
@@ -46,6 +46,12 @@ pub fn handle(window: &WebviewWindow) -> isize {
         let _ = window;
         0
     }
+}
+
+/// True when Windows has destroyed the window but the toolkit still keeps it.
+pub fn is_dead(window: &WebviewWindow) -> bool {
+    let hwnd = handle(window);
+    hwnd != 0 && !noble_win::desktop::exists(hwnd)
 }
 
 /// Shows or hides a window. For a borderless one the toolkit would write its own window styles each time,
@@ -189,7 +195,17 @@ pub fn reconcile(app: &AppHandle) {
         let monitors = monitors(app);
         let wanted = wanted(&settings, monitors.len(), hidden);
         for (label, window) in app.webview_windows() {
-            if is_layer(&label) && !wanted.contains(&label) {
+            if !is_layer(&label) {
+                continue;
+            }
+            if is_dead(&window) {
+                // Makes room for the new one below.
+                match gone::forget(app, &label) {
+                    Ok(()) => log!("window {label} was taken along by Windows"),
+                    Err(error) => log!("window {label}: {error}"),
+                }
+                lock(&state.hits).remove(&label);
+            } else if !wanted.contains(&label) {
                 if label == DOCK {
                     noble_win::taskbar::appbar_unregister(handle(&window));
                 }
@@ -356,8 +372,11 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
     allow(window)?;
     let label = window.label();
     let hwnd = handle(window);
+    if hwnd == 0 && cfg!(windows) {
+        return Err(AppError::msg("the window does not answer"));
+    }
     if hwnd == 0 {
-        // Not on Windows: good enough for development.
+        // Good enough for development.
         let area = if label.starts_with("desk-") {
             monitor.work_area()
         } else if label == ISLAND {

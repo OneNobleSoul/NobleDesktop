@@ -83,6 +83,11 @@ pub fn is_button_down() -> bool {
     imp::is_button_down()
 }
 
+/// False once Windows has destroyed the window.
+pub fn exists(hwnd: isize) -> bool {
+    imp::exists(hwnd)
+}
+
 /// False while a window is hidden, for example above a fullscreen app.
 pub fn is_visible(hwnd: isize) -> bool {
     imp::is_visible(hwnd)
@@ -164,6 +169,10 @@ mod imp {
     }
 
     pub fn is_button_down() -> bool {
+        false
+    }
+
+    pub fn exists(_: isize) -> bool {
         false
     }
 
@@ -322,6 +331,10 @@ mod imp {
         [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
             .into_iter()
             .any(|button| unsafe { GetAsyncKeyState(i32::from(button.0)) } < 0)
+    }
+
+    pub fn exists(hwnd: isize) -> bool {
+        window(hwnd).is_ok()
     }
 
     pub fn is_visible(hwnd: isize) -> bool {

@@ -64,6 +64,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev xvfb xauth
       - run: xvfb-run -a dbus-run-session -- cargo test -p nobledesktop --test start -- --ignored
+      - run: xvfb-run -a dbus-run-session -- cargo test -p nobledesktop --bin nobledesktop -- --ignored with_a_display
 
   windows:
     name: Windows
@@ -105,8 +106,10 @@ jobs:
       - name: Tests, die ein echtes Windows brauchen
         if: ${{ !cancelled() }}
         run: cargo test -p noble-win -- --ignored --nocapture --test-threads=1 reads_the_real on_real_windows the_hidden_taskbar_slides_out lists_the_start_menu icon_has_the_requested_size
+      # Mit eigener Grenze, weil ein hängendes Fenster sonst die Zeit des ganzen Laufs aufbraucht.
       - name: Tests der App, die ein echtes Windows brauchen
         if: ${{ !cancelled() }}
+        timeout-minutes: 15
         run: cargo test -p nobledesktop -p noble-hosts -- --ignored --nocapture --test-threads=1 reads_the_real on_real_windows
       - run: node tools/licenses.mjs --check
       # Also after a failed test, so one run shows as much as possible.

@@ -13,6 +13,7 @@ mod dock;
 mod downloads;
 mod error;
 mod files;
+mod gone;
 mod guests;
 mod hotkeys;
 mod island;
