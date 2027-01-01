@@ -2,6 +2,7 @@ import { toast, translated } from '../components/toast.svelte';
 import { call, on, type DeepPartial } from '../ipc';
 import type { Env, Settings } from '../types';
 import { mergePatch } from '../util/merge';
+import { watchGuests } from '../widgets/guests.svelte';
 import { setLanguage, translator } from './i18n.svelte';
 
 const t = translator({ failed: ['Die Einstellung ließ sich nicht speichern. {reason}', 'The setting could not be saved. {reason}'] });
@@ -39,6 +40,7 @@ export async function initApp(): Promise<void> {
   accept(settings);
   app.env = env;
   app.ready = true;
+  watchGuests();
   // While own changes are on their way, an older broadcast must not move a slider back.
   on('settings', (stored) => {
     if (saving || queued) stale = true;

@@ -5,7 +5,7 @@
   import IconButton from '$lib/components/IconButton.svelte';
   import { local, translator } from '$lib/state/i18n.svelte';
   import type { Rect, WidgetInstance } from '$lib/types';
-  import { widgetDef } from '$lib/widgets/registry';
+  import { widgetName } from '$lib/widgets/registry';
   import type { Editor } from './editor.svelte';
   import { GRID, keepInside } from './layout';
   import { snapMove, snapResize } from './snapping';
@@ -19,7 +19,7 @@
     remove: ['Entfernen', 'Remove'],
     resize: ['Größe ändern', 'Resize'],
   });
-  const name = $derived(local(widgetDef(widget.kind)?.name ?? widget.kind));
+  const name = $derived(local(widgetName(widget.kind)));
   const selected = $derived(editor.selected === widget.id);
   const dragging = $derived(editor.draft?.id === widget.id);
   /** The buttons sit above the widget, or inside when it touches the top of the screen. */

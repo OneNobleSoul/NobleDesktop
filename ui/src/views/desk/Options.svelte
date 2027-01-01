@@ -12,7 +12,7 @@
   import type { MonitorInfo, Rect, WidgetInstance } from '$lib/types';
   import ConfigFields from '$lib/widgets/ConfigFields.svelte';
   import PlaceSearch from '$lib/widgets/parts/PlaceSearch.svelte';
-  import { widgetDef } from '$lib/widgets/registry';
+  import { widgetDef, widgetName } from '$lib/widgets/registry';
   import type { Editor } from './editor.svelte';
   import { panelSpot } from './layout';
   import { returnFocus } from './returnFocus.svelte';
@@ -37,9 +37,9 @@
   const spot = $derived(panelSpot(rect, { w: WIDTH, h: height }, area));
 </script>
 
-<section class="panel" tabindex="-1" {@attach (el) => el.focus({ preventScroll: true })} aria-label={local(def?.name ?? widget.kind)} bind:clientHeight={height} style:width="{WIDTH}px" style:left="{spot.x}px" style:top="{spot.y}px" style:max-height="{area.h - 32}px">
+<section class="panel" tabindex="-1" {@attach (el) => el.focus({ preventScroll: true })} aria-label={local(widgetName(widget.kind))} bind:clientHeight={height} style:width="{WIDTH}px" style:left="{spot.x}px" style:top="{spot.y}px" style:max-height="{area.h - 32}px">
   <header>
-    <h2>{local(def?.name ?? widget.kind)}</h2>
+    <h2>{local(widgetName(widget.kind))}</h2>
     <IconButton label={t('close')} onclick={() => (editor.panel = null)}><X /></IconButton>
   </header>
   {#if widget.kind === 'weather'}

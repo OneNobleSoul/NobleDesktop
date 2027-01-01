@@ -8,14 +8,20 @@ import type { WidgetDef } from './registry';
 
 const PREFIX = 'guest-';
 
+interface Guests extends GuestList {
+  /** False until the backend has answered. Until then nobody can say that a widget is missing. */
+  known: boolean;
+}
+
 /** What is installed. Read it anywhere, `watchGuests` keeps it fresh. */
-export const guests = $state<GuestList>({ supported: false, webview: '', widgets: [] });
+export const guests = $state<Guests>({ known: false, supported: false, webview: '', widgets: [] });
 
 /** Loads the list once and follows its event. Returns a function that stops it. A failure leaves the list empty. */
-export const watchGuests = (): (() => void) => live('guests', () => call('list_guests'), (list) => Object.assign(guests, list));
+export const watchGuests = (): (() => void) =>
+  live('guests', () => call('list_guests'), (list) => Object.assign(guests, list, { known: true }));
 
-/** Whether a kind of widget belongs to a file, also when that is not installed here. */
-export const isGuest = (kind: string): boolean => kind.startsWith(PREFIX);
+/** The id of a widget from a file, also of one that is not installed here. */
+export const guestId = (kind: string): string | undefined => (kind.startsWith(PREFIX) ? kind.slice(PREFIX.length) : undefined);
 
 const define = (guest: GuestWidget): WidgetDef => ({
   kind: guest.kind, name: guest.name, description: guest.description, icon: Puzzle, size: guest.size, min: guest.min, max: guest.max,
@@ -23,12 +29,25 @@ const define = (guest: GuestWidget): WidgetDef => ({
   guest,
   load: () => import('./guest/GuestWidget.svelte'),
 });
+const defs = $derived(guests.widgets.filter((g) => !g.broken).map(define));
 
 /** Definitions for the galleries, without the files that cannot be used. */
-export const guestDefs = (): WidgetDef[] => guests.widgets.filter((g) => !g.broken).map(define);
+export const guestDefs = (): WidgetDef[] => defs;
 
 /** Definition of an installed widget by its kind. */
-export function guestDef(kind: string): WidgetDef | undefined {
-  const guest = guests.widgets.find((g) => g.kind === kind && !g.broken);
-  return guest && define(guest);
+export const guestDef = (kind: string): WidgetDef | undefined => defs.find((d) => d.kind === kind);
+
+const pictures = new Map<string, { revision: number; url: Promise<string | null> }>();
+
+/** Picture from the file as data URL, loaded once per version. Null when it has none. */
+export function guestPicture({ id, revision }: GuestWidget): Promise<string | null> {
+  const known = pictures.get(id);
+  if (known?.revision === revision) return known.url;
+  const url = call('guest_preview', { id }).catch((e: unknown) => {
+    // The card with its name does as well.
+    console.info('guest_preview', e);
+    return null;
+  });
+  pictures.set(id, { revision, url });
+  return url;
 }

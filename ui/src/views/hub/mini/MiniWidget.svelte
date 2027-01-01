@@ -1,17 +1,21 @@
 <script lang="ts">
   // Drawn stand-in for a widget. Miniatures show dozens of them, so there is no data and no timer behind it.
+  import Puzzle from '@lucide/svelte/icons/puzzle';
+  import { guestId } from '$lib/widgets/guests.svelte';
   import { sketchOf } from './sketch';
 
   interface Props { kind: string; w: number; h: number }
   let { kind, w, h }: Props = $props();
-  const sketch = $derived(sketchOf(kind));
+  const sketch = $derived(guestId(kind) === undefined ? sketchOf(kind) : 'own');
   const unit = $derived(Math.min(w, h * 1.9));
   const rows = $derived(Math.max(1, Math.min(6, Math.floor((h - 30) / 34))));
   const cells = $derived(Math.max(4, Math.min(12, Math.floor((w - 24) / 58) * Math.floor((h - 24) / 58))));
 </script>
 
 <div class={['widget', sketch]} style:--u="{unit}px" aria-hidden="true">
-  {#if sketch === 'time'}
+  {#if sketch === 'own'}
+    <Puzzle />
+  {:else if sketch === 'time'}
     <strong>14:07</strong>{#if h > 110}<i class="line short"></i>{/if}
   {:else if sketch === 'number'}
     <strong>24</strong><i class="line short"></i>
@@ -48,7 +52,8 @@
   .widget { display: flex; flex-direction: column; justify-content: center; gap: 12px; width: 100%; height: 100%; padding: 18px; color: var(--text); overflow: hidden; }
   i { display: block; flex: none; }
   strong { font: 700 calc(var(--u) * 0.27) / 1 var(--font-display); letter-spacing: -0.02em; }
-  .time, .number { align-items: center; }
+  .time, .number, .own { align-items: center; }
+  .own :global(svg) { width: calc(var(--u) * 0.3); height: auto; stroke: var(--accent); stroke-width: 1.5; }
   .weather { flex-direction: row; align-items: center; }
   .line { height: 9px; border-radius: 5px; background: rgb(var(--text-rgb) / 0.34); }
   .title { width: 42%; height: 11px; background: rgb(var(--text-rgb) / 0.75); }

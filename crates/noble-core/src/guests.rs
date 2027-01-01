@@ -4,12 +4,15 @@
 //! strangers, so sizes are counted while unpacking and every name has to match a small grammar:
 //! segments of `[A-Za-z0-9._-]` without a leading dot, separated by `/`.
 
+mod manifest;
+mod package;
+mod store;
+
+pub use store::GuestStore;
+
 use crate::model::LocalText;
-use crate::{CoreError, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 /// Extension of a package.
 pub const EXTENSION: &str = "noblewidget";
@@ -112,7 +115,7 @@ fn yes() -> bool {
 }
 
 /// An installed widget, or one that was opened and not installed yet.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
 pub struct GuestWidget {
     pub id: String,
     /// [`KIND_PREFIX`] and the id.
@@ -180,6 +183,18 @@ pub enum GuestStop {
     NoStart,
 }
 
+impl GuestStop {
+    /// As in `ui/src/lib/types.ts`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Silent => "silent",
+            Self::Flood => "flood",
+            Self::Left => "left",
+            Self::NoStart => "noStart",
+        }
+    }
+}
+
 /// A package that passed all checks.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Package {
@@ -189,37 +204,6 @@ pub struct Package {
 }
 
 impl Package {
-    /// Unpacks and checks a package from strangers. Counts real bytes and ignores the sizes in the
-    /// header. Refuses encrypted entries, links, names that differ only in case, files of other kinds
-    /// than html css js json svg png jpg jpeg webp gif woff2 txt md, and compression other than
-    /// stored and deflate. One folder around everything is removed.
-    ///
-    /// Errors: `this is not a widget file`, `the widget is too large`, `widget.json is missing`,
-    /// `widget.json: <field>: <reason>`, `index.html is missing`, `index.html does not load /noble-1.js`,
-    /// `<path>: files of this kind are not allowed`, `<path>: this name is not allowed`,
-    /// `this widget needs a newer version of NobleDesktop`.
-    pub fn from_zip(bytes: &[u8]) -> Result<Self> {
-        let _ = bytes;
-        Err(CoreError::not_available())
-    }
-
-    /// Reads a folder an author works in. Same rules and errors as [`Package::from_zip`]. Names with a
-    /// leading dot are skipped, links are refused.
-    pub fn from_folder(folder: &Path) -> Result<Self> {
-        let _ = folder;
-        Err(CoreError::not_available())
-    }
-
-    /// Packs the files again. Nothing of the original container is kept.
-    pub fn to_zip(&self) -> Result<Vec<u8>> {
-        Err(CoreError::not_available())
-    }
-
-    /// Kind and content of `preview.png`, `.webp` or `.jpg` in the root, up to [`MAX_PREVIEW`].
-    pub fn preview(&self) -> Option<(&'static str, &[u8])> {
-        None
-    }
-
     /// Size of all files together.
     pub fn bytes(&self) -> usize {
         self.files.values().map(Vec::len).sum()
@@ -260,68 +244,34 @@ impl Package {
 /// Type of a file for the browser, with `charset=utf-8` for texts. `None` for files that are kept
 /// but never served, such as `txt` and `md`.
 pub fn mime(path: &str) -> Option<&'static str> {
-    let _ = path;
-    None
+    Some(match extension(path)?.as_str() {
+        "html" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "woff2" => "font/woff2",
+        _ => return None,
+    })
 }
 
-/// The installed widgets: `<id>.noblewidget` and what each one has stored in `<id>.json`.
-#[derive(Debug)]
-pub struct GuestStore {
-    dir: PathBuf,
+fn extension(path: &str) -> Option<String> {
+    path.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase())
 }
 
-impl GuestStore {
-    /// Reads all packages in the folder `widgets` below `data` and gives each a slot. A file that is
-    /// damaged or has another name than its id is listed as broken. Never fails.
-    pub fn open(data: &Path) -> Self {
-        Self { dir: data.join("widgets") }
-    }
-
-    /// Folder of the packages.
-    pub fn dir(&self) -> &Path {
-        &self.dir
-    }
-
-    /// Sorted by id, the broken ones too.
-    pub fn list(&self) -> Vec<GuestWidget> {
-        Vec::new()
-    }
-
-    /// Writes a package and replaces one with the same id, which keeps its slot and what it has
-    /// stored. Error `refused: 32 widgets are installed already`.
-    pub fn install(&mut self, package: &Package, linked: bool) -> Result<GuestWidget> {
-        let _ = (package, linked);
-        Err(CoreError::not_available())
-    }
-
-    /// Deletes a package, what it has stored and both backups. `NotFound` for an unknown id.
-    pub fn remove(&mut self, id: &str) -> Result<()> {
-        Err(CoreError::NotFound(id.to_owned()))
-    }
-
-    /// An installed package, for sharing it, its preview and the backup.
-    pub fn package(&self, id: &str) -> Option<&Package> {
-        let _ = id;
-        None
-    }
-
-    /// A file for the page in `slot`. Only exact names of the widget that has this slot.
-    pub fn read(&self, slot: u32, id: &str, path: &str) -> Option<&[u8]> {
-        let _ = (slot, id, path);
-        None
-    }
-
-    /// What a widget has stored, `Null` when nothing.
-    pub fn data(&self, id: &str) -> Value {
-        let _ = id;
-        Value::Null
-    }
-
-    /// Stores up to [`MAX_DATA`] bytes of JSON with `store::write_json`. Errors: `NotFound` for an
-    /// unknown id, `refused: the data of a widget may have 16 KB`.
-    pub fn save_data(&mut self, id: &str, value: &Value) -> Result<()> {
-        let _ = value;
-        Err(CoreError::NotFound(id.to_owned()))
+/// Part of a file from a stranger for a message: one short line without invisible characters.
+fn printable(text: &str) -> String {
+    const MOST: usize = 200;
+    let is_visible = |c: char| c.is_alphanumeric() || c.is_ascii_graphic() || c == ' ';
+    let shown: String = text.chars().take(MOST).map(|c| if is_visible(c) { c } else { '?' }).collect();
+    if text.chars().nth(MOST).is_some() {
+        shown + "..."
+    } else {
+        shown
     }
 }
 
@@ -348,5 +298,22 @@ mod tests {
         .unwrap();
         assert!(manifest.surface);
         assert_eq!(serde_json::to_value(&manifest.options).unwrap(), options);
+    }
+
+    #[test]
+    fn reasons_have_the_names_of_the_ui() {
+        for name in ["silent", "flood", "left", "noStart"] {
+            let reason: GuestStop = serde_json::from_value(json!(name)).unwrap();
+            assert_eq!(reason.name(), name);
+        }
+    }
+
+    #[test]
+    fn serves_only_known_kinds() {
+        assert_eq!(mime("a/b/index.html"), Some("text/html; charset=utf-8"));
+        assert_eq!(mime("Bild.PNG"), Some("image/png"));
+        for name in ["a.txt", "a.md", "a.exe", "a.html.exe", "html", "", "a.", "png/a"] {
+            assert_eq!(mime(name), None, "{name}");
+        }
     }
 }

@@ -12,7 +12,8 @@ use crate::guests;
 
 #[tauri::command]
 pub async fn list_guests(app: AppHandle) -> Result<GuestList> {
-    Ok(guests::list(&app))
+    // The first time all packages are read.
+    blocking(move || Ok(guests::list(&app))).await
 }
 
 #[tauri::command]
@@ -47,21 +48,24 @@ pub async fn export_guest(app: AppHandle, window: WebviewWindow, id: String) -> 
 
 #[tauri::command]
 pub async fn guest_preview(app: AppHandle, id: String) -> Result<Option<String>> {
-    Ok(guests::preview(&app, &id))
+    blocking(move || Ok(guests::preview(&app, &id))).await
 }
 
 #[tauri::command]
 pub async fn guest_data(app: AppHandle, id: String) -> Result<Value> {
-    Ok(guests::data(&app, &id))
+    blocking(move || guests::data(&app, &id)).await
 }
 
 #[tauri::command]
 pub async fn save_guest_data(app: AppHandle, id: String, instance: String, value: Value) -> Result<()> {
-    guests::save_data(&app, &id, &instance, value)
+    blocking(move || guests::save_data(&app, &id, &instance, &value)).await
 }
 
 #[tauri::command]
 pub async fn guest_stopped(app: AppHandle, id: String, reason: GuestStop) -> Result<()> {
-    guests::stopped(&app, &id, reason);
-    Ok(())
+    blocking(move || {
+        guests::stopped(&app, &id, reason);
+        Ok(())
+    })
+    .await
 }

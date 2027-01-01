@@ -1,42 +1,38 @@
+import hourglass from '../../../../examples/widgets/sanduhr/preview.png?url';
+import manifest from '../../../../examples/widgets/sanduhr/widget.json';
 import type { GuestOffer, GuestWidget } from '../types';
 import type { Emit, Handlers } from './features';
 import { later, param } from './tools';
 
-const picture = (body: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220">${body}</svg>`)}`;
+const picture = (body: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180">${body}</svg>`)}`;
 const previews: Record<string, string> = {
-  sanduhr: picture('<rect width="220" height="220" fill="#1f2335"/><path d="M70 40h80c0 45-30 50-30 70s30 25 30 70H70c0-45 30-50 30-70S70 85 70 40z" fill="none" stroke="#e0af68" stroke-width="6"/><path d="M84 176c8-22 44-22 52 0z" fill="#e0af68"/>'),
-  gezeiten: picture('<rect width="220" height="220" fill="#16324a"/><path d="M0 130c37-40 73-40 110 0s73 40 110 0v90H0z" fill="#4fa3c7"/><circle cx="160" cy="62" r="22" fill="#f2e9c9"/>'),
+  sanduhr: hourglass,
+  gezeiten: picture('<rect width="320" height="180" rx="22" fill="#16324a"/><path d="M0 110c53-36 107-36 160 0s107 36 160 0v48a22 22 0 0 1-22 22H22a22 22 0 0 1-22-22z" fill="#4fa3c7"/><circle cx="238" cy="52" r="20" fill="#f2e9c9"/>'),
 };
 
 const guest = (id: string, slot: number, fields: Partial<GuestWidget>): GuestWidget => ({
   id, kind: `guest-${id}`, name: id, description: '', author: '', version: '1.0', size: { w: 220, h: 260 }, min: { w: 110, h: 130 }, max: { w: 440, h: 520 },
   surface: true, options: [], slot, revision: 1, linked: false, broken: null, ...fields,
 });
-const sanduhr = guest('sanduhr', 0, {
-  name: { de: 'Sanduhr', en: 'Hourglass' }, description: { de: 'Läuft ab, so lange du willst. Ein Klick dreht sie um.', en: 'Runs as long as you like. A click turns it over.' },
-  author: 'NobleDesktop', version: '1.2',
-  options: [
-    { key: 'minutes', type: 'number', label: { de: 'Minuten', en: 'Minutes' }, default: 5, min: 1, max: 60 },
-    { key: 'sand', type: 'choice', label: { de: 'Sand', en: 'Sand' }, default: 'accent', options: [{ value: 'accent', label: { de: 'Farbe des Looks', en: 'Colour of the look' } }, { value: 'gold', label: 'Gold' }] },
-    { key: 'repeat', type: 'toggle', label: { de: 'Von selbst umdrehen', en: 'Turn over by itself' }, default: false },
-  ],
-});
+const { name, description, author, version, size } = manifest;
+// JSON knows no single words as types.
+const sanduhr = guest('sanduhr', 0, { name, description, author, version, size, options: manifest.options as GuestWidget['options'] });
 const gezeiten = guest('gezeiten', 3, {
   name: { de: 'Gezeiten', en: 'Tides' }, description: { de: 'Ebbe und Flut als ruhige Welle.', en: 'Low and high tide as a calm wave.' }, author: 'Küstenwerk', version: '0.4',
-  size: { w: 320, h: 180 }, min: { w: 160, h: 90 }, max: { w: 640, h: 360 },
+  size: { w: 320, h: 180 }, min: { w: 160, h: 90 }, max: { w: 640, h: 360 }, surface: false,
   options: [{ key: 'place', type: 'text', label: { de: 'Ort', en: 'Place' }, default: 'Husum' }],
 });
 const samples = [
   guest('kaputt', 2, { broken: 'index.html is missing' }),
-  guest('mondphase', 1, {
-    name: { de: 'Mondphase', en: 'Moon phase' }, description: { de: 'Der Mond, wie er heute aussieht.', en: 'The moon as it looks today.' }, surface: false, size: { w: 200, h: 200 }, min: { w: 100, h: 100 }, max: { w: 400, h: 400 },
+  guest('kompass', 1, {
+    name: { de: 'Kompass', en: 'Compass' }, description: { de: 'Zeigt, wo Norden ist.', en: 'Shows where north is.' }, size: { w: 200, h: 200 }, min: { w: 100, h: 100 }, max: { w: 400, h: 400 }, linked: true,
   }),
   sanduhr,
 ];
 
 /**
  * Opening a file offers a new widget, opening a folder a newer version of an installed one. A path with
- * `bad` in it is refused. `?guests=old` has a WebView2 that is too old.
+ * `bad` in it is refused. `?guests=old` has a WebView2 that is too old, `?guests=many` the most there can be.
  */
 export function guestsMock(
   emit: Emit,
@@ -46,6 +42,7 @@ export function guestsMock(
 > {
   const isOld = param('guests') === 'old';
   let widgets = empty ? [] : structuredClone(samples);
+  if (param('guests') === 'many') widgets = Array.from({ length: 32 }, (_, i) => guest(`widget-${i}`, i, { name: `${'Langername'.repeat(1 + (i % 6))}`, author: i % 3 ? 'Jemand mit einem recht langen Namen' : '', description: 'Ein Text. '.repeat(1 + (i % 9)) }));
   let offer: GuestOffer | null = null;
   const stored = new Map<string, unknown>();
   const list = () => ({ supported: !isOld, webview: isOld ? '138.0.3351.55' : '152.0.3500.10', widgets });
@@ -67,7 +64,7 @@ export function guestsMock(
       await later(null, 300);
       if (path?.includes('bad')) throw new Error('widget.json: size: must be between 80 and 1200');
       const old = folder ? widgets.find((w) => w.id === 'sanduhr') : undefined;
-      const widget = structuredClone(folder ? { ...sanduhr, version: '1.3', linked: true } : gezeiten);
+      const widget = structuredClone(folder ? { ...sanduhr, version: '1.1', linked: true } : gezeiten);
       offer = {
         token: crypto.randomUUID(), widget, preview: previews[widget.id] ?? null, files: 4, bytes: 18_240, replaces: old ? { version: old.version, author: old.author } : null,
       };

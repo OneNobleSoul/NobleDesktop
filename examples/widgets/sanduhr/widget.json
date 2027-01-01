@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "sanduhr",
+  "name": { "de": "Sanduhr", "en": "Hourglass" },
+  "description": {
+    "de": "Läuft ab, so lange du willst. Ein Klick dreht sie um.",
+    "en": "Runs as long as you like. A click turns it over."
+  },
+  "author": "NobleDesktop",
+  "version": "1.0",
+  "size": { "w": 220, "h": 260 },
+  "options": [
+    { "key": "minutes", "type": "number", "label": { "de": "Minuten", "en": "Minutes" }, "default": 5, "min": 1, "max": 60 },
+    {
+      "key": "sand", "type": "choice", "label": { "de": "Sand", "en": "Sand" }, "default": "accent",
+      "options": [
+        { "value": "accent", "label": { "de": "Farbe des Looks", "en": "Colour of the look" } },
+        { "value": "gold", "label": "Gold" }
+      ]
+    },
+    { "key": "repeat", "type": "toggle", "label": { "de": "Von selbst umdrehen", "en": "Turn over by itself" }, "default": false }
+  ]
+}

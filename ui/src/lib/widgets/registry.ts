@@ -3,7 +3,7 @@ import type { GuestWidget, LocalText, WidgetInstance } from '../types';
 import { deviceWidgets } from './defs/device';
 import { dailyWidgets } from './defs/daily';
 import { timeWidgets } from './defs/time';
-import { guestDef, guestDefs } from './guests.svelte';
+import { guestDef, guestDefs, guestId } from './guests.svelte';
 
 /** In the order of the galleries. */
 export const WIDGET_KINDS = [
@@ -53,5 +53,7 @@ const byKind = new Map<string, WidgetDef>([...timeWidgets, ...dailyWidgets, ...d
 /** The built-in ones. */
 export const widgetDefs: WidgetDef[] = WIDGET_KINDS.flatMap((kind) => byKind.get(kind) ?? []);
 export const widgetDef = (kind: string): WidgetDef | undefined => byKind.get(kind) ?? guestDef(kind);
+/** For messages and lists. A widget from a file that is not installed has only its id. */
+export const widgetName = (kind: string): LocalText => widgetDef(kind)?.name ?? guestId(kind) ?? kind;
 /** With the ones from files. Follows what is installed. */
 export const allWidgets = (): WidgetDef[] => [...widgetDefs, ...guestDefs()];
