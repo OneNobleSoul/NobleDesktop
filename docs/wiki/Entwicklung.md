@@ -28,6 +28,19 @@ wieder. Am besten in einer virtuellen Maschine ausführen.
 Die CI führt das auf Windows aus. Ist kein Speicher für Artefakte frei, stehen Setup und Screenshots
 als Base64 im Log, siehe `tools/log-files.ps1`.
 
+## Veröffentlichen
+
+Jeder Merge in `main` baut ein Release (`.github/workflows/release.yml`): Version bestimmen, testen,
+Setup bauen, installieren und ausprobieren, veröffentlichen. Schlägt etwas davon fehl, erscheint nichts.
+
+- Die letzte Stelle der Version zählt von selbst hoch, zum Beispiel von 0.1.0 auf 0.1.1. Für einen
+  größeren Schritt die Version in `package.json` und `Cargo.toml` erhöhen.
+- Änderungen nur an `docs`, `.github` oder Markdown-Dateien im Hauptordner lösen kein Release aus. Von
+  Hand geht es unter **Actions > Release > Run workflow**.
+- `[skip ci]` in der Nachricht des Merges verhindert das Release.
+
+## Vorschau und Wiki
+
 Die Vorschau im Browser nimmt Parameter an, zum Beispiel
 `http://localhost:1420/?view=preview&look=papierwerk&empty` für einen Look ohne Daten.
 

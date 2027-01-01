@@ -3,7 +3,7 @@
 Ein Windows-Desktop, der nach dir aussieht: bewegte Hintergründe, Widgets, Dock, ein Begleiter und
 passende Mauszeiger, dazu Werkzeuge für den Alltag. Lokal, ohne Konto, ohne Telemetrie.
 
-> **Testphase (0.1.0).** Es kann noch etwas schiefgehen. Alle Änderungen an Windows lassen sich mit
+> **Testphase.** Es kann noch etwas schiefgehen. Alle Änderungen an Windows lassen sich mit
 > `%LOCALAPPDATA%\NobleDesktop\nobledesktop.exe --restore` zurücknehmen.
 
 [English](README.en.md)

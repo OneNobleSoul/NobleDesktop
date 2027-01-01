@@ -4,7 +4,7 @@ NobleDesktop gestaltet den Windows-Desktop um: bewegte Hintergründe, Widgets, e
 Begleiter und passende Mauszeiger. Dazu kommen Werkzeuge für den Alltag. Alles läuft lokal,
 ohne Konto und ohne Telemetrie.
 
-**Stand:** Version 0.1.0, Testphase.
+**Stand:** Testphase.
 
 | Seite | Inhalt |
 | --- | --- |

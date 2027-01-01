@@ -3,7 +3,7 @@
 A Windows desktop that looks like you: live wallpapers, widgets, a dock, a companion and matching
 mouse pointers, plus everyday tools. Local, no account, no telemetry.
 
-> **Test phase (0.1.0).** Things can still go wrong. `%LOCALAPPDATA%\NobleDesktop\nobledesktop.exe --restore` puts back everything
+> **Test phase.** Things can still go wrong. `%LOCALAPPDATA%\NobleDesktop\nobledesktop.exe --restore` puts back everything
 > the app changed in Windows.
 
 [Deutsch](README.md)

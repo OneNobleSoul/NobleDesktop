@@ -14,10 +14,10 @@
 
 Administratorrechte sind nicht nötig. Die App landet in `%LOCALAPPDATA%\NobleDesktop`.
 
-Bei Veröffentlichungen liegt eine `SHA256SUMS` bei. Prüfen lässt sich das Setup so:
+Bei Veröffentlichungen liegt eine `SHA256SUMS.txt` bei. Prüfen lässt sich das Setup so:
 
 ```powershell
-Get-FileHash .\NobleDesktop_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\NobleDesktop_*_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Entfernen
