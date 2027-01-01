@@ -210,8 +210,9 @@ struct Desktop {
     taskbar: isize,
     ticks: u32,
     monitors_hash: u64,
-    /// Last attempt to put a lost window back. Not in a loop, in case Windows refuses.
+    /// Last attempt to put a lost window back, and how many there were in a row.
     repaired: Option<Instant>,
+    repairs: u32,
 }
 
 fn hash_json<T: Serialize>(value: &T) -> u64 {
@@ -345,13 +346,27 @@ impl Desktop {
                 .any(|(module, label)| enabled(settings, module) && app.get_webview_window(label).is_none());
         // A new taskbar means that Explorer was restarted. It has forgotten the edge of the dock.
         let taskbar = noble_win::taskbar::id();
-        let restarted = taskbar != 0 && ![0, taskbar].contains(&std::mem::replace(&mut self.taskbar, taskbar));
+        let before = if taskbar == 0 {
+            0
+        } else {
+            std::mem::replace(&mut self.taskbar, taskbar)
+        };
+        let restarted = ![0, taskbar].contains(&before);
         if restarted {
             log!("the Explorer was restarted");
         }
-        let lost = (detached || missing) && self.repaired.is_none_or(|at| at.elapsed() > Duration::from_secs(3));
+        if taskbar != 0 && before != taskbar {
+            // It is ready soon, so the repairs below start from the beginning.
+            self.repairs = 0;
+        }
+        // Explorer needs a while after its start. One that never gets ready is asked less and less.
+        let pause = Duration::from_secs(2 << self.repairs.min(6));
+        let lost = (detached || missing) && self.repaired.is_none_or(|at| at.elapsed() > pause);
         if lost {
             self.repaired = Some(Instant::now());
+            self.repairs += 1;
+        } else if !detached && !missing {
+            self.repairs = 0;
         }
         if monitors_changed || lost || restarted {
             windows::reconcile(app);

@@ -34,7 +34,8 @@ pub fn detach_wallpaper(hwnd: isize) -> Result<()> {
 }
 
 /// False when the window is not or no longer drawn directly behind the icons, for example
-/// after Explorer restarted or rebuilt the desktop. Call [`attach_wallpaper`] again then.
+/// after Explorer restarted or rebuilt the desktop, or when it was not ready yet. Call
+/// [`attach_wallpaper`] again then.
 pub fn is_attached(hwnd: isize) -> bool {
     imp::is_attached(hwnd)
 }
@@ -217,9 +218,8 @@ mod imp {
         SystemParametersInfoW, GA_PARENT, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, GW_OWNER, HWND_BOTTOM, HWND_TOP,
         HWND_TOPMOST, LWA_ALPHA, SET_WINDOW_POS_FLAGS, SMTO_ABORTIFHUNG, SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE,
         SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE,
-        WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
-        WS_THICKFRAME, WS_VISIBLE,
+        WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
     };
 
     const PROGMAN: PCWSTR = w!("Progman");
@@ -411,12 +411,19 @@ mod imp {
         for _ in 0..20 {
             match current(progman) {
                 Some(split @ Desktop::Split { .. }) => return Ok(split),
-                Some(raised) if ex_style(progman).contains(WS_EX_NOREDIRECTIONBITMAP) => return Ok(raised),
+                Some(raised) if is_raised(progman) => return Ok(raised),
                 // The icons may still be on their way from Progman into their own window.
                 _ => sleep(Duration::from_millis(25)),
             }
         }
         current(progman).ok_or_else(no_desktop)
+    }
+
+    /// Once Explorer has split the desktop, the static wallpaper has a window of its own. Until then, such as
+    /// shortly after its start, the icons paint it themselves and cover ours. The styles of Progman tell
+    /// nothing, it is created with them.
+    fn is_raised(progman: HWND) -> bool {
+        child(progman, WORKER).is_some()
     }
 
     /// The layers as they are right now, `None` when the desktop is not split.
@@ -500,7 +507,7 @@ mod imp {
         let Desktop::Raised { progman, icons } = desktop else {
             return true;
         };
-        if !ex_style(window).contains(WS_EX_LAYERED) {
+        if !ex_style(window).contains(WS_EX_LAYERED) || !is_raised(progman) {
             return false;
         }
         let layers = children(progman);
@@ -606,7 +613,8 @@ mod imp {
         use windows::Win32::Foundation::LRESULT;
         use windows::Win32::UI::WindowsAndMessaging::{
             CallWindowProcW, DestroyWindow, GetForegroundWindow, GetLayeredWindowAttributes, GetWindowRect, IsWindow, IsWindowVisible,
-            WindowFromPoint, GWLP_WNDPROC, GW_HWNDPREV, WNDPROC, WS_CLIPCHILDREN, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
+            WindowFromPoint, GWLP_WNDPROC, GW_HWNDPREV, WNDPROC, WS_CLIPCHILDREN, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
+            WS_OVERLAPPEDWINDOW,
         };
 
         const MONITOR: Rect = Rect::new(100, 50, 640, 480);
@@ -685,6 +693,12 @@ mod imp {
             if message == SPLIT_DESKTOP && (w.0, l.0) == (0xD, 1) && child(window, WORKER).is_none() {
                 set_position(child_of(window, "WorkerW"), HWND_BOTTOM, &Rect::default(), ONLY_ORDER).unwrap();
             }
+            // SAFETY: passes the arguments on to the previous window procedure.
+            unsafe { CallWindowProcW(ORIGINAL_PROC.get(), window, message, w, l) }
+        }
+
+        /// Explorer shortly after its start.
+        unsafe extern "system" fn split_never(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             // SAFETY: passes the arguments on to the previous window procedure.
             unsafe { CallWindowProcW(ORIGINAL_PROC.get(), window, message, w, l) }
         }
@@ -798,6 +812,19 @@ mod imp {
 
             set_position(explorer.icons, first.0, &Rect::default(), ONLY_ORDER).unwrap();
             assert!(!is_behind_icons(first.0, desktop), "the wallpaper must not cover the icons");
+        }
+
+        #[test]
+        fn a_wallpaper_behind_a_desktop_that_was_not_ready_is_not_attached() {
+            let _desktop = desktop_lock();
+            let explorer = FakeExplorer::new(WS_EX_NOREDIRECTIONBITMAP, split_never);
+            let window = wallpaper();
+            attach_wallpaper(window.id(), &MONITOR).unwrap();
+            assert_eq!(parent_of(window.0), explorer.progman.0);
+            assert!(!is_attached(window.id()), "the icons still cover it");
+            child_of(explorer.progman.0, "WorkerW");
+            attach_wallpaper(window.id(), &MONITOR).unwrap();
+            assert!(is_attached(window.id()));
         }
 
         #[test]

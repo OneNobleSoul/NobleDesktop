@@ -166,22 +166,10 @@ pub fn process_exe(pid: u32) -> Option<PathBuf> {
     imp::process_exe(pid)
 }
 
-/// The folder in an address such as `file:///C:/My%20Work`. `None` for network folders and pages.
+/// False for network folders and for places without a path, which Explorer names `::{20D04FE0-…}`.
 #[cfg(any(windows, test))]
-fn folder_from(address: &str) -> Option<String> {
-    let path = address.strip_prefix("file:///")?;
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut rest = path.as_bytes();
-    while let [first, tail @ ..] = rest {
-        let code = tail.get(..2).and_then(|hex| std::str::from_utf8(hex).ok());
-        let byte = code.filter(|_| *first == b'%').and_then(|hex| u8::from_str_radix(hex, 16).ok());
-        bytes.push(byte.unwrap_or(*first));
-        rest = if byte.is_some() { &tail[2..] } else { tail };
-    }
-    // Explorer leaves letters such as umlauts as they are, so only real UTF-8 can come out of this.
-    let path = String::from_utf8(bytes).ok()?.replace('/', r"\");
-    let is_on_drive = path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && path.get(1..3) == Some(r":\");
-    is_on_drive.then_some(path)
+fn is_on_drive(folder: &str) -> bool {
+    folder.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && folder.get(1..3) == Some(r":\")
 }
 
 /// Distance of the visible frame from the edges of the window, which also has an invisible border for
@@ -459,7 +447,7 @@ mod imp {
     use std::os::windows::ffi::OsStringExt;
     use std::thread::sleep;
     use std::time::{Duration, Instant};
-    use windows::core::{Interface, Owned, BOOL, PWSTR};
+    use windows::core::{Interface, Owned, BOOL, HSTRING, PWSTR};
     use windows::Win32::Foundation::{COLORREF, ERROR_ACCESS_DENIED, HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows::Win32::Graphics::Gdi::{
@@ -475,7 +463,7 @@ mod imp {
         KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_B, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RMENU, VK_RSHIFT,
         VK_RWIN,
     };
-    use windows::Win32::UI::Shell::{IShellWindows, IWebBrowser2, ShellWindows};
+    use windows::Win32::UI::Shell::{Folder2, IShellFolderViewDual, IShellWindows, IWebBrowser2, PathCreateFromUrlW, ShellWindows};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, FindWindowExW, GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetLayeredWindowAttributes,
         GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
@@ -767,8 +755,8 @@ mod imp {
         }
     }
 
-    /// Every window Explorer knows, with the address it shows. An error for one that was closed in the
-    /// meantime.
+    /// Every window Explorer knows, with the folder it shows. An error for one that was closed in the
+    /// meantime or has not opened its folder yet.
     pub(crate) fn explorer_windows() -> Result<Vec<windows::core::Result<(isize, String)>>> {
         let _com = crate::apps::Com::init();
         // SAFETY: COM is initialised, the id is a static value.
@@ -780,15 +768,33 @@ mod imp {
             // SAFETY: the interfaces are valid, and their texts are freed by `BSTR`.
             unsafe {
                 let window: IWebBrowser2 = windows.Item(&index.into())?.cast()?;
-                Ok((window.HWND()?.0, window.LocationURL()?.to_string()))
+                let view: IShellFolderViewDual = window.Document()?.cast()?;
+                let folder: Folder2 = view.Folder()?.cast()?;
+                let path = folder.Self_()?.Path()?.to_string();
+                // Special folders such as OneDrive may only have an address.
+                let path = if is_on_drive(&path) {
+                    path
+                } else {
+                    folder_from(&window.LocationURL()?.to_string())
+                };
+                Ok((window.HWND()?.0, path))
             }
         };
         Ok((0..count).map(describe).collect())
     }
 
+    /// The folder in an address such as `file:///C:/My%20Work`, empty for everything else.
+    pub(super) fn folder_from(address: &str) -> String {
+        let mut path = [0u16; 2_084];
+        let mut len = path.len() as u32;
+        // SAFETY: the address outlives the call, and `len` is the size of the buffer.
+        let result = unsafe { PathCreateFromUrlW(&HSTRING::from(address), PWSTR(path.as_mut_ptr()), &mut len, 0) };
+        result.map_or_else(|_| String::new(), |()| String::from_utf16_lossy(&path[..len as usize]))
+    }
+
     pub fn shown_folders() -> Result<Vec<(isize, String)>> {
         let windows = explorer_windows()?.into_iter().flatten();
-        Ok(windows.filter_map(|(hwnd, address)| Some((hwnd, folder_from(&address)?))).collect())
+        Ok(windows.filter(|(_, folder)| is_on_drive(folder)).collect())
     }
 
     pub fn program_at(x: i32, y: i32) -> Option<String> {
@@ -1614,27 +1620,24 @@ mod tests {
     }
 
     #[test]
-    fn folders_come_from_the_addresses_of_explorer() {
-        for (address, folder) in [
-            ("file:///C:/", r"C:\"),
-            ("file:///C:/My%20Work/a%23b", r"C:\My Work\a#b"),
-            ("file:///D:/Übung", r"D:\Übung"),
-            ("file:///D:/%C3%9Cbung", r"D:\Übung"),
-            ("file:///C:/100%25/50%", r"C:\100%\50%"),
-            ("file:///C:/a%zz%2", r"C:\a%zz%2"),
-        ] {
-            assert_eq!(folder_from(address).as_deref(), Some(folder), "{address}");
+    fn only_folders_on_a_drive_count() {
+        for folder in [r"C:\", r"d:\Übung 100%\a#b"] {
+            assert!(is_on_drive(folder), "{folder}");
         }
-        for none in [
-            "",
-            "file://server/share",
-            "file:///",
-            "https://example.com/C:/",
-            "file:////server/share",
-            "file:///C",
-            "file:///C:/%FF",
+        for other in ["", "C", "C:", r"Ü:\", r"\\server\share", "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"] {
+            assert!(!is_on_drive(other), "{other}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_can_come_from_its_address() {
+        for (address, folder) in [
+            ("file:///C:/My%20Work/a%23b", r"C:\My Work\a#b"),
+            ("file:///D:/%DCbung%20100%25", r"D:\Übung 100%"),
+            ("", ""),
         ] {
-            assert_eq!(folder_from(none), None, "{none}");
+            assert_eq!(imp::folder_from(address), folder, "{address}");
         }
     }
 
