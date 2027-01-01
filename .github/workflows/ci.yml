@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     # main wird beim Release geprüft.
-    branches: ['noble/**']
+    branches-ignore: [main]
     paths-ignore: ['docs/**', '*.md']
   pull_request:
   workflow_dispatch:
@@ -15,9 +15,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Ein eigener Branch mit Pull Request ist durch den Push schon geprüft. Nur Forks brauchen einen Lauf.
 jobs:
   ui:
     name: Oberfläche
+    if: &once github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,6 +37,7 @@ jobs:
 
   core:
     name: Logik
+    if: *once
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -48,6 +51,7 @@ jobs:
 
   windows:
     name: Windows
+    if: *once
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
