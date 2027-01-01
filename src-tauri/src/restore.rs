@@ -56,7 +56,7 @@ impl Change {
             Self::Taskbar => ("Taskleiste", "Taskbar"),
             Self::NightLight => ("Bildschirmfarben", "Screen colours"),
             Self::Autostart => ("Start mit Windows", "Start with Windows"),
-            Self::Hosts => ("Gesperrte Webseiten", "Blocked websites"),
+            Self::Hosts => ("Websperre", "Site blocker"),
             Self::Microphones => ("Stumme Mikrofone", "Muted microphones"),
         }
     }

@@ -1,9 +1,9 @@
 ; Texts of our own steps. The installer has no other place for them.
 !macro NOBLE_TEXTS
   ${If} $LANGUAGE = 1031
-    StrCpy $1 "Nicht alles in Windows ließ sich zurücksetzen, zum Beispiel die gesperrten Webseiten. Dafür fragt Windows nach Administratorrechten.$\r$\n$\r$\nWiederholen: noch einmal versuchen$\r$\nIgnorieren: trotzdem entfernen"
+    StrCpy $1 "Nicht alles in Windows ließ sich zurücksetzen, zum Beispiel die Websperre und ihr Programm unter „Programme“. Dafür fragt Windows nach Administratorrechten.$\r$\n$\r$\nWiederholen: noch einmal versuchen$\r$\nIgnorieren: trotzdem entfernen"
   ${Else}
-    StrCpy $1 "Not everything in Windows could be put back, for example the blocked websites. Windows asks for administrator rights for them.$\r$\n$\r$\nRetry: try again$\r$\nIgnore: remove anyway"
+    StrCpy $1 "Not everything in Windows could be put back, for example the site blocker and its program in “Program Files”. Windows asks for administrator rights for it.$\r$\n$\r$\nRetry: try again$\r$\nIgnore: remove anyway"
   ${EndIf}
 !macroend
 
@@ -14,9 +14,10 @@
   ${EndIf}
 !macroend
 
-; Puts mouse pointer, power plan, taskbar, startup entry and hosts file back
-; before the files are removed. Also ends the running app. Notes and other data
-; stay unless the user ticks the box of the uninstaller.
+; Puts mouse pointer, power plan, taskbar, startup entry and hosts file back and
+; takes the helper of the site blocker away, before the files are removed. Also
+; ends the running app. Notes, settings and other data stay unless the user ticks
+; the box of the uninstaller.
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
     Push $0
@@ -24,7 +25,7 @@
     !insertmacro NOBLE_TEXTS
     ${Do}
       ClearErrors
-      ExecWait '"$INSTDIR\nobledesktop.exe" --restore' $0
+      ExecWait '"$INSTDIR\nobledesktop.exe" --restore --keep-settings' $0
       ${If} ${Errors}
       ${OrIf} $0 = 0
       ${OrIf} ${Silent}

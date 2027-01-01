@@ -4,6 +4,7 @@
 //! as it is, including line endings, a byte order mark and a missing line break at the end.
 
 use crate::{CoreError, Result};
+use std::collections::HashSet;
 use std::ops::Range;
 
 const BEGIN: &str = "# >>> NobleDesktop";
@@ -180,6 +181,7 @@ impl Parsed {
         let mut rest = String::with_capacity(body.len());
         let mut position = None;
         let mut domains = Vec::new();
+        let mut known = HashSet::new();
         let mut section = 0..0;
         for (i, line) in lines.iter().enumerate() {
             let text = line.trim();
@@ -187,7 +189,7 @@ impl Parsed {
                 position.get_or_insert(rest.len());
                 section = section_after(&lines, i);
             } else if let Some(domain) = own_entry(text).filter(|_| section.contains(&i)) {
-                if !domains.contains(&domain) {
+                if known.insert(domain.clone()) {
                     domains.push(domain);
                 }
             } else if text != END {
@@ -430,6 +432,16 @@ mod tests {
         let merged = apply_block(&file, &list(&["y.org"]));
         assert_eq!(merged.matches(BEGIN).count(), 1);
         assert!(merged.starts_with("a\n# >>> NobleDesktop\n0.0.0.0 y.org\n"));
+    }
+
+    /// Takes minutes when every entry is compared with every other.
+    #[test]
+    fn huge_files_are_read_in_one_go() {
+        let entries: String = (0..100_000).map(|i| format!("0.0.0.0 a{i}.example.com\n")).collect();
+        let file = format!("{BEGIN}\n{entries}{END}\n");
+        assert_eq!(blocked_domains(&file).len(), 100_000);
+        assert_eq!(apply_block(&file, &[]), "");
+        assert_eq!(apply_block(&format!("{BEGIN}\n").repeat(100_000), &[]), "");
     }
 
     #[test]

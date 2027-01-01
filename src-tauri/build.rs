@@ -1,3 +1,9 @@
+use std::path::Path;
+use std::process::Command;
+use std::{env, fs};
+
+use sha2::{Digest, Sha256};
+
 /// Every command the UI may call. Listing them here makes Tauri deny everything
 /// that no capability allows, so remote pages such as WhatsApp reach none of them.
 const COMMANDS: &[&str] = &[
@@ -167,12 +173,73 @@ const COMMANDS: &[&str] = &[
 
 fn main() {
     println!("cargo:rerun-if-changed=windows/app.manifest");
-    // Checksum of the helper for the site blocker that is packed with the app.
-    println!("cargo:rustc-env=NOBLE_HOSTS_SHA256=");
+    // The app starts the helper only when it has this checksum. Empty outside of Windows.
+    println!("cargo:rustc-env=NOBLE_HOSTS_SHA256={}", build_helper());
     let windows = tauri_build::WindowsAttributes::new().app_manifest(include_str!("windows/app.manifest"));
     let commands = tauri_build::AppManifest::new().commands(COMMANDS);
     let attributes = tauri_build::Attributes::new().app_manifest(commands).windows_attributes(windows);
     if let Err(error) = tauri_build::try_build(attributes) {
         panic!("{error:#}");
     }
+}
+
+/// Where the installer takes the helper from, see `tauri.windows.conf.json`.
+const HELPER: &str = "gen/helper/nobledesktop-hosts.exe";
+
+/// Builds the helper of the site blocker, puts it where the installer takes it from, and returns its
+/// SHA-256. A certificate for the setup would have to sign it here, before its checksum is made.
+fn build_helper() -> String {
+    for source in [
+        "../crates/noble-hosts",
+        "../crates/noble-core/src/hosts.rs",
+        "../Cargo.toml",
+        "../Cargo.lock",
+    ] {
+        println!("cargo:rerun-if-changed={source}");
+    }
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return String::new();
+    }
+    let triple = env::var("TARGET").expect("cargo sets TARGET");
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    // Debug and release builds of the app share this folder, so both get the same file.
+    let target = workspace.join("target/hosts-helper");
+    let mut cargo = Command::new(env::var_os("CARGO").expect("cargo sets CARGO"));
+    cargo
+        .args(["build", "--release", "--locked", "-p", "noble-hosts", "--bin", "nobledesktop-hosts"])
+        .args(["--target", &triple])
+        .arg("--target-dir")
+        .arg(&target)
+        .current_dir(&workspace)
+        // Cargo locks this folder. With the one of the app, both would wait for each other.
+        .env("CARGO_BUILD_BUILD_DIR", &target)
+        // The program must not need files that Windows does not have, and as few DLLs as possible.
+        .env(
+            "CARGO_ENCODED_RUSTFLAGS",
+            "-Ctarget-feature=+crt-static\x1f--cfg=windows_slim_errors",
+        )
+        .env("CARGO_PROFILE_RELEASE_PANIC", "abort")
+        .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "s");
+    // Left over from the build around this one, for example from clippy.
+    for name in [
+        "RUSTC_WORKSPACE_WRAPPER",
+        "RUSTC_WRAPPER",
+        "RUSTFLAGS",
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+    ] {
+        cargo.env_remove(name);
+    }
+    let status = cargo.status().expect("cargo cannot be started");
+    assert!(status.success(), "the helper of the site blocker cannot be built");
+
+    let built = target.join(&triple).join("release/nobledesktop-hosts.exe");
+    let program = fs::read(&built).unwrap_or_else(|error| panic!("{}: {error}", built.display()));
+    // An unchanged file keeps its time, otherwise the next build would start all over.
+    if fs::read(HELPER).ok().as_ref() != Some(&program) {
+        fs::create_dir_all("gen/helper")
+            .and_then(|()| fs::write(HELPER, &program))
+            .expect("gen/helper cannot be written");
+    }
+    Sha256::digest(&program).iter().map(|byte| format!("{byte:02x}")).collect()
 }

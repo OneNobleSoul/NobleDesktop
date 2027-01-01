@@ -118,6 +118,7 @@ pub(crate) use imp::shell_start;
 mod imp {
     use super::display_text;
     use crate::audio::ComGuard;
+    use crate::folders::system_dir;
     use crate::{Result, WinError};
     use std::collections::HashSet;
     use std::ffi::{c_void, OsString};
@@ -263,8 +264,14 @@ mod imp {
         let _com = ComGuard::new(COINIT_APARTMENTTHREADED)?;
         let file = HSTRING::from(program.as_os_str());
         let parameters = HSTRING::from(args);
-        // The folder of the program, so a DLL in our working directory is never picked up.
-        let directory = HSTRING::from(program.parent().unwrap_or(program).as_os_str());
+        // Never our own working directory, a DLL there could be picked up. The user can write to most
+        // folders of programs, so one with administrator rights starts in System32.
+        let directory = if as_admin {
+            system_dir()?
+        } else {
+            program.parent().unwrap_or(program).to_owned()
+        };
+        let directory = HSTRING::from(directory.as_os_str());
         let mut info = SHELLEXECUTEINFOW {
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
             fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
