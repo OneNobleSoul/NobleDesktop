@@ -6,21 +6,22 @@
   import ClipboardSettings from './ClipboardSettings.svelte';
   import Messages from './Messages.svelte';
   import Recording from './Recording.svelte';
+  import ScreenText from './ScreenText.svelte';
   import Shelf from './Shelf.svelte';
 
   const t = translator({
     title: ['Aufnahme und Ablage', 'Capture and shelf'],
     lead: ['Festhalten, was du gleich wieder brauchst.', 'Hold on to what you will need again in a moment.'],
-    record: ['Bildschirmaufnahme', 'Screen recording'], clipboard: ['Zwischenablage', 'Clipboard'], shelf: ['Dateiablage', 'File shelf'], messages: ['Nachrichten', 'Messages'],
+    record: ['Bildschirmaufnahme', 'Screen recording'], text: ['Text vom Bildschirm', 'Text from the screen'], clipboard: ['Zwischenablage', 'Clipboard'], shelf: ['Dateiablage', 'File shelf'], messages: ['Nachrichten', 'Messages'],
   });
-  const tabs = $derived((['record', 'clipboard', 'shelf', 'messages'] as const).map((id) => ({ id, label: t(id) })));
+  const tabs = $derived((['record', 'text', 'clipboard', 'shelf', 'messages'] as const).map((id) => ({ id, label: t(id) })));
   const tab = $derived(openTab('capture', tabs));
 </script>
 
 <Page title={t('title')} lead={t('lead')}>
   <Tabs page="capture" label={t('title')} {tabs} current={tab} />
   <div class="body">
-    {#if tab === 'record'}<Recording />{:else if tab === 'clipboard'}<ClipboardSettings />{:else if tab === 'shelf'}<Shelf />{:else}<Messages />{/if}
+    {#if tab === 'record'}<Recording />{:else if tab === 'text'}<ScreenText />{:else if tab === 'clipboard'}<ClipboardSettings />{:else if tab === 'shelf'}<Shelf />{:else}<Messages />{/if}
   </div>
 </Page>
 

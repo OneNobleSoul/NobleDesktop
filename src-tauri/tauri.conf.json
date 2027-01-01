@@ -19,10 +19,10 @@
         "font-src": "'self' data:",
         "img-src": "'self' data: blob: media: http://media.localhost",
         "media-src": "'self' blob: media: http://media.localhost",
-        "connect-src": "ipc: http://ipc.localhost https://api.open-meteo.com https://geocoding-api.open-meteo.com https://lrclib.net",
+        "connect-src": "'self' ipc: http://ipc.localhost https://api.open-meteo.com https://geocoding-api.open-meteo.com https://lrclib.net",
         "object-src": "'none'",
         "base-uri": "'none'",
-        "frame-src": "'none'"
+        "frame-src": "http://widget.w0.localhost http://widget.w1.localhost http://widget.w2.localhost http://widget.w3.localhost http://widget.w4.localhost http://widget.w5.localhost http://widget.w6.localhost http://widget.w7.localhost http://widget.w8.localhost http://widget.w9.localhost http://widget.w10.localhost http://widget.w11.localhost http://widget.w12.localhost http://widget.w13.localhost http://widget.w14.localhost http://widget.w15.localhost http://widget.w16.localhost http://widget.w17.localhost http://widget.w18.localhost http://widget.w19.localhost http://widget.w20.localhost http://widget.w21.localhost http://widget.w22.localhost http://widget.w23.localhost http://widget.w24.localhost http://widget.w25.localhost http://widget.w26.localhost http://widget.w27.localhost http://widget.w28.localhost http://widget.w29.localhost http://widget.w30.localhost http://widget.w31.localhost"
       },
       "capabilities": [
         "main"

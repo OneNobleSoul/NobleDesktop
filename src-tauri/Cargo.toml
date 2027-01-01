@@ -9,9 +9,11 @@ repository.workspace = true
 default-run = "nobledesktop"
 
 [build-dependencies]
+sha2.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+noble-backup.workspace = true
 noble-core.workspace = true
 noble-image.workspace = true
 noble-win.workspace = true

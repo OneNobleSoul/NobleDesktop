@@ -97,7 +97,7 @@ pub fn undo(journal: &Mutex<Journal>, change: Change) -> Result<()> {
         Change::Taskbar => noble_win::taskbar::show(original.as_bool().unwrap_or(false))?,
         Change::NightLight => noble_win::display::set_gamma(None)?,
         Change::Autostart => noble_win::autostart::disable()?,
-        Change::Hosts => noble_win::elevated::apply_hosts(&[])?,
+        Change::Hosts => crate::blocker::remove()?,
         // Keeps the ones in the journal that cannot be reached.
         Change::Microphones => return mute::end(journal),
     }
@@ -131,22 +131,26 @@ pub fn switch_off(settings: &mut Settings) {
     settings.startup.autostart = false;
 }
 
-/// `--restore` without a user interface. Returns the exit code.
-pub fn run_headless(data: PathBuf) -> i32 {
+/// `--restore` without a user interface. With `keep_settings` the app will change Windows again at its
+/// next start. Returns the exit code.
+pub fn run_headless(data: PathBuf, keep_settings: bool) -> i32 {
     // Two processes must not work with the same files, and a running app would hide the taskbar again.
     if !crate::app::end_running() {
         eprintln!("NobleDesktop is still running");
         return 1;
     }
-    let errors = restore_offline(&data).unwrap_or_else(|error| vec![error]);
+    let errors = restore_offline(&data, keep_settings).unwrap_or_else(|error| vec![error]);
     for error in &errors {
         eprintln!("{error}");
     }
     i32::from(!errors.is_empty())
 }
 
-fn restore_offline(data: &Path) -> Result<Vec<AppError>> {
+fn restore_offline(data: &Path, keep_settings: bool) -> Result<Vec<AppError>> {
     let (_, mut errors) = undo_all(&Mutex::new(Journal::open(data)?));
+    if keep_settings {
+        return Ok(errors);
+    }
     let mut settings = SettingsStore::open(data)?;
     let mut next = settings.get().clone();
     switch_off(&mut next);

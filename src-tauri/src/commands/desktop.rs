@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use noble_core::workspaces;
 use noble_win::apps::StartApp;
 use noble_win::appwindows::AppWindow;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -36,14 +37,18 @@ pub async fn apps_list() -> Result<Vec<StartApp>> {
 }
 
 #[tauri::command]
-pub async fn app_launch(target: String) -> Result<()> {
+pub async fn app_launch(app: AppHandle, target: String) -> Result<()> {
+    if let Some(id) = workspaces::id_of(&target) {
+        return crate::workspaces::start(&app, id);
+    }
     blocking(move || Ok(noble_win::apps::launch(&target)?)).await
 }
 
-/// The dock draws icons at up to 80 px and grows them, so 128 px stays sharp.
+/// The dock draws icons at up to 80 px and grows them, so 128 px stays sharp. The UI has an own
+/// picture for workspaces.
 #[tauri::command]
 pub async fn app_icon(target: String) -> Result<String> {
-    if target.is_empty() || (!target.starts_with("shell:") && !Path::new(&target).exists()) {
+    if target.is_empty() || workspaces::id_of(&target).is_some() || (!target.starts_with("shell:") && !Path::new(&target).exists()) {
         return Ok(String::new());
     }
     blocking(move || {

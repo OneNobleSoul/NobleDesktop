@@ -6,6 +6,7 @@
 
 use crate::model::*;
 use crate::schedule::{format_hhmm, parse_hhmm};
+use crate::workspaces;
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
@@ -26,6 +27,9 @@ const MAX_PATH: usize = 32_767;
 const MAX_URL: usize = 4096;
 const MAX_WIDGET_CONFIG_BYTES: usize = 16 * 1024;
 const MAX_MONITOR: u32 = 15;
+/// Longest language tag of Windows that means anything here.
+const MAX_LANGUAGE: usize = 35;
+const MAX_REMIND_MIN: u32 = 120;
 const WIDGET_SIZE: RangeInclusive<f32> = 40.0..=4000.0;
 
 /// Clamps and repairs everything in the settings. Running it twice changes nothing more.
@@ -56,6 +60,8 @@ pub fn sanitize_settings(settings: &mut Settings) {
     clear_relative_path(&mut settings.downloads.folder);
     settings.files.folders.retain(|folder| is_absolute_path(folder));
     settings.files.folders.truncate(MAX_FOLDERS);
+    sanitize_language(&mut settings.screen_text.language);
+    settings.calendar.remind_min = settings.calendar.remind_min.min(MAX_REMIND_MIN);
 }
 
 /// The part a look controls. Also used for look files from other people.
@@ -163,7 +169,7 @@ fn sanitize_performance(performance: &mut Performance) {
 }
 
 fn sanitize_pinned(pinned: &mut Vec<PinnedApp>) {
-    pinned.retain(|app| is_launch_target(&app.target));
+    pinned.retain(|app| is_launch_target(&app.target) || workspaces::id_of(&app.target).is_some());
     pinned.truncate(MAX_PINNED);
     let mut used = HashSet::new();
     for app in pinned {
@@ -229,18 +235,31 @@ fn sanitize_hotkeys(settings: &mut Settings) {
                 .hotkeys
                 .get(action)
                 .map(|keys| keys.trim())
-                .filter(|keys| is_accelerator(keys));
+                .filter(|keys| keys.is_empty() || is_accelerator(keys));
             (action.to_owned(), keys.unwrap_or(default).to_owned())
         })
         .collect();
 }
 
-fn is_accelerator(keys: &str) -> bool {
-    keys.len() <= MAX_HOTKEY && keys.bytes().all(|b| b.is_ascii_graphic())
+/// A combination with Ctrl, Alt or Super, or one of the keys F1 to F24. Anything else would take a
+/// key away from all programs. Same rule as `hotkeyProblem` in
+/// `ui/src/views/hub/pages/settings/hotkeys.ts`.
+pub fn is_accelerator(keys: &str) -> bool {
+    let is_modifier = |part: &str| ["Ctrl", "Alt", "Super"].iter().any(|name| part.eq_ignore_ascii_case(name));
+    let fits = keys.len() <= MAX_HOTKEY && keys.bytes().all(|b| b.is_ascii_graphic());
+    fits && (keys.split('+').any(is_modifier) || (1..=24).any(|number| keys == format!("F{number}")))
+}
+
+/// A tag such as `de-DE`, or empty for the languages of Windows.
+fn sanitize_language(tag: &mut String) {
+    *tag = tag.trim().to_owned();
+    if tag.len() > MAX_LANGUAGE || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        tag.clear();
+    }
 }
 
 /// `.exe` and `.lnk` files with a full path, or an entry of the Windows apps folder.
-fn is_launch_target(target: &str) -> bool {
+pub(crate) fn is_launch_target(target: &str) -> bool {
     let lower = target.to_ascii_lowercase();
     match lower.strip_prefix(r"shell:appsfolder\") {
         Some(app) => !app.is_empty() && target.len() <= MAX_PATH && !target.chars().any(char::is_control),
@@ -254,7 +273,7 @@ pub fn is_id(text: &str) -> bool {
 }
 
 /// `[a-z0-9-]{1,48}`, look ids are file names as well.
-fn is_look_id(text: &str) -> bool {
+pub(crate) fn is_look_id(text: &str) -> bool {
     (1..=48).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
@@ -283,7 +302,7 @@ pub fn is_https_url(url: &str) -> bool {
 
 /// Splits an address into its lowercase scheme and the host with port. Refuses backslashes,
 /// spaces and `user@host`, because they are used to disguise where an address leads.
-fn split_url(url: &str) -> Option<(String, &str)> {
+pub(crate) fn split_url(url: &str) -> Option<(String, &str)> {
     if url.len() > MAX_URL || url.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\\') {
         return None;
     }
@@ -292,7 +311,7 @@ fn split_url(url: &str) -> Option<(String, &str)> {
     (!authority.contains('@')).then(|| (scheme.to_ascii_lowercase(), authority))
 }
 
-fn is_host(authority: &str) -> bool {
+pub(crate) fn is_host(authority: &str) -> bool {
     if let Some(rest) = authority.strip_prefix('[') {
         return rest
             .split_once(']')
@@ -313,7 +332,7 @@ fn is_port(text: &str) -> bool {
 }
 
 /// Removes characters that are invisible or reverse the reading direction and cuts long texts.
-fn clean_text(text: &mut String, max_chars: usize) {
+pub(crate) fn clean_text(text: &mut String, max_chars: usize) {
     let hidden = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     *text = text.chars().filter(|&c| !hidden(c)).take(max_chars).collect();
 }
@@ -362,7 +381,7 @@ fn clear_relative_path(path: &mut String) {
 }
 
 /// Returns `id`, or `fallback` when it is invalid, with a number added when it is already taken.
-fn unique_id(used: &mut HashSet<String>, id: &str, fallback: &str) -> String {
+pub(crate) fn unique_id(used: &mut HashSet<String>, id: &str, fallback: &str) -> String {
     let base = if is_id(id) { id } else { fallback };
     let mut candidate = base.to_owned();
     let mut number = 2;
@@ -503,6 +522,7 @@ mod tests {
             s.hotkeys.insert("focus".into(), " Ctrl+Alt+P ".into());
             s.hotkeys.insert("mixer".into(), String::new());
             s.hotkeys.insert("shelf".into(), "Ctrl+Ö\n".into());
+            s.hotkeys.insert("quick".into(), "C".into());
             s.hotkeys.insert("formatDisk".into(), "Ctrl+F".into());
         });
         assert_eq!(s.modules.len(), Settings::default().modules.len());
@@ -512,6 +532,32 @@ mod tests {
         assert_eq!(s.hotkeys["focus"], "Ctrl+Alt+P");
         assert_eq!(s.hotkeys["mixer"], "", "empty switches a hotkey off");
         assert_eq!(s.hotkeys["shelf"], "Ctrl+Alt+S");
+        assert_eq!(s.hotkeys["quick"], "Ctrl+Alt+C", "a letter alone belongs to the other programs");
+    }
+
+    #[test]
+    fn hotkeys_need_a_modifier_or_a_function_key() {
+        for keys in ["Ctrl+Alt+G", "alt+X", "Super+Shift+Space", "Shift+Ctrl+1", "F1", "F24"] {
+            assert!(is_accelerator(keys), "{keys}");
+        }
+        let long = format!("Ctrl+{}", "A".repeat(MAX_HOTKEY));
+        for keys in [
+            "", "A", "Space", "Shift+A", "Shift+F5", "F0", "F25", "F+5", "f5 ", "Ctrl + A", "Ctrl+Ä", &long,
+        ] {
+            assert!(!is_accelerator(keys), "{keys}");
+        }
+    }
+
+    #[test]
+    fn language_and_time_of_reminders_are_checked() {
+        let language = |tag: &str| sanitized(|s| s.screen_text.language = tag.into()).screen_text.language;
+        assert_eq!(language(" de-DE "), "de-DE");
+        assert_eq!(language("zh-Hant-TW"), "zh-Hant-TW");
+        for bad in ["de_DE", "../de", "de DE", "dé", &"a".repeat(MAX_LANGUAGE + 1)] {
+            assert_eq!(language(bad), "", "{bad}");
+        }
+        assert_eq!(sanitized(|s| s.calendar.remind_min = 0).calendar.remind_min, 0, "0 reminds of none");
+        assert_eq!(sanitized(|s| s.calendar.remind_min = 999).calendar.remind_min, 120);
     }
 
     #[test]
@@ -691,6 +737,7 @@ mod tests {
             r"\\server\share\tool.exe",
             r"C:\Start\App.lnk",
             r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+            "workspace:00ff00ff00ff00ff",
         ];
         let bad = [
             "",
@@ -700,6 +747,8 @@ mod tests {
             r"shell:AppsFolder\",
             "https://example.com/a.exe",
             "C:\\a\n.exe",
+            "workspace:",
+            r"workspace:..\x",
         ];
         let s = sanitized(|s| s.dock.pinned = good.iter().chain(&bad).map(|t| pin(t)).collect());
         let targets: Vec<_> = s.dock.pinned.iter().map(|p| p.target.as_str()).collect();

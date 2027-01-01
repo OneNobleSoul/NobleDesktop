@@ -19,7 +19,7 @@ use tauri::{AppHandle, Emitter, Listener, Manager};
 
 use crate::error::{AppError, Result};
 use crate::log::log;
-use crate::services::notify;
+use crate::services::notify_private;
 use crate::state::{lock, now_ms, AppState};
 use crate::windows::{enabled, is_focused, HUB};
 use run::{fetch, has_ffmpeg, probe, remove_leftovers, Failure, Programs, Step, Task};
@@ -352,5 +352,10 @@ fn tell_outside(app: &AppHandle, title: &str, is_done: bool) {
         (false, true) => "Download hat nicht geklappt",
         (false, false) => "Download did not work",
     };
-    notify(app, heading, title, false);
+    let neutral = if is_done {
+        ("Ein Download ist fertig", "A download is finished")
+    } else {
+        ("Ein Download hat nicht geklappt", "A download did not work")
+    };
+    notify_private(app, heading, title, neutral, false);
 }

@@ -3,16 +3,21 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use noble_core::model::Settings;
 use tauri::{AppHandle, Manager, RunEvent, Window, WindowEvent};
 
 use crate::cli::{self, Request};
+use crate::commands::backup::with_here;
+use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, AppState};
 use crate::worker::Worker;
-use crate::{actions, commands, downloads, hotkeys, media, messages, services, sync, tray, windows, worker};
+use crate::{
+    actions, commands, crashes, discreet, downloads, guests, hotkeys, media, messages, services, sync, tray, update, windows, worker,
+};
 
 pub const IDENTIFIER: &str = "io.github.onenoblesoul.nobledesktop";
 
@@ -48,6 +53,7 @@ pub fn run(request: Request) -> tauri::Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, media::serve)
+        .register_asynchronous_uri_scheme_protocol(guests::SCHEME, guests::serve)
         .invoke_handler(commands::handler())
         .setup(move |app| {
             if first == Request::Quit {
@@ -64,6 +70,7 @@ pub fn run(request: Request) -> tauri::Result<()> {
             if matches!(event, WindowEvent::Destroyed) {
                 let state = window.state::<AppState>();
                 lock(&state.hits).remove(window.label());
+                lock(&state.titles).remove(window.label());
                 if window.label() == "overlay-0" {
                     lock(&state.runtime).can_speak = false;
                 }
@@ -116,12 +123,24 @@ pub fn hub_stays(app: &AppHandle) {
     windows::open_hub(app, None, None);
 }
 
-fn setup(app: &AppHandle, request: Request) -> Result<(), Box<dyn std::error::Error>> {
+fn setup(app: &AppHandle, request: Request) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let data = data_dir();
     std::fs::create_dir_all(&data)?;
     crate::log::open(&data);
     crate::log::catch_panics();
-    app.manage(AppState::open(&data)?);
+    log!(
+        "NobleDesktop {} starts on Windows build {}",
+        env!("CARGO_PKG_VERSION"),
+        noble_win::system::os_build()
+    );
+    crashes::begin(&data);
+    // An import exchanges the files below, so it has to come before anything opens one of them.
+    let imported = with_here(app, |here| noble_backup::finish(&data, here));
+    let was_imported = imported.is_some();
+    let opened = AppState::open(&data)?;
+    *lock(&opened.imported) = imported;
+    update::cleanup(&opened.paths);
+    app.manage(opened);
     app.manage(Worker::start(app.clone()));
     let state = app.state::<AppState>();
     // Left over from a crash: these belong to a running session only.
@@ -132,22 +151,35 @@ fn setup(app: &AppHandle, request: Request) -> Result<(), Box<dyn std::error::Er
     }
     sync::adopt_autostart(&state);
     let settings = state.settings();
+    // Before the first window, which others could see otherwise.
+    discreet::adopt(app);
     tray::create(app)?;
     sync::apply(app, None, &settings);
     services::start(app);
     messages::delete_marked(app);
+    tauri::async_runtime::spawn_blocking(move || noble_backup::tidy(&data, SystemTime::now()));
     let handle = app.clone();
     // The installer waits for this, so there is no time to ask the user.
     noble_win::instance::announce(IDENTIFIER, move || {
         close_hub(&handle);
         handle.exit(0);
     });
-    match request {
-        Request::Autostart => {}
-        Request::Open(None) if settings.onboarded && settings.startup.start_hidden => {}
-        other => actions::run(app, other),
+    if was_imported {
+        // The app was started again with the request from before the import, which is done already.
+        windows::open_hub(app, Some("settings".into()), Some("restore".into()));
+    } else if !starts_hidden(&request, &settings) {
+        actions::run(app, request);
     }
     Ok(())
+}
+
+/// Whether the start shows no window of its own accord.
+fn starts_hidden(request: &Request, settings: &Settings) -> bool {
+    match request {
+        Request::Autostart => true,
+        Request::Open(None) => settings.onboarded && settings.startup.start_hidden,
+        _ => false,
+    }
 }
 
 /// Ends the app as soon as the hub has saved its open work. When something would be lost, the hub
@@ -159,6 +191,42 @@ pub fn quit(app: &AppHandle) {
             app.exit(0);
         }
     });
+}
+
+/// Makes sure that nothing gets lost when the app ends now. Closes the hub. Errors: `a recording is
+/// running`, `the hub has unsaved work`.
+pub fn ready_to_restart(app: &AppHandle) -> Result<()> {
+    if !lock(&app.state::<AppState>().recordings).is_empty() {
+        return Err(AppError::msg("a recording is running"));
+    }
+    if !close_hub(app) {
+        return Err(AppError::msg("the hub has unsaved work"));
+    }
+    Ok(())
+}
+
+/// Does the last thing before the app ends, for example starting a setup, once the hub has closed. Errors
+/// are those of [`ready_to_restart`] and of `step`. When `step` fails, nobody is left to show the error, so
+/// the companion tells about it and the hub opens again. Must not run on the main thread.
+pub fn close_for(app: &AppHandle, step: impl FnOnce() -> Result<()>) -> Result<()> {
+    ready_to_restart(app)?;
+    step().inspect_err(|error| {
+        log!("not restarted: {error}");
+        let text = if tray::is_german(&app.state::<AppState>().settings()) {
+            "Das hat nicht geklappt. Es bleibt alles, wie es war."
+        } else {
+            "That did not work. Everything stays as it was."
+        };
+        services::say(app, text.into());
+        windows::open_hub(app, None, None);
+    })
+}
+
+/// Starts the app again after [`close_for`].
+pub fn restart_after(app: &AppHandle, step: impl FnOnce() -> Result<()>) -> Result<()> {
+    close_for(app, step)?;
+    app.request_restart();
+    Ok(())
 }
 
 /// Closes the hub like its button does. Returns false when it stays because of [`hub_stays`].
@@ -202,6 +270,27 @@ fn leave(app: &AppHandle) {
     if let Err(error) = state.save_clips() {
         log!("clipboard: {error}");
     }
+    log!("NobleDesktop ends");
+    crashes::end(&state.paths.data);
     // Last, because Windows waits only a few seconds when it shuts down.
     downloads::leave(app, Duration::from_secs(2));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_plain_start_can_be_hidden() {
+        let mut settings = Settings::default();
+        settings.startup.start_hidden = true;
+        assert!(!starts_hidden(&Request::Open(None), &settings), "the introduction comes first");
+        settings.onboarded = true;
+        assert!(starts_hidden(&Request::Open(None), &settings));
+        assert!(!starts_hidden(&Request::Open(Some("about".into())), &settings));
+        assert!(!starts_hidden(&Request::NextLook, &settings));
+        settings.startup.start_hidden = false;
+        assert!(!starts_hidden(&Request::Open(None), &settings));
+        assert!(starts_hidden(&Request::Autostart, &settings));
+    }
 }

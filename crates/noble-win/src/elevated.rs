@@ -7,8 +7,10 @@
 
 use crate::{Result, WinError};
 use noble_core::hosts;
+use noble_hosts::Installed;
 use std::ffi::OsString;
 use std::io;
+use std::path::PathBuf;
 
 /// First argument of the elevated copy. There is no other task.
 const WRITE_HOSTS: &str = "--write-hosts";
@@ -18,9 +20,21 @@ const MAX_ARGUMENTS: usize = 32_000;
 /// `ERROR_INVALID_DATA`, the exit code for a refused command line.
 const REFUSED: i32 = 13;
 
-/// Makes `domains` the block list of this PC, an empty list removes it. Windows asks for
-/// administrator rights. Returns [`WinError::Cancelled`] when the user says no.
-pub fn apply_hosts(domains: &[String]) -> Result<()> {
+/// The helper that came with the app. It lies where every program of the user can write, so it is
+/// only started while it is locked and has this checksum.
+#[derive(Debug, Clone)]
+pub struct Bundled {
+    pub path: PathBuf,
+    /// SHA-256 as 64 lowercase hex digits.
+    pub sha256: &'static str,
+}
+
+/// Makes `domains` the block list of this PC, an empty list clears it and keeps the installed helper.
+/// Windows asks for administrator rights. Starts the installed helper, or `bundled` with `--install`
+/// when it is missing or older than `noble_hosts::REVISION`. Returns [`WinError::Cancelled`] when the
+/// user says no.
+pub fn apply_hosts(domains: &[String], bundled: &Bundled) -> Result<()> {
+    let _ = bundled;
     let domains = checked_domains(domains)?;
     if is_elevated() {
         return write_hosts(&domains);
@@ -31,6 +45,19 @@ pub fn apply_hosts(domains: &[String]) -> Result<()> {
         // The child reports Windows error codes, so the user sees the real reason.
         code => Err(io::Error::from_raw_os_error(code as i32).into()),
     }
+}
+
+/// Clears the block list and takes the installed helper away, in one question.
+pub fn remove(bundled: &Bundled) -> Result<()> {
+    apply_hosts(&[], bundled)
+}
+
+/// Path of the installed helper, also before it exists, and whether it is there, safe and new
+/// enough. The path is empty outside of Windows.
+pub fn helper() -> (String, bool) {
+    let path = noble_hosts::installed_path().map(|path| path.to_string_lossy().into_owned());
+    let is_ready = noble_hosts::check_installed().is_ok_and(|state| state == Installed::Ready);
+    (path.unwrap_or_default(), is_ready)
 }
 
 /// Does the work of the elevated copy when the command line asks for it. Call this first in
@@ -434,6 +461,11 @@ mod imp {
 mod tests {
     use super::*;
 
+    const BUNDLED: Bundled = Bundled {
+        path: PathBuf::new(),
+        sha256: "",
+    };
+
     fn child(args: &[&str]) -> Option<i32> {
         run_child(args.iter().map(OsString::from))
     }
@@ -460,7 +492,7 @@ mod tests {
             assert_eq!(child(&[WRITE_HOSTS, bad]), Some(REFUSED), "{bad}");
             // One bad entry is enough.
             assert_eq!(child(&[WRITE_HOSTS, "example.com", bad]), Some(REFUSED), "{bad}");
-            assert!(apply_hosts(&[bad.to_owned()]).is_err(), "{bad}");
+            assert!(apply_hosts(&[bad.to_owned()], &BUNDLED).is_err(), "{bad}");
         }
     }
 

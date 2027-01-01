@@ -23,6 +23,8 @@
     nextLook: ['Nächster Look', 'Next look'], nextLookHint: ['Durch deine Looks blättern', 'Flip through your looks'],
     quick: ['Schnelleinstellungen', 'Quick settings'], quickHint: ['WLAN, Helligkeit, Ton und Ausschalten', 'Wi-Fi, brightness, sound and power'],
     board: ['Pinnwand', 'Board'], boardHint: ['Bilder sammeln und zeichnen', 'Collect pictures and draw'],
+    discreet: ['Diskret', 'Discreet mode'], discreetHint: ['Nimmt NobleDesktop aus Aufnahmen und geteilten Bildschirmen heraus', 'Leaves NobleDesktop out of recordings and shared screens'],
+    screenText: ['Text vom Bildschirm', 'Text from the screen'], screenTextHint: ['Rahmen ziehen, Text ist kopiert', 'Drag a frame and the text is copied'],
     hideAll: ['Alles ausblenden', 'Hide everything'], hideAllHint: ['Nimmt NobleDesktop vom Bildschirm und bringt die Taskleiste zurück. Nochmal drücken holt es wieder.', 'Takes NobleDesktop off the screen and brings the taskbar back. Press again to restore it.'],
     record: ['Tasten drücken', 'Press keys'], unset: ['Nicht belegt', 'Not set'], change: ['{name}: Kürzel ändern', '{name}: change hotkey'], clear: ['{name}: Kürzel entfernen', '{name}: remove hotkey'],
     modifier: ['Nimm Strg oder Alt dazu, sonst fehlt dir die Taste beim Schreiben.', 'Add Ctrl or Alt, otherwise you lose the key for typing.'],
@@ -33,7 +35,7 @@
   });
 
   const hint = (id: HotkeyAction) => t(id === 'palette' && enabled('files') ? 'paletteFiles' : `${id}Hint`);
-  const actions: HotkeyAction[] = ['palette', 'clipboard', 'shelf', 'mixer', 'focus', 'nextLook', 'hideAll', 'quick', 'board'];
+  const actions: HotkeyAction[] = ['palette', 'clipboard', 'shelf', 'mixer', 'focus', 'nextLook', 'hideAll', 'quick', 'board', 'discreet', 'screenText'];
   const keys = $derived(app.settings.hotkeys);
   let recording = $state<HotkeyAction | null>(null);
   let message = $state('');

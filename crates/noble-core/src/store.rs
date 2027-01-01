@@ -58,7 +58,7 @@ fn swap_in(temp: &Path, path: &Path) -> io::Result<()> {
 
 /// Repeats a step that was refused. On Windows virus scanners and the search index keep fresh files
 /// open for a moment, which makes renaming them fail.
-fn retry<T>(mut step: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub fn retry<T>(mut step: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     const SHARING_VIOLATION: i32 = 32;
     for _ in 0..5 {
         match step() {
@@ -988,6 +988,8 @@ mod tests {
         let old = hotkeys(br#"{"hotkeys": {"focus": "Ctrl+Alt+B", "hideAll": "Ctrl+Alt+H"}}"#);
         assert_eq!((old["focus"].as_str(), old["board"].as_str()), ("Ctrl+Alt+B", ""));
         assert_eq!(old["quick"], "Ctrl+Alt+C", "nobody else uses it");
+        let taken = hotkeys(br#"{"hotkeys": {"mixer": "Ctrl+Alt+G", "board": "Ctrl+Alt+X"}}"#);
+        assert_eq!((taken["discreet"].as_str(), taken["screenText"].as_str()), ("", ""));
         assert_eq!(hotkeys(b"{}"), Settings::default().hotkeys);
     }
 

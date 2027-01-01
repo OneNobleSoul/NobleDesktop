@@ -18,6 +18,7 @@ pub enum SettingsPage {
     Display,
     Notifications,
     PrivacyNotifications,
+    Language,
 }
 
 #[tauri::command]
@@ -54,6 +55,7 @@ pub async fn open_windows_settings(page: SettingsPage) -> Result<()> {
         SettingsPage::Display => "display",
         SettingsPage::Notifications => "notifications",
         SettingsPage::PrivacyNotifications => "privacy-notifications",
+        SettingsPage::Language => "regionlanguage",
     };
     blocking(move || Ok(noble_win::apps::open_settings(name)?)).await
 }

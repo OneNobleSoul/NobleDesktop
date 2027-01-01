@@ -1,20 +1,22 @@
 //! Global keyboard shortcuts.
 
 use noble_core::model::{ModuleId, Settings};
+use noble_core::workspaces::Workspace;
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-use crate::actions;
 use crate::log::log;
 use crate::state::{lock, AppState};
 use crate::windows::enabled;
+use crate::{actions, workspaces};
 
 /// Releases all shortcuts, for example while the user records a new one.
 pub fn pause(app: &AppHandle) {
     on_main_thread(app, release);
 }
 
-/// Replaces all registered shortcuts. The companion tells about combinations taken by other programs.
+/// Replaces all registered shortcuts, also those of the workspaces. The companion tells about combinations
+/// taken by other programs.
 pub fn register(app: &AppHandle, settings: &Settings) {
     let settings = settings.clone();
     on_main_thread(app, move |app| replace(app, &settings));
@@ -38,15 +40,10 @@ fn release(app: &AppHandle) {
 fn replace(app: &AppHandle, settings: &Settings) {
     release(app);
     let mut taken = Vec::new();
-    let shortcuts = app.global_shortcut();
-    for (action, keys) in &settings.hotkeys {
-        if keys.is_empty() || !available(settings, action) {
-            continue;
-        }
-        let name = action.clone();
-        let result = shortcuts.on_shortcut(keys.as_str(), move |app, _, event| {
+    let mut add = |keys: &str, job: Box<dyn Fn(&AppHandle) + Send + Sync>| {
+        let result = app.global_shortcut().on_shortcut(keys, move |app, _, event| {
             if event.state == ShortcutState::Pressed {
-                actions::hotkey(app, &name);
+                job(app);
             }
         });
         if let Err(error) = result {
@@ -57,11 +54,42 @@ fn replace(app: &AppHandle, settings: &Settings) {
                 format!("{keys} is already used by another program.")
             };
             crate::services::say(app, text);
-            taken.push(keys.clone());
+            taken.push(keys.to_owned());
         }
+    };
+    for (action, keys) in &settings.hotkeys {
+        if !keys.is_empty() && available(settings, action) {
+            let action = action.clone();
+            add(keys, Box::new(move |app| actions::hotkey(app, &action)));
+        }
+    }
+    for (id, keys) in of_workspaces(settings, workspaces::list(app)) {
+        add(&keys, Box::new(move |app| actions::start_workspace(app, &id)));
     }
     let _ = app.emit("hotkeys:taken", &taken);
     lock(&app.state::<AppState>().runtime).taken_hotkeys = taken;
+}
+
+/// Id and combination of every workspace that may be started with one. It has to be confirmed, and a
+/// combination stays with the action or the workspace that has it already.
+fn of_workspaces(settings: &Settings, workspaces: Vec<Workspace>) -> Vec<(String, String)> {
+    if !enabled(settings, ModuleId::Workspaces) {
+        return Vec::new();
+    }
+    // The same combination can be written in several ways.
+    let mut used: Vec<Shortcut> = settings.hotkeys.values().filter_map(|keys| keys.parse().ok()).collect();
+    let is_free = |workspace: &Workspace| match workspace.hotkey.parse::<Shortcut>() {
+        Ok(shortcut) if workspace.confirmed && !used.contains(&shortcut) => {
+            used.push(shortcut);
+            true
+        }
+        _ => false,
+    };
+    workspaces
+        .into_iter()
+        .filter(is_free)
+        .map(|workspace| (workspace.id, workspace.hotkey))
+        .collect()
 }
 
 fn available(settings: &Settings, action: &str) -> bool {
@@ -73,5 +101,40 @@ fn available(settings: &Settings, action: &str) -> bool {
         "quick" => enabled(settings, ModuleId::Quick),
         "board" => enabled(settings, ModuleId::Board),
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspaces_take_what_is_left() {
+        let workspace = |id: &str, hotkey: &str, confirmed| Workspace {
+            id: id.into(),
+            hotkey: hotkey.into(),
+            confirmed,
+            ..Workspace::default()
+        };
+        let all = || {
+            vec![
+                workspace("a", "Ctrl+Alt+1", true),
+                workspace("b", "Alt+Ctrl+1", true),
+                workspace("c", "Ctrl+Alt+2", false),
+                workspace("d", "", true),
+                workspace("e", "nonsense", true),
+                workspace("f", "Alt+Ctrl+Space", true),
+                workspace("g", "Ctrl+Alt+3", true),
+            ]
+        };
+        let mut settings = Settings::default();
+        let pair = |id: &str, keys: &str| (id.to_owned(), keys.to_owned());
+        assert_eq!(
+            of_workspaces(&settings, all()),
+            [pair("a", "Ctrl+Alt+1"), pair("g", "Ctrl+Alt+3")],
+            "twice, unconfirmed, empty, unreadable and the one of the palette"
+        );
+        settings.modules.insert(ModuleId::Workspaces, false);
+        assert!(of_workspaces(&settings, all()).is_empty());
     }
 }

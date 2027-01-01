@@ -1,6 +1,7 @@
 <script lang="ts">
   import Search from '@lucide/svelte/icons/search';
   import { local, translator } from '$lib/state/i18n.svelte';
+  import { update, watchUpdate } from '$lib/state/update.svelte';
   import { pages, type PageGroup } from './pages';
   import { hub, open } from './state/hub.svelte';
 
@@ -11,8 +12,11 @@
     style: ['Aussehen', 'Appearance'],
     daily: ['Alltag', 'Every day'],
     system: ['Dein PC', 'Your PC'],
+    update: ['Update verfügbar', 'Update available'],
   });
   const groups = ['style', 'daily', 'system'] as const;
+
+  $effect(watchUpdate);
 
   function step(e: KeyboardEvent): void {
     const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
@@ -30,6 +34,7 @@
     <button type="button" class="link" aria-current={hub.page === p.id ? 'page' : undefined} onclick={() => open(p.id)}>
       <p.icon />
       <span>{local(p.name)}</span>
+      {#if p.id === 'about' && update.version}<i role="img" aria-label={t('update')} title={t('update')}></i>{/if}
     </button>
   {/each}
 {/snippet}
@@ -58,17 +63,18 @@
   h2 { padding: 0 10px 4px; font-size: 12px; color: rgb(var(--text-rgb) / 0.66); }
   button { display: flex; align-items: center; gap: 11px; border: 0; border-radius: var(--r-small); background: transparent; text-align: left; }
   button :global(svg) { flex: none; width: 17px; height: 17px; stroke-width: 1.9; }
-  .link { height: 32px; padding: 0 10px; font-weight: 550; transition: background 0.15s; }
+  .link { position: relative; height: 32px; padding: 0 10px; font-weight: 550; transition: background 0.15s; }
   .link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .link:hover { background: var(--hover); }
   .link[aria-current] { background: rgb(var(--accent-rgb) / 0.2); font-weight: 700; }
   .link[aria-current] :global(svg) { color: var(--accent); }
+  i { position: absolute; top: 5px; left: 22px; width: 9px; height: 9px; border: 1px solid var(--bg); border-radius: 5px; background: var(--accent); }
   .search { height: 34px; margin: 0 12px 0 2px; padding: 0 10px; background: rgb(var(--bg-rgb) / 0.4); box-shadow: inset 0 0 0 1px var(--line); color: rgb(var(--text-rgb) / 0.8); }
   .search:hover { background: rgb(var(--bg-rgb) / 0.6); color: var(--text); }
   kbd { margin-left: auto; font: inherit; font-size: 12px; opacity: 0.75; }
   @media (max-height: 800px) {
     .scroll { gap: 8px; }
-    .link { height: 29px; }
+    .link { height: 28px; }
     h2 { padding-bottom: 1px; }
   }
 </style>

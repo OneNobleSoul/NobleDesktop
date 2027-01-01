@@ -1,11 +1,12 @@
 // Collects everything the palette can find. Loaded fresh each time the palette opens.
 import Wrench from '@lucide/svelte/icons/wrench';
 import { call, type Commands, type Result } from '$lib/ipc';
-import { app } from '$lib/state/app.svelte';
+import { app, enabled } from '$lib/state/app.svelte';
 import { local } from '$lib/state/i18n.svelte';
 import { live } from '$lib/tools/live';
 import { toolbox, type Tool } from '$lib/tools/toolbox';
-import type { AppWindow, FocusState, Look, StartApp, TurboState } from '$lib/types';
+import type { Appointment, AppWindow, DiscreetState, FocusState, Look, StartApp, TurboState, Workspace } from '$lib/types';
+import { addDays, isoDay } from '$lib/widgets/data/calendar';
 import { pages } from '../../hub/pages';
 import { actions } from './actions';
 import type { PaletteItem } from './items';
@@ -16,6 +17,9 @@ export class Sources {
   private looks = $state.raw<Look[]>([]);
   private focus = $state.raw<FocusState | null>(null);
   private turbo = $state.raw<TurboState | null>(null);
+  private discreet = $state.raw<DiscreetState | null>(null);
+  private workspaces = $state.raw<Workspace[]>([]);
+  private appointments = $state.raw<Appointment[]>([]);
 
   /** Resolves when programs, windows and looks were loaded once. Never rejects. */
   settled: Promise<unknown> = Promise.resolve();
@@ -32,9 +36,16 @@ export class Sources {
       load('windows_list', call('windows_list'), (v) => this.setWindows(v)),
       load('list_looks', call('list_looks'), (v) => this.setLooks(v)),
     ]);
+    if (enabled('calendar')) {
+      const today = new Date();
+      // Late in the evening the next one can be tomorrow.
+      void load('calendar_events', call('calendar_events', { from: isoDay(today), to: isoDay(addDays(today, 2)) }), (v) => this.setAppointments(v));
+    }
     const stops = [
       live('focus', () => call('focus_state'), (v) => this.setFocus(v)),
       live('turbo', () => call('turbo_state'), (v) => this.setTurbo(v)),
+      live('discreet', () => call('discreet_state'), (v) => this.setDiscreet(v)),
+      live('workspaces', () => call('workspaces_list'), (v) => this.setWorkspaces(v)),
     ];
     return () => stops.forEach((stop) => stop());
   }
@@ -54,13 +65,22 @@ export class Sources {
   private setTurbo(v: TurboState): void {
     this.turbo = v;
   }
+  private setDiscreet(v: DiscreetState): void {
+    this.discreet = v;
+  }
+  private setWorkspaces(v: Workspace[]): void {
+    this.workspaces = v;
+  }
+  private setAppointments(v: Appointment[]): void {
+    this.appointments = v;
+  }
 
   readonly items: PaletteItem[] = $derived([
     ...this.windows.map((w): PaletteItem => ({
       id: `window:${w.exe}`, kind: 'window', name: w.title || w.process, detail: w.process.replace(/\.exe$/i, ''), icon: { app: w.exe }, run: () => call('window_activate', { hwnd: w.hwnd }),
     })),
     ...this.apps.map((a): PaletteItem => ({ id: `app:${a.id}`, kind: 'app', name: a.name, icon: { app: a.target }, run: () => call('app_launch', { target: a.target }) })),
-    ...actions({ focus: this.focus, turbo: this.turbo, looks: this.looks }),
+    ...actions({ focus: this.focus, turbo: this.turbo, looks: this.looks, discreet: this.discreet, workspaces: this.workspaces, appointments: this.appointments }),
     ...this.looks.map((l): PaletteItem => ({
       id: `look:${l.id}`, kind: 'look', name: local(l.name), detail: local(l.description), icon: { look: l.appearance.palette }, changesLook: true,
       run: () => call('apply_look', { id: l.id, keep: [] }),

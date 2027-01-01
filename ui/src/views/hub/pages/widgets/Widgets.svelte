@@ -15,6 +15,7 @@
   import Empty from '../../parts/Empty.svelte';
   import Section from '../../parts/Section.svelte';
   import StylePage from '../../parts/StylePage.svelte';
+  import GuestSection from './GuestSection.svelte';
   import { putBack } from './undo';
   import WidgetRow from './WidgetRow.svelte';
   import WidgetThumb from './WidgetThumb.svelte';
@@ -93,6 +94,7 @@
       {/each}
     </div>
   </Section>
+  <GuestSection />
 </StylePage>
 
 <style>

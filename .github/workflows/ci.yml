@@ -46,14 +46,14 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
-      - run: cargo clippy -p noble-core --all-targets -- -D warnings
-      - run: cargo test -p noble-core
+      - run: cargo clippy -p noble-core -p noble-backup -p noble-hosts --all-targets -- -D warnings
+      - run: cargo test -p noble-core -p noble-backup -p noble-hosts
 
   windows:
     name: Windows
     if: *once
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,13 +67,44 @@ jobs:
       - run: npm run build
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
+      # Fehlt die Sprache, prüft der Test der Texterkennung nur die Meldung darüber.
+      - name: Sprache für die Texterkennung
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          function Installed { Get-WindowsCapability -Online -Name 'Language.OCR*' | Where-Object State -eq 'Installed' }
+          try {
+            if (-not (Installed)) {
+              $job = Start-Job { Add-WindowsCapability -Online -Name 'Language.OCR~~~en-US~0.0.1.0' }
+              $null = Wait-Job $job -Timeout 600
+              Receive-Job $job
+            }
+            $languages = @(Installed)
+            $languages | ForEach-Object { $_.Name }
+          } catch { "$_" }
+          if ($languages) { 'NOBLE_OCR=1' >> $env:GITHUB_ENV }
+          else { '::warning::Keine Sprache für die Texterkennung. Ob sie Text richtig liest, ist in diesem Lauf nicht geprüft.' }
+      # Ein neuer Test läuft hier mit, wenn sein Name reads_the_real oder on_real_windows enthält.
       - name: Tests, die ein echtes Windows brauchen
         if: ${{ !cancelled() }}
-        run: cargo test -p noble-win -- --ignored --nocapture --test-threads=1 reads_the_real the_hidden_taskbar_slides_out lists_the_start_menu icon_has_the_requested_size
+        run: cargo test -p noble-win -- --ignored --nocapture --test-threads=1 reads_the_real on_real_windows the_hidden_taskbar_slides_out lists_the_start_menu icon_has_the_requested_size
+      - name: Tests der App, die ein echtes Windows brauchen
+        if: ${{ !cancelled() }}
+        run: cargo test -p nobledesktop -p noble-hosts -- --ignored --nocapture --test-threads=1 reads_the_real on_real_windows
       - run: node tools/licenses.mjs --check
       # Also after a failed test, so one run shows as much as possible.
       - run: npm run tauri build
         if: ${{ !cancelled() }}
+      # Der Schlüssel entsteht für diesen Lauf und signiert nie ein Release.
+      - name: Signatur des Setups prüfen
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cp target/release/bundle/nsis/*-setup.exe "$RUNNER_TEMP/setup.exe"
+          npx tauri signer generate --ci --write-keys "$RUNNER_TEMP/throwaway.key"
+          npx tauri signer sign --private-key-path "$RUNNER_TEMP/throwaway.key" --password '' --app-version "$(node -p "require('./package.json').version")" "$RUNNER_TEMP/setup.exe"
+          export NOBLE_SETUP="$RUNNER_TEMP/setup.exe" NOBLE_KEY="$RUNNER_TEMP/throwaway.key.pub"
+          cargo test -p noble-core release_signature -- --ignored --nocapture
       # A full storage says nothing about the code, so it does not fail the build.
       - id: installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -100,3 +131,16 @@ jobs:
         if: ${{ !cancelled() && (steps.installer.outcome == 'failure' || steps.smoke.outcome == 'failure') }}
         shell: pwsh
         run: ./tools/log-files.ps1 smoke/*.jpg, target/release/bundle/nsis/*-setup.exe
+
+  # Vor Build 22621 braucht Windows einen anderen Weg, damit Fenster in Aufnahmen fehlen. Hier läuft 20348.
+  older-windows:
+    name: Älteres Windows
+    if: *once
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test -p noble-win excluded_from_capture

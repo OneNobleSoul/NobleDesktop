@@ -73,7 +73,7 @@ pub fn apply(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
     if changed(&|o| o.hotkeys != new.hotkeys || o.modules != new.modules) {
         hotkeys::register(app, new);
     }
-    if changed(&|o| o.language != new.language || o.active_look != new.active_look) {
+    if changed(&|o| o.language != new.language || o.active_look != new.active_look || o.modules != new.modules) {
         tray::rebuild(app);
     }
     if changed(&|o| {
@@ -82,6 +82,9 @@ pub fn apply(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
             || o.weather != new.weather
     }) {
         worker::queue(app, services::apply_night_light);
+    }
+    if changed(&|o| o.discreet != new.discreet) {
+        worker::queue(app, crate::discreet::refresh);
     }
     if changed(&|o| o.dock != new.dock || o.appearance.dock != new.appearance.dock) {
         crate::dock::layout(app);

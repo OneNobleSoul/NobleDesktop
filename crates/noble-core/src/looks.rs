@@ -110,10 +110,10 @@ fn sanitize(appearance: &mut Appearance) {
 }
 
 /// The id becomes a file name, so the allowed characters are also the protection against path traversal.
-fn check_id(id: &str) -> Result<()> {
+pub(crate) fn check_id(id: &str) -> Result<()> {
     let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
     if !(1..=MAX_ID).contains(&id.len()) || !id.bytes().all(allowed) {
-        return invalid("the id of a look needs 1 to 48 characters from a-z, 0-9 and -");
+        return invalid("the id needs 1 to 48 characters from a-z, 0-9 and -");
     }
     let numbered_device = id.len() == 4 && (id.starts_with("com") || id.starts_with("lpt")) && id.as_bytes()[3].is_ascii_digit();
     if RESERVED_NAMES.contains(&id) || numbered_device {
@@ -122,7 +122,7 @@ fn check_id(id: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_text(field: &str, text: &LocalText, min: usize, max: usize) -> Result<()> {
+pub(crate) fn check_text(field: &str, text: &LocalText, min: usize, max: usize) -> Result<()> {
     match text {
         LocalText::Plain(text) => check_string(field, text, min, max),
         LocalText::Localized { de, en } => {
@@ -132,7 +132,7 @@ fn check_text(field: &str, text: &LocalText, min: usize, max: usize) -> Result<(
     }
 }
 
-fn check_string(field: &str, text: &str, min: usize, max: usize) -> Result<()> {
+pub(crate) fn check_string(field: &str, text: &str, min: usize, max: usize) -> Result<()> {
     let length = text.trim().chars().count();
     if length < min || text.chars().count() > max {
         return invalid(&format!("{field} needs {min} to {max} characters"));
@@ -151,21 +151,33 @@ fn invalid<T>(message: &str) -> Result<T> {
 ///
 /// This is more than tidiness: opening `\\server\share\x.png` sends the user's Windows login to that server.
 fn remove_local_files(appearance: &mut Appearance) {
+    map_files(appearance, &mut |_| None);
+}
+
+/// Start of the references a backup has instead of paths, see [`map_files`].
+pub const BACKUP_PREFIX: &str = "backup:";
+
+/// Gives every reference to a file in an appearance another text: the path of the wallpaper and all
+/// texts in the options of widgets that are a path or start with [`BACKUP_PREFIX`]. `None` clears
+/// it, and a wallpaper without its picture falls back to the scene.
+pub fn map_files(appearance: &mut Appearance, map: &mut dyn FnMut(&str) -> Option<String>) {
     let wallpaper = &mut appearance.wallpaper;
-    if matches!(wallpaper.kind, WallpaperKind::Image | WallpaperKind::Video) {
+    if !wallpaper.path.is_empty() {
+        wallpaper.path = map(&wallpaper.path).unwrap_or_default();
+    }
+    if wallpaper.path.is_empty() && matches!(wallpaper.kind, WallpaperKind::Image | WallpaperKind::Video) {
         wallpaper.kind = WallpaperKind::Scene;
     }
-    wallpaper.path.clear();
     for widget in &mut appearance.widgets {
-        widget.config.values_mut().for_each(clear_paths);
+        widget.config.values_mut().for_each(|value| map_texts(value, map));
     }
 }
 
-fn clear_paths(value: &mut Value) {
+fn map_texts(value: &mut Value, map: &mut dyn FnMut(&str) -> Option<String>) {
     match value {
-        Value::String(text) if is_file_reference(text) => text.clear(),
-        Value::Array(items) => items.iter_mut().for_each(clear_paths),
-        Value::Object(fields) => fields.values_mut().for_each(clear_paths),
+        Value::String(text) if is_file_reference(text) || text.starts_with(BACKUP_PREFIX) => *text = map(text).unwrap_or_default(),
+        Value::Array(items) => items.iter_mut().for_each(|item| map_texts(item, map)),
+        Value::Object(fields) => fields.values_mut().for_each(|field| map_texts(field, map)),
         _ => {}
     }
 }
@@ -448,6 +460,37 @@ mod tests {
                 "text": "A: milk", "url": "https://example.com", "size": 3
             })
         );
+    }
+
+    #[test]
+    fn files_get_other_names() {
+        let config = json!({
+            "image": "D:\\dog.png", "list": ["backup:media/0123456789abcdef.png"], "text": "A: milk"
+        });
+        let mut appearance = Appearance {
+            widgets: vec![WidgetInstance {
+                config: config.as_object().unwrap().clone(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        appearance.wallpaper.kind = WallpaperKind::Video;
+        appearance.wallpaper.path = "C:\\cat.mp4".into();
+
+        let mut seen = vec![];
+        map_files(&mut appearance, &mut |file| {
+            seen.push(file.to_owned());
+            (!file.starts_with("D:")).then(|| format!("{BACKUP_PREFIX}{}", seen.len()))
+        });
+        assert_eq!(seen, ["C:\\cat.mp4", "D:\\dog.png", "backup:media/0123456789abcdef.png"]);
+        assert_eq!(appearance.wallpaper.kind, WallpaperKind::Video);
+        assert_eq!(appearance.wallpaper.path, "backup:1");
+        let config = Value::Object(appearance.widgets[0].config.clone());
+        assert_eq!(config, json!({ "image": "", "list": ["backup:3"], "text": "A: milk" }));
+
+        map_files(&mut appearance, &mut |_| None);
+        assert_eq!(appearance.wallpaper.kind, WallpaperKind::Scene, "no picture is left");
+        map_files(&mut appearance, &mut |file| panic!("{file} is still there"));
     }
 
     #[test]

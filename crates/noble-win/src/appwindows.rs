@@ -3,10 +3,9 @@
 //! Window handles travel as `isize`, because the UI stores them as plain numbers. Every
 //! function checks a handle before it is used, since the window can be gone by then.
 
-use crate::monitors::Monitor;
-#[cfg(any(windows, test))]
-use crate::monitors::Rect;
+use crate::monitors::{Monitor, Rect};
 use crate::{Result, WinError};
+use noble_core::workspaces::WindowState;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -46,6 +45,17 @@ pub struct Foreground {
     pub title: String,
     pub process: String,
     pub exe: String,
+    pub pid: u32,
+}
+
+/// Where a window is and how it is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    pub state: WindowState,
+    /// The visible frame without its shadow. For a maximized or minimized window the place it goes back to.
+    pub rect: Rect,
+    /// False for splash screens and other windows without a border to drag.
+    pub resizable: bool,
     pub pid: u32,
 }
 
@@ -115,6 +125,28 @@ pub fn send_ctrl_w(hwnd: isize, expected_title: &str) -> Result<bool> {
 /// the focus. Windows drops the key press silently when the app runs as administrator.
 pub fn paste_into(hwnd: isize) -> Result<()> {
     imp::paste_into(hwnd)
+}
+
+/// Where a window is now.
+pub fn placement(hwnd: isize) -> Result<Placement> {
+    imp::placement(hwnd)
+}
+
+/// Puts the visible frame of a window at `rect` and then into `state`, without activating it. Does not
+/// wait for the program. [`WinError::Denied`] for a window of an administrator.
+pub fn place(hwnd: isize, state: WindowState, rect: Rect) -> Result<()> {
+    imp::place(hwnd, state, rect)
+}
+
+/// Windows of Explorer with the folder each one shows. Only folders on a drive.
+pub fn shown_folders() -> Vec<(isize, String)> {
+    imp::shown_folders()
+}
+
+/// File name of the program whose window is in front at a place of the screen. `None` above the
+/// desktop, and for windows that let clicks through.
+pub fn program_at(x: i32, y: i32) -> Option<String> {
+    imp::program_at(x, y)
 }
 
 /// File name of a running program, for example `notepad.exe`.
@@ -339,6 +371,22 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn placement(_: isize) -> Result<Placement> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn place(_: isize, _: WindowState, _: Rect) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn shown_folders() -> Vec<(isize, String)> {
+        Vec::new()
+    }
+
+    pub fn program_at(_: i32, _: i32) -> Option<String> {
+        None
+    }
+
     pub fn process_exe(_: u32) -> Option<PathBuf> {
         None
     }
@@ -347,6 +395,7 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use noble_core::CoreError;
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
     use std::thread::sleep;
@@ -503,6 +552,24 @@ mod imp {
         }
         sleep(FOCUS_SETTLE);
         press_ctrl(vk::V)
+    }
+
+    pub fn placement(hwnd: isize) -> Result<Placement> {
+        app_window(hwnd)?;
+        Err(CoreError::not_available().into())
+    }
+
+    pub fn place(hwnd: isize, _state: WindowState, _rect: Rect) -> Result<()> {
+        app_window(hwnd)?;
+        Err(CoreError::not_available().into())
+    }
+
+    pub fn shown_folders() -> Vec<(isize, String)> {
+        Vec::new()
+    }
+
+    pub fn program_at(_x: i32, _y: i32) -> Option<String> {
+        None
     }
 
     pub fn process_exe(pid: u32) -> Option<PathBuf> {

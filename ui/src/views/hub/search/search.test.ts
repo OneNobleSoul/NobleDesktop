@@ -16,7 +16,7 @@ describe('entries', () => {
       if (section) expect(code, `${page} ${section}`).toContain(`id="${section}"`);
     }
   });
-  it('has nine suggestions', () => expect(suggestions).toHaveLength(9));
+  it('has twelve suggestions', () => expect(suggestions).toHaveLength(12));
   it('covers every page', () => {
     for (const p of pages) expect(entries.some((e) => e.page === p.id)).toBe(true);
   });
@@ -35,6 +35,14 @@ describe('find', () => {
     ['Bilder sammeln und zeichnen', ['moodboard', 'zeichnen', 'bilder sammeln']],
     ['Widget hinzufügen', ['spruch', 'mondphase']],
     ['Insel am oberen Rand', ['insel']],
+    ['Kalender verbinden', ['google', 'ics', 'nextcloud']],
+    ['Arbeitsbereiche', ['arbeitsbereiche']],
+    ['Text vom Bildschirm kopieren', ['ocr', 'texterkennung']],
+    ['Diskret-Modus', ['diskret', 'bildschirm teilen']],
+    ['Sicherung erstellen und einspielen', ['sicherung', 'backup', 'umzug']],
+    ['Problem melden', ['problem', 'absturz']],
+    ['Nach Updates suchen', ['updates', 'neue version']],
+    ['Eigene Widgets', ['eigene widgets', 'noblewidget']],
   ])('finds %s first', (name, queries) => {
     for (const query of queries) expect(names(query)[0], query).toBe(name);
   });

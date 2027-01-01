@@ -8,18 +8,20 @@
     text: string;
     /** Undefined for a tile that does something once instead of switching. */
     on?: boolean;
+    /** It is on, but not the way it should be. */
+    warn?: boolean;
     disabled?: boolean;
     title?: string;
     onclick: () => void;
     /** The arrow at the end, also reached with a right click. */
     more?: { label: string; run: () => void };
   }
-  let { icon: Icon, name, text, on, disabled = false, title, onclick, more }: Props = $props();
+  let { icon: Icon, name, text, on, warn = false, disabled = false, title, onclick, more }: Props = $props();
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class={['tile', { on }]}
+  class={['tile', { on, warn }]}
   oncontextmenu={(e) => {
     e.preventDefault();
     more?.run();
@@ -38,6 +40,7 @@
   .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .tile:hover { background: var(--press); }
   .on, .on:hover { background: var(--accent); color: var(--on-accent); }
+  .warn, .warn:hover { background: #e39a1f; color: #1d1405; }
   button { border: 0; background: transparent; color: inherit; border-radius: inherit; }
   .main { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 0 0 12px; text-align: left; }
   .main:only-child { padding-right: 12px; }

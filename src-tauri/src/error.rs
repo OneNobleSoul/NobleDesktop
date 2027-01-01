@@ -11,6 +11,8 @@ pub enum AppError {
     #[error(transparent)]
     Win(#[from] noble_win::WinError),
     #[error(transparent)]
+    Backup(#[from] noble_backup::BackupError),
+    #[error(transparent)]
     Tauri(#[from] tauri::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),

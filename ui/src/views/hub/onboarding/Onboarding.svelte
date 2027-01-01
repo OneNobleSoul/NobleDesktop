@@ -29,6 +29,8 @@
 
   let step = $state(0);
   let picked = $state('');
+  /** On at first, and stored only at the end. */
+  let checkUpdates = $state(true);
   let busy = $state(false);
   let heading = $state<HTMLElement>();
   const look = $derived(library.looks.find((l) => l.id === picked) ?? library.looks[0]);
@@ -53,7 +55,7 @@
     const chosen = look;
     await flushSettings();
     if (chosen) await attempt(() => call('apply_look', { id: chosen.id, keep: [] }));
-    patch({ onboarded: true });
+    patch({ onboarded: true, startup: { checkUpdates } });
     await flushSettings();
     open('looks', { look: chosen?.id });
   }
@@ -68,7 +70,7 @@
       <div class="body">
         {#if step === 0}<Choices label={t('pick')} value={app.settings.language} options={languages} onchange={(language) => patch({ language })} />
         {:else if step === 1}<FirstLook looks={library.looks} picked={look?.id ?? ''} onpick={(id) => (picked = id)} />
-        {:else}<Running />{/if}
+        {:else}<Running bind:checkUpdates />{/if}
       </div>
       <footer>
         {#if step}<Button variant="ghost" disabled={busy} onclick={() => void go(step - 1)}>{t('back')}</Button>{/if}

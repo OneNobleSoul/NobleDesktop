@@ -56,6 +56,9 @@ pub fn start(app: &AppHandle) {
     crate::files::start(app);
     crate::boards::start(app);
     crate::downloads::start(app);
+    crate::calendar::start(app);
+    crate::discreet::start(app);
+    crate::update::start(app);
 }
 
 // Pointer ---------------------------------------------------------------------
@@ -233,6 +236,7 @@ impl Desktop {
             }
             self.pauses(app, &settings);
             self.health(app, &settings);
+            crate::discreet::check(app);
         }
         Duration::from_millis(if roams { 100 } else { 500 })
     }
@@ -313,13 +317,19 @@ impl Desktop {
     /// Notices new monitors, a restarted Explorer and a taskbar that came back on its own.
     fn health(&mut self, app: &AppHandle, settings: &Settings) {
         // The island moves when a dock at the top edge starts to hide itself or gets larger icons.
-        let hash = hash_json(&(windows::monitors(app), windows::island_offset(settings)));
+        let monitors = windows::monitors(app);
+        let hash = hash_json(&(&monitors, windows::island_offset(settings)));
         let monitors_changed = std::mem::replace(&mut self.monitors_hash, hash) != hash;
+        if monitors_changed {
+            let sizes: Vec<String> = monitors.iter().map(|m| format!("{}x{}@{}", m.width, m.height, m.scale)).collect();
+            log!("monitors: {}", sizes.join(" "));
+        }
+        // One that discreet mode keeps hidden never got its place and is not lost.
         let detached = cfg!(windows)
             && app.webview_windows().iter().any(|(label, window)| {
                 let hwnd = handle(window);
                 (label.starts_with("wallpaper-") && !noble_win::desktop::is_attached(hwnd))
-                    || (label.starts_with("desk-") && !noble_win::desktop::is_desk_window(hwnd))
+                    || (label.starts_with("desk-") && !noble_win::desktop::is_desk_window(hwnd) && crate::discreet::guard(window).is_ok())
             });
         // When Explorer ends it takes these windows along.
         let missing = cfg!(windows)
@@ -330,6 +340,9 @@ impl Desktop {
         // A new taskbar means that Explorer was restarted. It has forgotten the edge of the dock.
         let taskbar = noble_win::taskbar::id();
         let restarted = taskbar != 0 && ![0, taskbar].contains(&std::mem::replace(&mut self.taskbar, taskbar));
+        if restarted {
+            log!("the Explorer was restarted");
+        }
         let lost = (detached || missing) && self.repaired.is_none_or(|at| at.elapsed() > Duration::from_secs(3));
         if lost {
             self.repaired = Some(Instant::now());
@@ -478,6 +491,22 @@ fn guard(app: &AppHandle, settings: &Settings) {
     }
 }
 
+/// Like [`notify`] for a text that belongs to the user alone. Windows shows it on the screen for everybody,
+/// so during discreet mode it only gets the neutral text, in German or English.
+pub fn notify_private(app: &AppHandle, title: &str, body: &str, neutral: (&str, &str), sound: bool) {
+    let german = crate::tray::is_german(&app.state::<AppState>().settings());
+    let (title, body) = told(crate::discreet::wanted(), german, (title, body), neutral);
+    notify(app, title, body, sound);
+}
+
+fn told<'a>(discreet: bool, german: bool, real: (&'a str, &'a str), neutral: (&'a str, &'a str)) -> (&'a str, &'a str) {
+    match (discreet, german) {
+        (false, _) => real,
+        (true, true) => ("NobleDesktop", neutral.0),
+        (true, false) => ("NobleDesktop", neutral.1),
+    }
+}
+
 pub fn notify(app: &AppHandle, title: &str, body: &str, sound: bool) {
     let mut builder = app.notification().builder().title(title).body(body);
     if sound {
@@ -562,7 +591,8 @@ fn reminders(app: &AppHandle) -> Result<()> {
     };
     let _ = app.emit("items", crate::commands::items::Changed { kind: "reminders" });
     for reminder in due {
-        notify(app, "NobleDesktop", &reminder.text, true);
+        let neutral = ("Eine Erinnerung ist fällig", "A reminder is due");
+        notify_private(app, "NobleDesktop", &reminder.text, neutral, true);
         let due = DueReminder {
             id: reminder.id,
             text: reminder.text,
@@ -695,7 +725,8 @@ fn clipboard(app: &AppHandle) {
     }
 }
 
-fn remember_clip(app: &AppHandle, event: ClipEvent) -> Result<()> {
+/// Adds something to the history unless the settings exclude it.
+pub(crate) fn remember_clip(app: &AppHandle, event: ClipEvent) -> Result<()> {
     let state = app.state::<AppState>();
     let settings = state.settings();
     if !enabled(&settings, ModuleId::Clipboard) {
@@ -792,6 +823,14 @@ mod tests {
         assert!(with(|now| now.playing = false));
         assert!(with(|now| now.title = "Leise".into()));
         assert!(with(|now| now.art = "data:".into()));
+    }
+
+    #[test]
+    fn others_see_only_the_neutral_text() {
+        let (real, neutral) = (("Zahnarzt", "Um 15 Uhr"), ("Ein Termin", "An appointment"));
+        assert_eq!(told(false, true, real, neutral), real);
+        assert_eq!(told(true, true, real, neutral), ("NobleDesktop", "Ein Termin"));
+        assert_eq!(told(true, false, real, neutral), ("NobleDesktop", "An appointment"));
     }
 
     #[test]

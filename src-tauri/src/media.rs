@@ -80,7 +80,8 @@ pub fn serve<R: Runtime>(context: UriSchemeContext<'_, R>, request: Request<Vec<
     });
 }
 
-fn failure(status: StatusCode) -> Response<Vec<u8>> {
+/// An empty answer.
+pub fn failure(status: StatusCode) -> Response<Vec<u8>> {
     let mut response = Response::new(Vec::new());
     *response.status_mut() = status;
     response

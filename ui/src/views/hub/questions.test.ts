@@ -2,9 +2,10 @@ import { flushSync, mount, unmount, type Component } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toasts } from '$lib/components/toast.svelte';
 import { defaultSettings } from '$lib/defaults';
-import { app } from '$lib/state/app.svelte';
+import { app, flushSettings } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
 import type { Env, InstalledApp, Look, Reminder, Settings, Task } from '$lib/types';
+import Onboarding from './onboarding/Onboarding.svelte';
 import Running from './onboarding/Running.svelte';
 import Apps from './pages/apps/Apps.svelte';
 import Messages from './pages/capture/Messages.svelte';
@@ -150,6 +151,24 @@ it('lets the user keep the pointer of Windows in the welcome', async () => {
   await show(Running);
   await press('Mauszeiger');
   expect(app.settings.modules.cursor).toBe(false);
+});
+
+it('asks for updates only after the end of the welcome, as the switch shows it', async () => {
+  // Changes of the tests before are still waiting.
+  await flushSettings();
+  backend.calls.length = 0;
+  app.settings = { ...german(), onboarded: false };
+  backend.answers.list_looks = () => [];
+  await show(Onboarding);
+  await press('Weiter');
+  await press('Weiter');
+  expect(button('Nach Updates suchen').getAttribute('aria-checked')).toBe('true');
+  await press('Nach Updates suchen');
+  await press('Nach Updates suchen');
+  expect(called('patch_settings')).toEqual([]);
+  await press('Desktop einrichten');
+  await settle();
+  expect(called('patch_settings')).toEqual([{ patch: { onboarded: true, startup: { checkUpdates: true } } }]);
 });
 
 describe('deleting', () => {
