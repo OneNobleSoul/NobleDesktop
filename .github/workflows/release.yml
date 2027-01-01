@@ -135,6 +135,16 @@ jobs:
           fi
           npx tauri signer sign --app-version "$VERSION" "release/$SETUP"
           gh release upload "v$VERSION" "release/$SETUP.sig"
+      # Passt der Schlüssel in der App nicht zu dem hier, könnte niemand dieses Update installieren.
+      - name: Signatur mit dem Schlüssel der App prüfen
+        env:
+          GH_TOKEN: ''
+        run: |
+          if [ ! -s src-tauri/update-key.pub ] || [ ! -e "release/$SETUP.sig" ]; then
+            echo "Ohne Schlüssel oder Signatur gibt es nichts zu prüfen."
+            exit 0
+          fi
+          NOBLE_SETUP="$PWD/release/$SETUP" NOBLE_VERSION="$VERSION" cargo test -p noble-core release_signature -- --ignored --nocapture
       - name: Veröffentlichen
         run: |
           gh release edit "v$VERSION" --draft=false --latest

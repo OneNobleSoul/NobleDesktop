@@ -19,10 +19,10 @@ body:
       placeholder: 0.1.0, Windows 11 24H2
     validations: { required: true }
   - type: textarea
-    id: log
+    id: report
     attributes:
-      label: Log
+      label: Bericht / Report
       description: |
-        `%APPDATA%\NobleDesktop\nobledesktop.log`. Bitte vorher auf private Dateipfade prüfen.
-        Please check it for private file paths first.
+        In NobleDesktop unter „Über NobleDesktop“, „Problem melden“. Lies den Text vorher durch, hier kann ihn jeder sehen.
+        In NobleDesktop under “About NobleDesktop”, “Report a problem”. Read the text first, everyone can see it here.
       render: text

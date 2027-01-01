@@ -31,7 +31,7 @@ export function updatesMock(emit: Emit, empty: boolean): Handlers<'update_state'
       go('checking');
       await later(null, 900);
       const problem = problems[mode];
-      if (!problem) state.checkedAt = Date.now();
+      if (!problem) Object.assign(state, { checkedAt: Date.now() }, hasNew ? found : {});
       go('idle');
       if (problem) throw new Error(problem);
       return { ...state };

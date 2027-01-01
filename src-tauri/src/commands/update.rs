@@ -13,7 +13,8 @@ pub async fn update_state(app: AppHandle) -> Result<UpdateState> {
 }
 
 #[tauri::command]
-pub async fn update_check(app: AppHandle) -> Result<UpdateState> {
+pub async fn update_check(app: AppHandle, window: WebviewWindow) -> Result<UpdateState> {
+    only_hub(&window)?;
     blocking(move || update::check(&app)).await
 }
 
