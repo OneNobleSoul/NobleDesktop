@@ -23,7 +23,7 @@ Get-FileHash .\NobleDesktop_*_x64-setup.exe -Algorithm SHA256
 ## Entfernen
 
 Über **Einstellungen > Apps**. Die Deinstallation beendet NobleDesktop und stellt vorher alles
-wieder her, was die App in Windows geändert hat: Mauszeiger, Taskleiste, Energieplan,
+wieder her, was die App in Windows geändert hat: Mauszeiger, Taskleiste, Desktop-Symbole, Energieplan,
 Bildschirmfarben, Autostart und die Sperrliste. Für die Sperrliste fragt Windows nach
 Administratorrechten.
 

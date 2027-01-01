@@ -37,7 +37,7 @@ beschädigt wird. Löschst du etwas, verschwindet es auch aus der Kopie. Entfern
 Nachrichtendienst, löscht die App auch seine Anmeldung auf diesem PC.
 
 Die Dateisuche merkt sich Namen, Größe und Datum nur im Arbeitsspeicher. Benachrichtigungen von Windows
-bleiben ebenfalls dort. Beides kommt in keine Datei.
+und die Namen auf deinem Desktop bleiben ebenfalls dort. Nichts davon kommt in eine Datei.
 
 DPAPI schützt vor anderen Benutzern und beim Kopieren der Datei. Programme, die unter deinem
 Konto laufen, können die Daten trotzdem lesen.
