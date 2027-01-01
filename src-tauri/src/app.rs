@@ -9,7 +9,7 @@ use noble_core::model::Settings;
 use tauri::{AppHandle, Manager, RunEvent, Window, WindowEvent};
 
 use crate::cli::{self, Request};
-use crate::commands::backup::with_here;
+use crate::commands::backup;
 use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::restore::{self, Change};
@@ -135,7 +135,7 @@ fn setup(app: &AppHandle, request: Request) -> std::result::Result<(), Box<dyn s
     );
     crashes::begin(&data);
     // An import exchanges the files below, so it has to come before anything opens one of them.
-    let imported = with_here(app, |here| noble_backup::finish(&data, here));
+    let imported = backup::finish_import(app, &data)?;
     let was_imported = imported.is_some();
     let opened = AppState::open(&data)?;
     *lock(&opened.imported) = imported;
@@ -193,12 +193,22 @@ pub fn quit(app: &AppHandle) {
     });
 }
 
-/// Makes sure that nothing gets lost when the app ends now. Closes the hub. Errors: `a recording is
-/// running`, `the hub has unsaved work`.
-pub fn ready_to_restart(app: &AppHandle) -> Result<()> {
+/// Whether something runs that would be lost when the app ends. Errors: `a recording is running`, `another
+/// backup is running`.
+pub fn nothing_runs(app: &AppHandle) -> Result<()> {
     if !lock(&app.state::<AppState>().recordings).is_empty() {
         return Err(AppError::msg("a recording is running"));
     }
+    if backup::is_writing(app) {
+        return Err(AppError::msg("another backup is running"));
+    }
+    Ok(())
+}
+
+/// Makes sure that nothing gets lost when the app ends now. Closes the hub. Errors: those of
+/// [`nothing_runs`], `the hub has unsaved work`.
+pub fn ready_to_restart(app: &AppHandle) -> Result<()> {
+    nothing_runs(app)?;
     if !close_hub(app) {
         return Err(AppError::msg("the hub has unsaved work"));
     }
@@ -252,6 +262,7 @@ fn leave(app: &AppHandle) {
     if DONE.swap(true, Ordering::Relaxed) {
         return;
     }
+    backup::stop(app);
     worker::drain(app, Duration::from_secs(3));
     let state = app.state::<AppState>();
     if let Some(dock) = app.get_webview_window(windows::DOCK) {

@@ -39,9 +39,10 @@ const fails = () => Promise.reject(new Error('no space (os error 112)'));
 const question = () => document.querySelector('dialog');
 const press = (label: string) => [...document.querySelectorAll('dialog button')].find((b) => b.textContent === label)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-// jsdom knows no dialogs.
+// jsdom knows no dialogs and no animations.
 HTMLDialogElement.prototype.showModal ??= () => {};
 HTMLDialogElement.prototype.close ??= () => {};
+Element.prototype.animate ??= () => ({ cancel() {} }) as unknown as Animation;
 
 beforeEach(() => {
   vi.useFakeTimers();

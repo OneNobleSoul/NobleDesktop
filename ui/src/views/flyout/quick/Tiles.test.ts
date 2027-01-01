@@ -13,7 +13,7 @@ vi.mock('$lib/ipc', async (original) => ({
   call: async (cmd: string, args?: unknown) => {
     if (args) backend.sent.push([cmd, args]);
     if (cmd in backend.answers) return backend.answers[cmd];
-    throw new Error('not available yet');
+    throw new Error('only available on Windows');
   },
   on: (event: string, handler: (value: never) => void) => (backend.handlers.set(event, handler), () => {}),
 }));

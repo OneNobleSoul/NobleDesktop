@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WorkspaceIcon from '$lib/tools/WorkspaceIcon.svelte';
   import { appIcon } from './icons';
 
   interface Props { name: string; target: string; size?: number }
@@ -10,11 +11,13 @@
 {#snippet letter()}<span class={['letter', `t${tint}`]} style:font-size="{size * 0.44}px">{name.trim().charAt(0).toUpperCase()}</span>{/snippet}
 
 <span class="app" style:width="{size}px" style:height="{size}px" aria-hidden="true">
-  {#await icon}
+  {#if target.startsWith('workspace:')}
+    <WorkspaceIcon {name} {size} />
+  {:else}{#await icon}
     {@render letter()}
   {:then src}
     {#if src}<img {src} alt="" />{:else}{@render letter()}{/if}
-  {/await}
+  {/await}{/if}
 </span>
 
 <style>

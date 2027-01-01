@@ -345,8 +345,10 @@ export type BackupNoteId =
   | 'paths' | 'hotkeys' | 'monitors' | 'pictures' | 'kept';
 /** `items` are at most 20 names, and can be empty. */
 export interface BackupNote { id: BackupNoteId; count: number; items: string[] }
-export interface BackupResult { ok: boolean; undone: boolean; parts: BackupPartInfo[]; notes: BackupNote[] }
-export interface BackupUndo { importedAt: number; bytes: number }
+/** `pending`: a file was in use, so nothing has changed and the next start tries again. */
+export interface BackupResult { ok: boolean; undone: boolean; pending: boolean; parts: BackupPartInfo[]; notes: BackupNote[] }
+/** `undone`: that import was taken back, so this is the state from before that. */
+export interface BackupUndo { importedAt: number; undone: boolean; bytes: number }
 export interface BackupState {
   parts: BackupPartInfo[];
   /** Last backup, 0 for never. */

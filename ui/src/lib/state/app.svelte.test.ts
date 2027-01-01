@@ -7,8 +7,8 @@ import { mergePatch } from '../util/merge';
 const backend = vi.hoisted(() => ({ call: vi.fn(), tell: undefined as ((settings: unknown) => void) | undefined }));
 vi.mock('../ipc', () => ({
   call: backend.call,
-  on: (_: string, handler: (settings: unknown) => void) => {
-    backend.tell = handler;
+  on: (event: string, handler: (settings: unknown) => void) => {
+    if (event === 'settings') backend.tell = handler;
     return () => {};
   },
 }));

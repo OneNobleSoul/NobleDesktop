@@ -164,7 +164,7 @@
   .editing > :is(.windows, .dock-layer) { opacity: 0; visibility: hidden; }
   .windows, .dock-layer { transition: opacity 0.2s, visibility 0.2s; }
   /* The overlay shows messages for all views. */
-  .desk :global(> .stack), .windows :global(.stack), .island :global(.toasts) { display: none; }
+  .desk :global(> .messages), .windows :global(.hub > .stack), .island :global(.toasts) { display: none; }
   .island { position: absolute; isolation: isolate; pointer-events: none; }
   .shortcuts { position: absolute; pointer-events: auto; }
   .flyout { position: absolute; pointer-events: none; }

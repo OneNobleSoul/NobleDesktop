@@ -249,7 +249,7 @@ impl AppState {
             recordings: Mutex::default(),
             files: Mutex::default(),
             workspaces: Mutex::new(Collection::open(data, "workspaces")?),
-            workspace_run: Mutex::default(),
+            workspace_run: Mutex::new(workspaces::Run::open(&paths)),
             calendars: Mutex::new(Calendars::open(&paths)),
             guests: Mutex::new(GuestStore::open(data)),
             guest_offer: Mutex::default(),

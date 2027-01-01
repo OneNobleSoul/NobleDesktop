@@ -48,13 +48,13 @@ pub fn run(app: &AppHandle, request: Request) {
             services::start_focus(app, mode, "");
         }
         Request::Turbo(on) => set_turbo(app, on, false),
-        Request::Discreet(on) => report("discreet mode", discreet::set(app, on)),
+        Request::Discreet(on) => discreet::request(app, on),
         Request::CopyText => copy_text(app),
         Request::Workspace(wanted) => match find_workspace(&workspaces::list(app), &wanted) {
             Some(workspace) => start_workspace(app, &workspace.id),
             None => {
                 log!("workspace: there is none with this name");
-                open_workspaces(app);
+                open_workspaces(app, None);
             }
         },
         Request::Flyout(id) => windows::toggle_flyout(app, id),
@@ -71,7 +71,7 @@ pub fn run(app: &AppHandle, request: Request) {
 
 /// Also ends a mode that a call has switched on.
 pub fn toggle_discreet(app: &AppHandle) {
-    report("discreet mode", discreet::set(app, !discreet::wanted()));
+    discreet::request(app, !discreet::wanted());
 }
 
 pub fn copy_text(app: &AppHandle) {
@@ -83,12 +83,16 @@ pub fn copy_text(app: &AppHandle) {
 pub fn start_workspace(app: &AppHandle, id: &str) {
     if let Err(error) = workspaces::start(app, id) {
         log!("workspace: {error}");
-        open_workspaces(app);
+        // Pressed twice, and the page would cover what is being set up.
+        if workspaces::state(app).running.is_empty() {
+            open_workspaces(app, Some(id));
+        }
     }
 }
 
-fn open_workspaces(app: &AppHandle) {
-    windows::open_hub(app, Some("workspaces".into()), None);
+/// With an id the page asks about this workspace, if it is not confirmed.
+fn open_workspaces(app: &AppHandle, id: Option<&str>) {
+    windows::open_hub(app, Some("workspaces".into()), id.map(str::to_owned));
 }
 
 /// The id counts first, because a workspace could have the id of another one as its name.

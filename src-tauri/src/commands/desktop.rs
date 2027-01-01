@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use super::{blocking, data_url};
 use crate::error::Result;
 use crate::state::{lock, AppState, HitRect};
-use crate::{dock, island, tray, windows};
+use crate::{actions, dock, island, tray, windows};
 
 #[tauri::command]
 pub async fn windows_list() -> Result<Vec<AppWindow>> {
@@ -39,7 +39,9 @@ pub async fn apps_list() -> Result<Vec<StartApp>> {
 #[tauri::command]
 pub async fn app_launch(app: AppHandle, target: String) -> Result<()> {
     if let Some(id) = workspaces::id_of(&target) {
-        return crate::workspaces::start(&app, id);
+        // The dock cannot show errors.
+        actions::start_workspace(&app, id);
+        return Ok(());
     }
     blocking(move || Ok(noble_win::apps::launch(&target)?)).await
 }

@@ -22,7 +22,6 @@ export function dismiss(id: number): void {
  */
 const known = {
   'only available on Windows': ['Das geht nur unter Windows.', 'This only works on Windows.'],
-  'not available yet': ['Das gibt es in dieser Version noch nicht.', 'This is not part of this version yet.'],
   'this only works in the main window': ['Das geht nur im Fenster von NobleDesktop.', 'This only works in the window of NobleDesktop.'],
   'access denied': ['Windows hat den Zugriff verweigert.', 'Windows denied access.'],
   'the disk is full': ['Der Datenträger ist voll.', 'The disk is full.'],
@@ -55,10 +54,12 @@ const known = {
   'this widget needs a newer version of NobleDesktop': ['Dieses Widget braucht eine neuere Version von NobleDesktop.', 'This widget needs a newer version of NobleDesktop.'],
   '32 widgets are installed already': ['Mehr als 32 eigene Widgets gehen nicht. Entferne zuerst eins.', 'There can be at most 32 custom widgets. Remove one first.'],
   'the id has changed': ['Die id in widget.json hat sich geändert. Öffne den Ordner neu.', 'The id in widget.json has changed. Open the folder again.'],
+  'the file is in a network': ['Die Datei liegt in einem Netzwerk. Kopiere sie zuerst auf diesen PC.', 'The file is in a network. Copy it to this PC first.'],
   'the data of a widget may have 16 KB': ['Ein Widget darf höchstens 16 KB speichern.', 'A widget may store at most 16 KB.'],
 
   // Discreet mode and text from the screen
   'discreet mode needs Windows 10 version 2004': ['Der Diskret-Modus braucht Windows 10 ab Version 2004.', 'Discreet mode needs Windows 10 version 2004 or later.'],
+  'discreet mode does not work over Remote Desktop': ['Über Remotedesktop geht der Diskret-Modus nicht.', 'Discreet mode does not work over Remote Desktop.'],
   'the last picture is less than a second old': ['Warte kurz und versuch es noch einmal.', 'Wait a moment and try again.'],
   'no language for text recognition is installed': ['In Windows ist keine Sprache mit Texterkennung installiert.', 'No language with text recognition is installed in Windows.'],
   'the text is empty or too long': ['Der Text ist leer oder zu lang.', 'The text is empty or too long.'],
@@ -82,6 +83,7 @@ const known = {
   'this cannot be started': ['Das lässt sich nicht starten. Es geht mit Programmen, Ordnern und Webadressen.', 'This cannot be started. Programs, folders and web addresses work.'],
   'these start parameters do not work': ['Startparameter gehen nur bei Programmen mit der Endung .exe und mit höchstens 1000 Zeichen.', 'Start parameters only work for programs ending in .exe and with at most 1000 characters.'],
   'this is not a hotkey': ['Das ist kein Tastenkürzel.', 'This is not a hotkey.'],
+  'the windows could not be moved back': ['Die Fenster ließen sich nicht zurückstellen.', 'The windows could not be moved back.'],
   'this hotkey is in use already': ['Dieses Tastenkürzel ist schon vergeben.', 'This hotkey is in use already.'],
 
   // Backup and report
@@ -102,7 +104,6 @@ const known = {
   'GitHub asks to try again later': ['GitHub nimmt gerade keine Anfragen mehr an. Versuch es später noch einmal.', 'GitHub accepts no more requests right now. Please try again later.'],
   'there is no update to install': ['Es gibt kein Update zum Installieren.', 'There is no update to install.'],
   'the update has no valid signature': ['Das Update hat keine gültige Signatur. Es wurde gelöscht und nicht gestartet.', 'The update has no valid signature. It was deleted and not started.'],
-  'some work is not saved yet': ['Es ist noch nicht alles gesichert. Das Update startet erst, wenn nichts verloren geht.', 'Not everything is saved yet. The update only starts when nothing gets lost.'],
   'the update could not be started': ['Das Update ließ sich nicht starten.', 'The update could not be started.'],
 
   // Site blocker
@@ -110,6 +111,10 @@ const known = {
   'the helper of the site blocker was changed': ['Eine Datei der Websperre wurde verändert und deshalb nicht gestartet. Installiere NobleDesktop noch einmal.', 'A file of the site blocker was changed and therefore not started. Please install NobleDesktop again.'],
   'the folder of the site blocker is not safe': ['Der Ordner der Websperre ist nicht vor Änderungen geschützt. Deshalb startet NobleDesktop dort nichts mit Administratorrechten.', 'The folder of the site blocker is not protected against changes. NobleDesktop therefore starts nothing there with administrator rights.'],
   'Windows did not grant administrator rights': ['Windows hat keine Administratorrechte erteilt.', 'Windows did not grant administrator rights.'],
+  'the block list is too long': ['Die Liste ist zu lang für Windows. Nimm ein paar Seiten heraus.', 'The list is too long for Windows. Please take a few sites out.'],
+  'the hosts file is a link and was left alone': ['Die hosts-Datei von Windows ist hier nur eine Verknüpfung. Deshalb ändert NobleDesktop sie nicht.', 'The hosts file of Windows is only a link here. NobleDesktop therefore does not change it.'],
+  'the hosts file is stored as UTF-16, which Windows cannot read': ['Die hosts-Datei ist als UTF-16 gespeichert, das liest Windows nicht. Speichere sie im Editor als UTF-8.', 'The hosts file is stored as UTF-16, which Windows does not read. Save it as UTF-8 in Notepad.'],
+  'the hosts file is too large': ['Die hosts-Datei ist zu groß. NobleDesktop ändert sie nur bis 32 MB.', 'The hosts file is too large. NobleDesktop only changes it up to 32 MB.'],
 } as const satisfies Record<string, readonly [de: string, en: string]>;
 const say = translator(known);
 
@@ -128,6 +133,7 @@ const t = translator({
   manifest: ['In widget.json stimmt etwas nicht: {detail}', 'Something in widget.json is wrong: {detail}'],
   fileKind: ['{path}: Diese Art von Datei ist nicht erlaubt.', '{path}: Files of this kind are not allowed.'],
   fileName: ['{path}: Dieser Name ist nicht erlaubt.', '{path}: This name is not allowed.'],
+  renamed: ['Sie muss {name} heißen.', 'It has to be called {name}.'],
 });
 
 /** Messages about a file of the user. The named groups go into the text. */
@@ -135,6 +141,7 @@ const details: [message: RegExp, text: Parameters<typeof t>[0]][] = [
   [/^widget\.json: (?<detail>.+)$/s, 'manifest'],
   [/^(?<path>.+): files of this kind are not allowed$/, 'fileKind'],
   [/^(?<path>.+): this name is not allowed$/, 'fileName'],
+  [/^the file has to be called (?<name>\S+)$/, 'renamed'],
 ];
 
 /** The message in the language of the user, if it is a known one. */

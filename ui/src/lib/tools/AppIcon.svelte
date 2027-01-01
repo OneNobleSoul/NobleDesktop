@@ -1,11 +1,12 @@
 <script lang="ts">
-  // Icon of a program, or a tile in the colours of the look when there is none.
+  // Icon of a program or a workspace, or a tile in the colours of the look when there is none.
   import { appGlyph, initial, tint } from './appGlyph';
   import { appIcon } from './appIcons';
+  import WorkspaceIcon from './WorkspaceIcon.svelte';
 
   interface Props {
     name: string;
-    /** Path of the exe or link. */
+    /** Path of the exe or link, or `workspace:<id>`. */
     target: string;
     size: number;
   }
@@ -22,7 +23,9 @@
 </script>
 
 <span class="icon" style:--s="{size}px" aria-hidden="true">
-  {#if url}
+  {#if target.startsWith('workspace:')}
+    <WorkspaceIcon {name} {size} />
+  {:else if url}
     <img src={url} alt="" draggable="false" onerror={() => (url = '')} />
   {:else if url === ''}
     <span class={['tile', `tint${tint(name, 6)}`]}>

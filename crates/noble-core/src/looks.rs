@@ -110,16 +110,22 @@ fn sanitize(appearance: &mut Appearance) {
 }
 
 /// The id becomes a file name, so the allowed characters are also the protection against path traversal.
-pub(crate) fn check_id(id: &str) -> Result<()> {
+pub fn check_id(id: &str) -> Result<()> {
     let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
     if !(1..=MAX_ID).contains(&id.len()) || !id.bytes().all(allowed) {
         return invalid("the id needs 1 to 48 characters from a-z, 0-9 and -");
     }
-    let numbered_device = id.len() == 4 && (id.starts_with("com") || id.starts_with("lpt")) && id.as_bytes()[3].is_ascii_digit();
-    if RESERVED_NAMES.contains(&id) || numbered_device {
+    if is_device_name(id) {
         return invalid(&format!("Windows does not allow the name {id}"));
     }
     Ok(())
+}
+
+/// Whether Windows would open a device instead of a file with this name. Without extension.
+pub(crate) fn is_device_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let is_numbered = matches!(name.as_bytes(), [b'c', b'o', b'm', b'0'..=b'9'] | [b'l', b'p', b't', b'0'..=b'9']);
+    RESERVED_NAMES.contains(&name.as_str()) || is_numbered
 }
 
 pub(crate) fn check_text(field: &str, text: &LocalText, min: usize, max: usize) -> Result<()> {

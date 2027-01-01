@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Toaster from './Toaster.svelte';
 
   interface Props {
     title: string;
@@ -23,6 +24,7 @@
     <div class="body">{@render children()}</div>
     {#if actions}<footer>{@render actions()}</footer>{/if}
   </div>
+  <Toaster inDialog />
 </dialog>
 
 <style>

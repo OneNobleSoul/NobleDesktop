@@ -17,7 +17,6 @@ png = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 base64 = "0.22"
-sha2.workspace = true
 windows-future = "0.3"
 windows-registry = "0.6"
 windows = { workspace = true, features = [
@@ -76,6 +75,9 @@ windows = { workspace = true, features = [
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(windows)'.dev-dependencies]
+sha2.workspace = true
 
 [lints]
 workspace = true
