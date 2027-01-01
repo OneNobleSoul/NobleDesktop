@@ -11,7 +11,7 @@ const hasSecond = (): boolean => param('monitors') === '2';
 export const moreMonitors = (first: MonitorInfo): MonitorInfo[] =>
   hasSecond() ? [{ ...first, index: 1, name: 'Demo 2', x: first.x + first.width, primary: false, workX: first.x + first.width, workY: first.y, workWidth: first.width, workHeight: first.height }] : [];
 
-export function companionMock(emit: Emit, _empty: boolean): Handlers<'companion_place' | 'companion_go' | 'companion_carry' | 'companion_do'> {
+export function companionMock(emit: Emit, _empty: boolean): Handlers<'companion_place' | 'companion_go' | 'companion_carry' | 'companion_do' | 'companion_nap'> {
   const here = (monitor: number, arrival: Arrival) => emit('companion:here', { monitor, arrival });
   return {
     companion_place: () => ({ monitor: 0, arrival: null }),
@@ -22,6 +22,7 @@ export function companionMock(emit: Emit, _empty: boolean): Handlers<'companion_
       return true;
     },
     companion_carry: () => {},
+    companion_nap: () => {},
     companion_do: ({ act }) => emit('companion:do', act),
   };
 }

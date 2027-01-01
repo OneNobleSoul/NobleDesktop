@@ -39,6 +39,8 @@ export class Mover {
   private flight = 0;
   private dropped = false;
   private jump: { hwnd: number | null; x: number } | null = null;
+  /** Where a jump has to end. Otherwise it would land on the edge it has just left. */
+  private aim: { hwnd: number | null } | undefined;
   private handX = 0;
   private handY = 0;
   private swing = 0;
@@ -153,6 +155,7 @@ export class Mover {
     this.act = 'air';
     this.pose = 'fall';
     this.dropped = true;
+    this.aim = undefined;
     this.on = null;
     this.flight = 0;
     this.vx = vx;
@@ -223,16 +226,17 @@ export class Mover {
     this.jump = null;
     const on = goal?.hwnd != null ? this.world.platforms.find((p) => p.hwnd === goal.hwnd && goal.x >= p.x && goal.x <= p.x + p.w) : null;
     if (!goal || on === undefined) return this.rest('sit', 1.5);
-    this.takeOff(goal.x, this.world.top(on), this.size * 0.45);
+    this.takeOff(goal.x, this.world.top(on), this.size * 0.45, goal);
   }
 
-  private takeOff(x: number, y: number, hop: number): void {
+  private takeOff(x: number, y: number, hop: number, aim?: { hwnd: number | null }): void {
     const a = arc(this.x, this.y, x, y, hop, this.gravity);
     this.vx = a.vx;
     this.vy = a.vy;
     this.act = 'air';
     this.pose = 'jump';
     this.dropped = false;
+    this.aim = aim;
     this.flight = 0;
     this.on = null;
     if (Math.abs(a.vx) > 20) this.facing = a.vx < 0 ? 'left' : 'right';
@@ -249,7 +253,7 @@ export class Mover {
     const nose = this.dropped ? 0 : clamp((this.vy / (this.size * 9)) * 30, -10, 34);
     this.body.tilt += (nose - this.body.tilt) * (1 - Math.exp(-10 * dt));
     if (this.vy <= 0) return;
-    const on = this.world.landing(this.x, from, this.y);
+    const on = this.world.landing(this.x, from, this.y, this.aim);
     if (on === undefined) return;
     this.on = on;
     this.y = this.world.top(on);

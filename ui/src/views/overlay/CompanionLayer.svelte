@@ -20,6 +20,7 @@
   const wardrobe = new Wardrobe();
   let body = $state.raw<Rect>();
   let touchable = $state.raw<Rect[]>([]);
+  let menu = $state(false);
   let bubbleW = $state(0);
   let bubbleH = $state(0);
   let width = $state(innerWidth);
@@ -30,6 +31,8 @@
   const ground = $derived((screen && screen.height > 0 ? (height * (screen.workY + screen.workHeight - screen.y)) / screen.height : height) - FLOOR);
 
   const speech = $derived(speeches.current && (present || speeches.current.kind === 'guard' || speeches.current.kind === 'reminder') ? speeches.current : undefined);
+  /** Bubble and menu want the same place above the head. */
+  const hidden = $derived(present && menu);
   const spot = $derived<Spot>(
     present && body ? bubbleSpot(body, bubbleW, bubbleH, width, height) : { x: width - bubbleW - 24, y: ground - bubbleH - 24, side: 'alone', tip: 0 },
   );
@@ -75,7 +78,7 @@
   $effect(() => {
     const current = speeches.current;
     const ms = current ? lasting(current) : Infinity;
-    if (ms === Infinity) return;
+    if (ms === Infinity || hidden) return;
     const timer = setTimeout(() => speeches.next(), ms);
     return () => clearTimeout(timer);
   });
@@ -84,21 +87,21 @@
   let reported: Rect[] | undefined;
   $effect(() => {
     const regions = present ? [...touchable] : [];
-    if (speech && bubbleW > 0) regions.push({ x: spot.x, y: spot.y, w: bubbleW, h: bubbleH });
+    if (speech && !hidden && bubbleW > 0) regions.push({ x: spot.x, y: spot.y, w: bubbleW, h: bubbleH });
     if (reported && !moved(reported, regions, PAD)) return;
     reported = regions;
     void call('set_hit_regions', { regions }).catch((e: unknown) => console.error('set_hit_regions', e));
   });
 </script>
 
-<svelte:window bind:innerWidth={width} bind:innerHeight={height} />
+<svelte:window bind:innerWidth={width} bind:innerHeight={height} oncontextmenu={(e) => e.preventDefault()} />
 
 {#if present && place}
-  <Pet {monitor} {paused} wear={wardrobe.wear} {width} {height} {ground} {attention} arrival={place.arrival} bind:body bind:touchable />
+  <Pet {monitor} {paused} wear={wardrobe.wear} {width} {height} {ground} {attention} arrival={place.arrival} bind:body bind:menu bind:touchable />
 {:else if enabled('companion')}
   <Carried wear={wardrobe.wear} />
 {/if}
-{#if speech}
+{#if speech && !hidden}
   {#key speech}
     <Bubble {speech} {spot} bind:width={bubbleW} bind:height={bubbleH} onclose={() => speeches.next()} />
   {/key}

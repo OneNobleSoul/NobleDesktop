@@ -99,6 +99,7 @@
     "allow-companion-go",
     "allow-companion-carry",
     "allow-companion-do",
+    "allow-companion-nap",
     "allow-dock-resize",
     "allow-focus-window",
     "allow-set-edit-mode",

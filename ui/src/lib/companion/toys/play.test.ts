@@ -159,6 +159,53 @@ describe('lying down on request', () => {
     run(30);
     expect(play.treats).toHaveLength(0);
   });
+  it('gets down from a window to what lies below it', () => {
+    for (const toy of ['ball', 'treat', 'mouse'] as const) {
+      const { pet, play, run } = create('roam', 11);
+      pet.setPlatforms([win(300, 500, 1100)]);
+      pet.fallFrom(800, 300, 0, 0);
+      run(0.6);
+      expect(pet.on?.hwnd, toy).toBe(1);
+      if (toy === 'mouse') pet.behavior = 'followMouse';
+      if (toy === 'treat') play.drop('fish');
+      if (toy === 'ball') play.throwBall();
+      const lies = play.treats[0] ?? play.ball;
+      if (lies) Object.assign(lies, { x: 800, y: GROUND - 30, vx: 0, vy: 0 });
+      let jumps = 0;
+      let before = pet.act;
+      run(8, () => {
+        if (toy === 'mouse') pet.setPointer(800, 900, 0);
+        if (pet.act === 'crouch' && before !== 'crouch') jumps++;
+        before = pet.act;
+      });
+      expect(pet.on, toy).toBeNull();
+      expect(jumps, toy).toBeLessThan(4);
+    }
+  });
+  it('changes to the other piece of a partly covered window', () => {
+    const { pet, play, run } = create('roam', 11);
+    const pieces = [win(200, 500, 400), win(1100, 500, 500)];
+    pet.setPlatforms(pieces);
+    pet.fallFrom(400, 300, 0, 0);
+    run(0.6);
+    expect(pet.on?.x).toBe(200);
+    play.drop('fish');
+    Object.assign(play.treats[0]!, { x: 1300, y: 300 });
+    run(14);
+    expect(play.treats).toHaveLength(0);
+    expect(pet.on?.x).toBe(1100);
+  });
+  it('never falls asleep half outside the screen', () => {
+    const { pet, run } = create('roam', 11);
+    run(3);
+    pet.leave('right');
+    while (pet.x < WIDTH + 5) run(DT);
+    pet.stay();
+    pet.doze();
+    run(20);
+    expect(pet.pose).toBe('sleep');
+    expect(pet.x).toBeLessThanOrEqual(WIDTH - 31);
+  });
   it('waits while the menu is open', () => {
     const { pet, run } = create();
     run(5);

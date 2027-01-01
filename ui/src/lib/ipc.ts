@@ -272,6 +272,8 @@ export interface Commands {
   /** Shows it on another monitor while it is carried over the border, in CSS pixels of that one. Null ends that. */
   companion_carry: [{ to: number; at: { x: number; y: number } | null }, void];
   companion_do: [{ act: CompanionAct }, void];
+  /** The user has put it to bed, or it was woken. */
+  companion_nap: [{ on: boolean }, void];
   /** Gives the keyboard to the calling desk window or the island. A click does not do that there. */
   focus_window: [None, void];
   /** Dock only: visible size, so the window and the reserved screen edge fit. */

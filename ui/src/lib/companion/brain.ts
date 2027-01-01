@@ -16,6 +16,8 @@ export class Brain extends Mover {
   onheart: () => void = () => {};
   /** It would like to see another monitor. */
   onwander: () => void = () => {};
+  /** The user has put it to bed, or somebody has woken it. */
+  onnap: (on: boolean) => void = () => {};
   /** It has walked off the screen on this side and waits there. */
   onleft: (side: Side) => void = () => {};
   /** Something to play with. Returns true while the animal is busy with it. */
@@ -47,14 +49,23 @@ export class Brain extends Mover {
   private busy = false;
   private stays = false;
   private missed = false;
-  /** The user has put it to bed. It sleeps until somebody wakes it. */
-  private napping = false;
+  private ordered = false;
   /** Seconds it still hunts the red dot at the pointer. */
   private laser = 0;
 
   constructor(size: number, private mode: CompanionBehavior = 'roam', private readonly random: () => number = Math.random) {
     super(size);
     this.idle = () => this.next();
+  }
+
+  /** The user has put it to bed. It sleeps until somebody wakes it. */
+  private get napping(): boolean {
+    return this.ordered;
+  }
+  private set napping(on: boolean) {
+    if (on === this.ordered) return;
+    this.ordered = on;
+    this.onnap(on);
   }
 
   /** Puts the animal on the ground of a screen. */
@@ -87,7 +98,17 @@ export class Brain extends Mover {
     if (!this.exit) return;
     this.exit = null;
     // Otherwise it would still walk to its goal beside the screen.
-    if (this.act === 'go') this.rest('sit', 0.5);
+    if (!this.comeIn() && this.act === 'go') this.rest('sit', 0.5);
+  }
+
+  /** Walks back onto the screen when a part of it is outside. */
+  private comeIn(): boolean {
+    if (this.act !== 'rest' && this.act !== 'go') return false;
+    const inside = this.world.clamp(this.x, this.on);
+    if (Math.abs(inside - this.x) < 1) return false;
+    if (this.still) this.x = inside;
+    else this.goTo(inside, false);
+    return !this.still;
   }
 
   /** Comes onto the screen from one side. */
@@ -151,7 +172,10 @@ export class Brain extends Mover {
     if (this.mood.alone && !alone && this.mode !== 'sleep') this.missed = this.away > MISSED_MS;
     this.away = idleMs;
     this.mood.alone = alone;
-    if (x < 0 || y < 0) return;
+    if (x < 0 || y < 0) {
+      this.pointerX = -1;
+      return;
+    }
     if (Math.abs(x - this.pointerX) + Math.abs(y - this.pointerY) > 3) this.quiet = 0;
     this.pointerX = x;
     this.pointerY = y;
@@ -205,7 +229,7 @@ export class Brain extends Mover {
   doze(): void {
     this.laser = 0;
     this.napping = true;
-    if (this.act !== 'air' && this.act !== 'held') this.rest('sleep', 600);
+    if (this.act !== 'air' && this.act !== 'held' && !this.comeIn()) this.rest('sleep', 600);
   }
   wakeUp(): void {
     this.napping = false;
@@ -296,7 +320,7 @@ export class Brain extends Mover {
   private goHome(): void {
     if (this.woken > 0) return this.settle('sit', Math.min(this.woken, 6));
     if (this.still) return this.rest('sleep', 120);
-    if (this.on) return this.leap(null, this.x < this.world.width / 2 ? this.world.right(this.on) + this.size : this.x);
+    if (this.on) return this.leap(null, this.x);
     if (Math.abs(this.x - this.home) > this.size * 0.4) return this.goTo(this.home, false);
     this.facing = 'left';
     this.rest('sleep', 120);

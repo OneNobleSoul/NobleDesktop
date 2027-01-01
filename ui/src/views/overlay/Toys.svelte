@@ -21,8 +21,9 @@
     ball = b ? { x: b.drawX, y: b.drawY, r: b.r, turn: b.turn, thread: b.thread, air: b.air } : undefined;
     if (list.length + before > 0) treats = list.map((t) => ({ kind: t.kind, x: t.drawX, y: t.drawY, turn: t.turn, eaten: t.eaten, side: t.side, air: t.air }));
   }
+  /** The mouse. Negative values mean that it is on another monitor. */
   export function point(x: number, y: number): void {
-    dot = { x, y };
+    dot = x < 0 || y < 0 ? undefined : { x, y };
   }
   $effect(() => {
     if (!laser) dot = undefined;

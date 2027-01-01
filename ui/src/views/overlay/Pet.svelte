@@ -33,10 +33,12 @@
     attention: { seconds: number; startled: boolean };
     arrival: Arrival | null;
     body?: Rect;
+    /** Its menu is open. */
+    menu?: boolean;
     /** Areas that accept the mouse. */
     touchable: Rect[];
   }
-  let { monitor, paused, wear, width, height, ground, attention, arrival, body = $bindable(), touchable = $bindable() }: Props = $props();
+  let { monitor, paused, wear, width, height, ground, attention, arrival, body = $bindable(), menu = $bindable(false), touchable = $bindable() }: Props = $props();
   const t = translator({ pet: ['{name} streicheln', 'Pet {name}'], screen: ['Bildschirm {n}', 'Screen {n}'] });
 
   /** While something is carried, the mouse belongs to this window on all monitors. */
@@ -58,7 +60,6 @@
   let hunting = $state(false);
   let held = $state(false);
   let ballHeld = $state(false);
-  let menu = $state(false);
   let menuRect = $state.raw<Rect>();
   let ball = $state.raw<Rect>();
   const bed = $derived(pose === 'sleep' && look.bed !== 'none' ? look.bed : undefined);
@@ -116,6 +117,8 @@
     // Window edges only arrive while it roams. Old ones would leave it standing in the air.
     if (look.behavior !== 'sleep' && habits.climb) return;
     brain.setPlatforms([]);
+    if (untrack(() => paused)) brain.nap();
+    untrack(show);
     loop.kick();
   });
   $effect(() => {
@@ -123,7 +126,9 @@
   });
   let placed = false;
   $effect(() => {
-    if (placed) brain.setWorld(width, ground);
+    // Read before the branch, or the first run would not depend on them.
+    const [w, floor] = [width, ground];
+    if (placed) brain.setWorld(w, floor);
     else {
       placed = true;
       untrack(settle);
@@ -181,6 +186,7 @@
     return () => {
       clearInterval(clock);
       clearTimeout(away);
+      menu = false;
       for (const off of offs) off();
     };
   });
@@ -218,6 +224,7 @@
     loop.kick();
   }
   brain.onleft = () => void cross();
+  brain.onnap = (on) => void call('companion_nap', { on }).catch(() => {});
   brain.onwander = () => {
     const pick = others[Math.floor(Math.random() * others.length)];
     if (pick) depart(pick.index, false);
@@ -245,6 +252,9 @@
     }
     if (shownOn !== null) void call('companion_carry', { to: shownOn, at: null }).catch(() => {});
     shownOn = null;
+    if (sent && habits.monitor !== monitor) patch({ companion: { monitor } });
+    goal = undefined;
+    sent = false;
     brain.release();
     loop.kick();
   }
@@ -302,6 +312,11 @@
 
   // Menu and games ----------------------------------------------------------------
 
+  function toggleMenu(e: MouseEvent): void {
+    e.preventDefault();
+    menu = !menu;
+    loop.kick();
+  }
   const HUNT_SECONDS = 30;
   function act(what: CompanionAct): void {
     menu = false;
@@ -381,11 +396,7 @@
   onpointercancel={release}
   onclick={(e) => touch(() => brain.pet(e.detail === 0 ? 60 : 25))}
   ondblclick={() => touch(() => brain.jumpForJoy())}
-  oncontextmenu={(e) => {
-    e.preventDefault();
-    menu = !menu;
-    loop.kick();
-  }}
+  oncontextmenu={toggleMenu}
 ></button>
 {#if ball}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -398,6 +409,7 @@
     onpointermove={moveBall}
     onpointerup={releaseBall}
     onpointercancel={releaseBall}
+    oncontextmenu={toggleMenu}
   ></div>
 {/if}
 <Floaters bind:this={floaters} />

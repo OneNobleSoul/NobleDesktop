@@ -110,6 +110,13 @@ pub async fn companion_do(app: AppHandle, act: Act) -> Result<()> {
     companion::play(&app, act)
 }
 
+/// The user has put the companion to bed, or it was woken.
+#[tauri::command]
+pub async fn companion_nap(window: WebviewWindow, on: bool) -> Result<()> {
+    companion::nap(window.app_handle(), window.label(), on);
+    Ok(())
+}
+
 /// Something wants to be typed into. Clicks alone do not give the focus to desk and island.
 #[tauri::command]
 pub async fn focus_window(window: WebviewWindow) -> Result<()> {

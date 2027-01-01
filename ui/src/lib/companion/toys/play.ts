@@ -151,7 +151,9 @@ export class Play {
     const { size, world } = pet;
     const dx = toy.x - pet.x;
     // In the air it only follows with the eyes and runs below.
-    if (!toy.air && toy.on?.hwnd !== pet.on?.hwnd) {
+    // A window that is partly covered has several pieces.
+    const beside = pet.on !== null && (toy.x < pet.on.x || toy.x > pet.on.x + pet.on.w);
+    if (!toy.air && (toy.on?.hwnd !== pet.on?.hwnd || beside)) {
       pet.leap(toy.on, toy.x - Math.sign(dx || 1) * distance, true);
       return false;
     }

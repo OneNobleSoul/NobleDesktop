@@ -449,12 +449,15 @@ export function createMock(): Backend {
       }
     }, 1000);
     let lastMove = Date.now();
+    let place = { x: -1, y: -1 };
     window.addEventListener('pointermove', (e) => {
       lastMove = Date.now();
-      emit('pointer', { x: e.clientX, y: e.clientY, idleMs: 0 });
+      place = { x: e.clientX, y: e.clientY };
+      emit('pointer', { ...place, idleMs: 0 });
     });
+    document.documentElement.addEventListener('pointerleave', () => (place = { x: -1, y: -1 }));
     setInterval(() => {
-      if (Date.now() - lastMove > 1000) emit('pointer', { x: -1, y: -1, idleMs: Date.now() - lastMove });
+      if (Date.now() - lastMove > 1000) emit('pointer', { ...place, idleMs: Date.now() - lastMove });
     }, 1000);
     // Lets tests raise events: __noble.emit('guard:warn', {...})
     (window as unknown as { __noble: unknown }).__noble = { emit };

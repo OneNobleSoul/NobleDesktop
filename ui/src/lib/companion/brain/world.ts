@@ -38,10 +38,14 @@ export class World {
     return on ? on.y : this.ground;
   }
 
-  /** First surface crossed on the way down from `y0` to `y1`. Undefined while there is none, null is the ground. */
-  landing(x: number, y0: number, y1: number): Platform | null | undefined {
+  /**
+   * First surface crossed on the way down from `y0` to `y1`. Undefined while there is none, null is the ground.
+   * With `only` the way leads past all windows but this one.
+   */
+  landing(x: number, y0: number, y1: number, only?: { hwnd: number | null }): Platform | null | undefined {
     let hit: Platform | undefined;
     for (const p of this.platforms) {
+      if (only && p.hwnd !== only.hwnd) continue;
       if (p.y >= y0 && p.y <= y1 && x >= p.x && x <= p.x + p.w && (!hit || p.y < hit.y)) hit = p;
     }
     return hit ?? (y1 >= this.ground ? null : undefined);

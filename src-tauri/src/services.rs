@@ -88,6 +88,9 @@ struct PointerEvent {
     idle_ms: u64,
 }
 
+/// An overlay without the pointer hears this often for how long nobody has been there.
+const AWAY: Duration = Duration::from_secs(1);
+
 /// Follows the mouse, because click-through windows do not get mouse events.
 #[derive(Default)]
 struct Pointer {
@@ -95,6 +98,8 @@ struct Pointer {
     still: u32,
     /// The island was told that the pointer is there.
     on_island: bool,
+    /// When an overlay was last told that the pointer is somewhere else.
+    away: HashMap<String, Instant>,
     /// Window handles. Asking for them takes a detour over the main thread.
     handles: HashMap<String, isize>,
 }
@@ -142,16 +147,20 @@ impl Pointer {
             }
             let near = x >= -64.0 && y >= -64.0 && x <= f64::from(area.w) / scale + 64.0 && y <= f64::from(area.h) / scale + 64.0;
             let follows = label.starts_with("overlay-") || label.starts_with("wallpaper-");
-            if tell && near && follows {
-                let _ = app.emit_to(
-                    label.as_str(),
-                    "pointer",
-                    PointerEvent {
-                        x,
-                        y,
-                        idle_ms: noble_win::input::idle_ms(),
-                    },
-                );
+            let (x, y, tell) = if near {
+                self.away.remove(&label);
+                (x, y, tell)
+            } else {
+                let is_due = self.away.get(&label).is_none_or(|at| at.elapsed() >= AWAY);
+                let tell = label.starts_with("overlay-") && is_due;
+                if tell {
+                    self.away.insert(label.clone(), Instant::now());
+                }
+                (-1.0, -1.0, tell)
+            };
+            if tell && follows {
+                let idle_ms = noble_win::input::idle_ms();
+                let _ = app.emit_to(label.as_str(), "pointer", PointerEvent { x, y, idle_ms });
             }
         }
         // 30 Hz while the mouse moves, slower when it rests.

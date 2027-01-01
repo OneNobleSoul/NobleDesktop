@@ -99,6 +99,10 @@ pub struct Whereabouts {
     asked: Option<(usize, Instant)>,
     arrival: Option<(Arrival, Instant)>,
     mouse: Option<(usize, Instant)>,
+    /// The animal was sent away from the mouse on this monitor and does not come after it.
+    ignored: Option<usize>,
+    /// The user has put it to bed.
+    napping: bool,
     /// Overlays that are loaded.
     ready: BTreeSet<usize>,
 }
@@ -109,6 +113,8 @@ impl Whereabouts {
         self.arrival = Some((arrival, now));
         self.asked = None;
         self.sent = None;
+        self.napping = false;
+        self.ignored = self.mouse.map(|(monitor, _)| monitor).filter(|monitor| *monitor != at);
     }
 
     /// `full` has one entry per monitor and is true where a fullscreen program runs.
@@ -119,6 +125,7 @@ impl Whereabouts {
         }
         if self.mouse.map(|(monitor, _)| monitor) != mouse {
             self.mouse = mouse.map(|monitor| (monitor, now));
+            self.ignored = None;
         }
         let mouse = self
             .mouse
@@ -153,12 +160,12 @@ impl Whereabouts {
             return home;
         }
         let is_free = |index: &usize| full.get(*index) == Some(&false);
-        let at = self
-            .sent
-            .filter(is_free)
-            .unwrap_or(if self.at < full.len() { self.at } else { home });
-        let follows = settings.appearance.companion.behavior == CompanionBehavior::FollowMouse;
-        if let Some(mouse) = mouse.filter(|index| follows && is_free(index)) {
+        if let Some(sent) = self.sent.filter(is_free) {
+            return sent;
+        }
+        let at = if self.at < full.len() { self.at } else { home };
+        let follows = settings.appearance.companion.behavior == CompanionBehavior::FollowMouse && !self.napping;
+        if let Some(mouse) = mouse.filter(|index| follows && self.ignored != Some(*index) && is_free(index)) {
             return mouse;
         }
         if is_free(&at) {
@@ -327,6 +334,13 @@ pub fn carry(app: &AppHandle, overlay: &str, to: usize, at: Option<Spot>) {
     }
 }
 
+/// Nothing but a game gets it out of bed.
+pub fn nap(app: &AppHandle, overlay: &str, on: bool) {
+    if overlay == label(monitor(app)) {
+        lock(&app.state::<AppState>().runtime).companion.napping = on;
+    }
+}
+
 pub fn play(app: &AppHandle, act: Act) -> Result<()> {
     let state = app.state::<AppState>();
     if !enabled(&state.settings(), ModuleId::Companion) {
@@ -417,6 +431,31 @@ mod tests {
         );
         assert_eq!(animal.decide(&settings(2, true), &FREE, None, now), Step::Stay);
         assert_eq!(animal.asked.map(|(to, _)| to), Some(2), "and it does not forget that on the way");
+    }
+
+    #[test]
+    fn a_wish_of_the_user_counts_more_than_the_mouse() {
+        let now = Instant::now();
+        let follow = |home| {
+            let mut settings = settings(home, true);
+            settings.appearance.companion.behavior = CompanionBehavior::FollowMouse;
+            settings
+        };
+        let mut animal = animal(0);
+        assert_eq!(animal.decide(&follow(0), &FREE, Some(0), now), Step::Stay);
+        assert_eq!(animal.decide(&follow(1), &FREE, Some(0), now + FOLLOW), Step::Ask(1), "sent away");
+        animal.arrive(1, Arrival::through(Side::Left), now);
+        let later = now + 3 * FOLLOW;
+        assert_eq!(animal.decide(&follow(1), &FREE, Some(0), later), Step::Stay);
+        assert_eq!(
+            animal.decide(&follow(1), &FREE, Some(2), later),
+            Step::Stay,
+            "the mouse has moved on"
+        );
+        animal.napping = true;
+        assert_eq!(animal.decide(&follow(1), &FREE, Some(2), later + FOLLOW), Step::Stay);
+        animal.napping = false;
+        assert_eq!(animal.decide(&follow(1), &FREE, Some(2), later + FOLLOW), Step::Ask(2));
     }
 
     #[test]
