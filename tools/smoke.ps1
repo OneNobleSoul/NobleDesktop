@@ -105,6 +105,13 @@ public static class Win {
     }, IntPtr.Zero);
     return view;
   }
+  // The layers of the desktop from front to back.
+  public static List<string> Layers() {
+    IntPtr desktop = FindWindow("Progman", null), layer = IntPtr.Zero;
+    var list = new List<string> { Describe(desktop, "desktop") };
+    while ((layer = FindWindowEx(desktop, layer, null, null)) != IntPtr.Zero) list.Add(Describe(layer, "layer"));
+    return list;
+  }
   public static bool DesktopVisible() { return IsWindowVisible(IconView()); }
   public static bool IconsVisible() { return IsWindowVisible(FindWindowEx(IconView(), IntPtr.Zero, "SysListView32", null)); }
   public static bool TaskbarVisible() { return IsWindowVisible(FindWindow("Shell_TrayWnd", null)); }

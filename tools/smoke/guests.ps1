@@ -156,19 +156,24 @@ try {
 
   # One that never stops computing.
   Place 'guest-loop' 'noble-loop' @{ mode = 'loop' }
-  $busy = WaitFor 30 {
+  $busy = @(WaitFor 30 {
     $first = Renderers
     Start-Sleep 2
     $second = Renderers
-    $second.Keys | Where-Object { $first.ContainsKey($_) -and $second[$_] - $first[$_] -gt 1.6 } | Sort-Object { $first[$_] - $second[$_] } | Select-Object -First 1
-  }
-  Say "  process $busy computes"
-  Check 'the loop is running' ($null -ne $busy)
+    $second.Keys | Where-Object { $first.ContainsKey($_) -and $second[$_] - $first[$_] -gt 1.6 }
+  })
+  $busy | ForEach-Object { Say "  process $_ computes" }
+  Check 'the loop is running' ($busy.Count -gt 0)
   AnswersFast 'while a widget computes without end'
   Check 'a widget that no longer answers is stopped' ([bool] (WaitFor 40 { Stopped 'silent' }))
-  Start-Sleep 3
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  $gone = WaitFor 20 {
+    $now = Renderers
+    $busy | Where-Object { -not $now.ContainsKey($_) }
+  }
+  Say "  process $gone is gone after $([int] $watch.Elapsed.TotalSeconds) s"
   Shot '7-guest-loop'
-  Check 'its process is gone' ($null -ne $busy -and -not (Renderers).ContainsKey($busy))
+  Check 'its process is gone' ($null -ne $gone)
 
   # One that asks for files without end.
   Place 'guest-loop' 'noble-loop' @{ mode = 'flood' }

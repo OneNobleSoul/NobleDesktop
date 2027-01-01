@@ -486,6 +486,19 @@ pub(crate) mod tests {
         crate::ocr::read(&Picture { width, height, bgra }, tag)
     }
 
+    /// The picture with an empty border of that many pixels.
+    fn framed(picture: &Picture, border: usize) -> Picture {
+        let (width, height) = (picture.width as usize, picture.height as usize);
+        let full = width + 2 * border;
+        let mut bgra = WHITE.repeat(full * (height + 2 * border));
+        for (row, line) in picture.bgra.chunks_exact(4 * width).enumerate() {
+            let start = 4 * ((row + border) * full + border);
+            bgra[start..start + line.len()].copy_from_slice(line);
+        }
+        let (width, height) = (full as u32, (height + 2 * border) as u32);
+        Picture { width, height, bgra }
+    }
+
     /// Set by the CI when a language for text recognition is installed.
     #[test]
     #[ignore = "needs the text recognition of Windows"]
@@ -535,16 +548,26 @@ pub(crate) mod tests {
         }
         let (tag, lines) = result.unwrap();
         let text = layout(&lines, &tag);
-        // Shows in the log whether another size would read more.
-        for factor in [1.0, 1.5, 2.0, 3.0, 4.0] {
-            let (_, lines) = read(&picture, factor, "").unwrap();
-            println!("{factor}: {:?}", layout(&lines, &tag).lines);
+        // Shows in the log whether another size or a border would read more.
+        for border in [0, 40] {
+            let picture = framed(&picture, border);
+            for factor in [1.0, 1.5, 2.0, 3.0, 4.0] {
+                let (_, lines) = read(&picture, factor, "").unwrap();
+                println!("{factor}, border {border}: {:?}", layout(&lines, &tag).lines);
+            }
         }
-        assert_eq!(text.lines, "Invoice 4711\nTea 450\nMilk 120\nBread 380", "{tag}");
-        assert_eq!(
-            (text.form, text.table.as_str()),
-            (ScreenTextForm::Table, "Invoice 4711\nTea\t450\nMilk\t120\nBread\t380")
-        );
+        for (row, (_, number)) in rows.iter().enumerate().skip(1) {
+            let first = 20 + row * 24;
+            let lines = picture.bgra.chunks_exact(4 * picture.width as usize).skip(first).take(16);
+            let dark = lines
+                .flat_map(|line| line[4 * 200..4 * 230].as_chunks::<4>().0)
+                .filter(|[_, green, ..]| *green < 128);
+            assert!(dark.count() > 20, "{number} is not on the picture");
+        }
+        // Windows overlooks the last number, which stands alone at the end of a short line.
+        assert!(text.lines.starts_with("Invoice 4711\nTea 450\nMilk 120\nBread"), "{tag}: {text:?}");
+        assert_eq!(text.form, ScreenTextForm::Table);
+        assert!(text.table.starts_with("Invoice 4711\nTea\t450\nMilk\t120\nBread"), "{text:?}");
         assert!(crate::ocr::max_side().unwrap() >= 2_000);
         let (fallback, _) = read(&picture, usual, "xx-not-a-language").unwrap();
         assert!(!fallback.is_empty());

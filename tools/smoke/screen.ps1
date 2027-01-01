@@ -138,6 +138,27 @@ function HistoryText {
 function Times([string] $text, [string] $word) { [regex]::Matches($text, $word).Count }
 function LogLines { @(Get-Content "$data\nobledesktop.log" -ErrorAction SilentlyContinue) }
 
+# Colours of the desktop beside its icons and widgets, in 8 by 8 fields. Our wallpaper moves only a little.
+function Scene {
+  $shell.MinimizeAll()
+  Start-Sleep 3
+  $large = [System.Drawing.Bitmap]::new(440, 410)
+  $small = [System.Drawing.Bitmap]::new(8, 8)
+  $graphics = [System.Drawing.Graphics]::FromImage($large)
+  $graphics.CopyFromScreen(560, 150, 0, 0, $large.Size)
+  $graphics.Dispose()
+  $graphics = [System.Drawing.Graphics]::FromImage($small)
+  $graphics.InterpolationMode = 'HighQualityBicubic'
+  $graphics.DrawImage($large, 0, 0, 8, 8)
+  $graphics.Dispose()
+  foreach ($y in 0..7) { foreach ($x in 0..7) { $small.GetPixel($x, $y) } }
+}
+function Distance($one, $other) {
+  $all = foreach ($i in 0..63) { [Math]::Abs($one[$i].R - $other[$i].R) + [Math]::Abs($one[$i].G - $other[$i].G) + [Math]::Abs($one[$i].B - $other[$i].B) }
+  ($all | Measure-Object -Average).Average
+}
+$scene = Scene
+
 # Without the mode the same pictures show our windows, so they would show a mistake as well.
 OpenSheet
 $null = Run '--hub settings' 6
@@ -201,6 +222,16 @@ Start-Sleep 15
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep 10 }
 Check 'the mode outlives Explorer' ($null -ne (App) -and (AllMissing))
 CloseSheet
+# Explorer took the wallpaper along, and the new one is not ready for it at once.
+foreach ($try in 1..10) {
+  $distance = Distance $scene (Scene)
+  Say "  the desktop differs by $([int] $distance)"
+  if ($distance -lt 60) { break }
+  [Win]::Layers() | ForEach-Object { Say "  $_" }
+  Start-Sleep 3
+}
+Shot 'screen-explorer'
+Check 'the wallpaper comes back after Explorer' ($distance -lt 60)
 
 # The selection is never on a picture, with the mode or without it.
 function DragOver([int] $left) { [Seen]::Drag($area.X + $left - 15, $area.Y + 45, $area.X + $left + 415, $area.Y + 222) }

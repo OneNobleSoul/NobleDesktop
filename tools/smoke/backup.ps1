@@ -1,7 +1,48 @@
 # Backup: write one, import it in the window, undo it, and an import that is killed in the middle.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.IO.Compression.FileSystem
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+// The dialog of Windows that asks a program for a file.
+public static class OpenDialog {
+  delegate bool Callback(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Callback c, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Callback c, IntPtr p);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint message, IntPtr w, string l);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint message, IntPtr w, IntPtr l);
+  static string Class(IntPtr h) { var name = new StringBuilder(200); GetClassName(h, name, 200); return name.ToString(); }
+  // The box for the name of the file lies in a list that has had this number since Windows Vista.
+  static bool IsName(IntPtr h, IntPtr dialog) {
+    for (; h != dialog && h != IntPtr.Zero; h = GetParent(h)) if (GetDlgCtrlID(h) == 1148) return true;
+    return false;
+  }
+  public static long Find(uint ours) {
+    IntPtr dialog = IntPtr.Zero;
+    EnumWindows((h, _) => {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      if (pid == ours && IsWindowVisible(h) && Class(h) == "#32770") dialog = h;
+      return dialog == IntPtr.Zero;
+    }, IntPtr.Zero);
+    return dialog.ToInt64();
+  }
+  // Writes the name and presses the button Open.
+  public static bool Choose(long window, string path) {
+    IntPtr dialog = new IntPtr(window), box = IntPtr.Zero;
+    EnumChildWindows(dialog, (h, _) => { if (Class(h) == "Edit" && IsName(h, dialog)) box = h; return box == IntPtr.Zero; }, IntPtr.Zero);
+    if (box == IntPtr.Zero) return false;
+    SendMessage(box, 0x0C, IntPtr.Zero, path);
+    return PostMessage(dialog, 0x111, new IntPtr(1), GetDlgItem(dialog, 1));
+  }
+}
+'@
 $log = "$data\nobledesktop.log"
-# Signs such as ~ in the folder for temporary files have a meaning when they are typed.
 $folder = "$env:PUBLIC\noble-backup"
 $zip = "$folder\smoke.zip"
 $marker = 'noble-clipboard-marker'
@@ -97,13 +138,13 @@ $null = Run '--hub settings' 7
 Press 'Backup', 'Sicherung' $types::TabItem
 Shot 'backup-section'
 Press 'Import backup', 'Sicherung einspielen'
-# The box for the name of the file has had this number since Windows Vista.
-$name = WaitFor 30 { Element $automation::AutomationIdProperty '1148' $types::Edit }
-Check 'Windows asks for the file' ($null -ne $name)
 $old = (App).Id
-if ($name) {
-  $name.SetFocus()
-  [System.Windows.Forms.SendKeys]::SendWait("$zip{ENTER}")
+$dialog = WaitFor 30 { [OpenDialog]::Find($old) }
+Shot 'backup-dialog'
+Check 'Windows asks for the file' ([bool] $dialog)
+if (-not $dialog) { [Win]::Of($old) | ForEach-Object { Say "  $_" } }
+if ($dialog) {
+  Check 'the dialog takes a name' ([OpenDialog]::Choose($dialog, $zip))
   Start-Sleep 5
   Shot 'backup-preview'
   Press 'Import and restart', 'Einspielen und neu starten'

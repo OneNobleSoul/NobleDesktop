@@ -19,9 +19,13 @@ $list = "$data\workspaces.json"
 # The folder for temporary files has a short name here, Explorer tells the long one.
 $folder = "$env:LOCALAPPDATA\noble-workspace"
 $notepad = "$env:SystemRoot\System32\notepad.exe"
+# The runner has an empty Notepad open, and the app would take its window instead of starting the program.
+Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object {
+  Say "  Notepad $($_.Id) runs already, its window: '$($_.MainWindowTitle)'"
+  $null = $_.CloseMainWindow()
+  if (-not $_.WaitForExit(5000)) { Say '  it stays open' }
+}
 $before = @(Get-Process notepad -ErrorAction SilentlyContinue).Id
-# The app would take a window of one of them instead of starting the program.
-Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { Say "  Notepad $($_.Id) runs already, its window: '$($_.MainWindowTitle)'" }
 
 function WaitFor([int] $seconds, [scriptblock] $block) {
   $end = (Get-Date).AddSeconds($seconds)

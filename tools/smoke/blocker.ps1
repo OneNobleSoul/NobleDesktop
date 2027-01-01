@@ -21,6 +21,13 @@ function Writers([string] $path) {
   $rules | Where-Object { $_.AccessControlType -eq 'Allow' -and ([int] $_.FileSystemRights -band 0xD0156) } | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique
 }
 
+# What Windows answers for a name. For 0.0.0.0 it says that there is no address, as for a name without one.
+function Address([string] $name) {
+  try { "$([System.Net.Dns]::GetHostAddresses($name).IPAddressToString)" }
+  catch [System.Net.Sockets.SocketException] { "$($_.Exception.SocketErrorCode)" }
+}
+$address = Address 'www.example.com'
+
 # Tests that ran before leave a folder behind that Windows would remove at the next start.
 if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
 Copy-Item $hosts $before -Force
@@ -75,9 +82,9 @@ foreach ($path in $folder, $installed) {
   Say "  $((Get-Acl $path).Sddl)"
   Check "only Windows and administrators can change $(Split-Path $path -Leaf)" ((Get-Acl $path).Sddl.StartsWith('O:BA') -and "$writers" -eq 'S-1-5-18 S-1-5-32-544')
 }
-$addresses = [System.Net.Dns]::GetHostAddresses('www.example.com').IPAddressToString
-Say "  www.example.com is $addresses"
-Check 'Windows no longer finds the blocked site' ($addresses -contains '0.0.0.0')
+$now = Address 'www.example.com'
+Say "  www.example.com was $address and is $now"
+Check 'Windows no longer finds the blocked site' ($now -in '0.0.0.0', 'NoData')
 
 Check 'the installed helper names its revision' ((Helper $installed '--revision') -eq 1001)
 $null = Helper $installed '--write example.org'
@@ -109,7 +116,7 @@ Check 'removing takes the helper away' ($code -eq 0 -and (SameHosts) -and -not (
 # A list for the update and the uninstaller, entered in the journal as the app does it.
 $null = StopApp
 Check 'the site blocker can be set up again' ((Helper $shipped "--install $sum example.com") -eq 0)
-$journal = @(if (Test-Path "$data\restore.json") { Get-Content "$data\restore.json" -Raw | ConvertFrom-Json })
+$journal = @(if (Test-Path "$data\restore.json") { Get-Content "$data\restore.json" -Raw | ConvertFrom-Json -AsHashtable })
 $journal += [ordered]@{ id = 'hosts'; label = [ordered]@{ de = 'Websperre'; en = 'Site blocker' }; detail = ''; original = $null; changedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 ConvertTo-Json -InputObject $journal -Depth 20 | Set-Content "$data\restore.json"
 ChangeSettings { param($s) $s.blocker.domains = @('example.com') }
