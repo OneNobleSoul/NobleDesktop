@@ -3,6 +3,7 @@
   import { buildFor } from '$lib/companion/rig/builds';
   import { poseRig } from '$lib/companion/rig/poses';
   import { skinDef } from '$lib/companion/skins';
+  import Button from '$lib/components/Button.svelte';
   import Field from '$lib/components/Field.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
   import { app, patch } from '$lib/state/app.svelte';
@@ -11,12 +12,19 @@
   import Section from '../../parts/Section.svelte';
   import Dressed from './Dressed.svelte';
 
-  interface Props { onbed: () => void }
-  let { onbed }: Props = $props();
+  interface Props {
+    /** What it has put on its head without being told. */
+    byItself?: HeadWear;
+    onbed: () => void;
+  }
+  let { byItself, onbed }: Props = $props();
 
   const t = translator({
     title: ['Anziehen', 'Dressing up'], hint: ['Stoffe nehmen die Akzentfarbe deines Looks an.', 'Cloth takes on the accent colour of your look.'],
     head: ['Kopf', 'Head'], face: ['Gesicht', 'Face'], neck: ['Hals', 'Neck'], bed: ['Schlafplatz', 'Bed'],
+    holiday: ['Von selbst aufgesetzt: {hat}, wegen der Feiertage.', 'Put on by itself: {hat}, for the holidays.'],
+    playing: ['Von selbst aufgesetzt: {hat}, weil ein Spiel läuft.', 'Put on by itself: {hat}, because a game is running.'],
+    never: ['Abschalten', 'Switch off'],
     seasonal: ['Passt sich an Feiertage an', 'Dresses up for holidays'],
     seasonalHint: [
       'Solange der Kopf frei ist: Hexenhut vom 25. bis 31. Oktober, Weihnachtsmütze vom 1. bis 26. Dezember, Partyhut an Silvester und Neujahr.',
@@ -39,6 +47,7 @@
 
   const c = $derived(app.settings.appearance.companion);
   const set = (companion: Partial<Omit<Companion, 'wear'>> & { wear?: Partial<Wear> }) => patch({ appearance: { companion } });
+  const stop = () => patch(byItself === 'headset' ? { games: { headset: false } } : { companion: { seasonal: false } });
   interface Option { id: string; name: LocalText; on: boolean; wear: Wear; bed?: CompanionBed; choose: () => void }
   const rows = $derived<{ id: 'head' | 'face' | 'neck' | 'bed'; options: Option[] }[]>([
     { id: 'head', options: HEAD_WEAR.map((head) => ({ id: head, name: heads[head], on: c.wear.head === head, wear: { ...c.wear, head }, choose: () => set({ wear: { head } }) })) },
@@ -85,6 +94,12 @@
           </button>
         {/each}
       </div>
+      {#if row.id === 'head' && byItself}
+        <p>
+          {t(byItself === 'headset' ? 'playing' : 'holiday', { hat: local(heads[byItself]) })}
+          <Button size="sm" onclick={stop}>{t('never')}</Button>
+        </p>
+      {/if}
     </div>
   {/each}
   <Field label={t('seasonal')} hint={t('seasonalHint')}><Toggle checked={app.settings.companion.seasonal} label={t('seasonal')} onchange={(seasonal) => patch({ companion: { seasonal } })} /></Field>
@@ -93,6 +108,7 @@
 <style>
   .row { display: grid; gap: 6px; }
   h3 { color: var(--muted); font-size: 13px; font-weight: 650; }
+  p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 4px 0 6px; font-size: 14px; }
   /* Five in a row wherever they fit, so no single picture is left over. */
   .options { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(var(--least, 66px), (100% - 33px) / 5, 104px), 1fr)); gap: 8px; }
   .wide { --least: min(84px, 50% - 4px); }

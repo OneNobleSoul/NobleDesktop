@@ -69,7 +69,7 @@ export interface Wear { head: HeadWear; face: FaceWear; neck: NeckWear }
 export interface Arrival { side: 'left' | 'right' | 'hand'; x?: number; y?: number; vx?: number; vy?: number }
 export interface CompanionPlace { monitor: number; arrival: Arrival | null }
 /** Something the user can do with it. */
-export type CompanionAct = 'ball' | 'treat' | 'laser' | 'nap';
+export type CompanionAct = 'ball' | 'putAway' | 'treat' | 'laser' | 'nap';
 export interface Cursor { shape: CursorShape; color: string; size: number }
 export interface DockStyle { edge: DockEdge; iconSize: number; magnify: boolean; showClock: boolean }
 export interface WidgetInstance {

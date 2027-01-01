@@ -76,6 +76,8 @@ pub struct Spot {
 #[serde(rename_all = "camelCase")]
 pub enum Act {
     Ball,
+    /// Takes the ball off the screen.
+    PutAway,
     Treat,
     Laser,
     Nap,

@@ -61,6 +61,8 @@
   let held = $state(false);
   let ballHeld = $state(false);
   let menuRect = $state.raw<Rect>();
+  /** What the menu was opened on. */
+  let clicked = $state.raw<Rect>();
   let ball = $state.raw<Rect>();
   const bed = $derived(pose === 'sleep' && look.bed !== 'none' ? look.bed : undefined);
   const lift = $derived(bed ? (bedLift(bed) / 200) * size : 0);
@@ -151,6 +153,9 @@
       return () => loop.stop();
     }
     menu = false;
+    // Nobody could take them away while it rests.
+    ballHeld = false;
+    play.clear();
     brain.nap();
     show();
   });
@@ -312,8 +317,9 @@
 
   // Menu and games ----------------------------------------------------------------
 
-  function toggleMenu(e: MouseEvent): void {
+  function toggleMenu(e: MouseEvent, on: Rect | undefined): void {
     e.preventDefault();
+    clicked = on;
     menu = !menu;
     loop.kick();
   }
@@ -321,6 +327,12 @@
   function act(what: CompanionAct): void {
     menu = false;
     if (paused) return;
+    if (what === 'putAway') {
+      ballHeld = false;
+      touch(() => play.putAway());
+      show();
+      return;
+    }
     if (!sent) brain.stay();
     // Without motion nothing can be hunted, but it is glad about it.
     if (prefersReducedMotion.current && what !== 'nap') brain.pet(60);
@@ -351,7 +363,7 @@
   const MENU_PX = 50;
   let away: ReturnType<typeof setTimeout> | undefined;
   function leaveMenu(px: number, py: number): void {
-    const near = [area, menuRect].some((r) => r && px > r.x - MENU_PX && py > r.y - MENU_PX && px < r.x + r.w + MENU_PX && py < r.y + r.h + MENU_PX);
+    const near = [area, ball, menuRect].some((r) => r && px > r.x - MENU_PX && py > r.y - MENU_PX && px < r.x + r.w + MENU_PX && py < r.y + r.h + MENU_PX);
     if (!menu || near) {
       clearTimeout(away);
       away = undefined;
@@ -396,7 +408,7 @@
   onpointercancel={release}
   onclick={(e) => touch(() => brain.pet(e.detail === 0 ? 60 : 25))}
   ondblclick={() => touch(() => brain.jumpForJoy())}
-  oncontextmenu={toggleMenu}
+  oncontextmenu={(e) => toggleMenu(e, area)}
 ></button>
 {#if ball}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -409,17 +421,18 @@
     onpointermove={moveBall}
     onpointerup={releaseBall}
     onpointercancel={releaseBall}
-    oncontextmenu={toggleMenu}
+    oncontextmenu={(e) => toggleMenu(e, ball)}
   ></div>
 {/if}
 <Floaters bind:this={floaters} />
 {#if menu}
   <CompanionMenu
-    at={area}
+    at={clicked ?? area}
     {width}
     {height}
     name={look.name}
     asleep={pose === 'sleep'}
+    ball={ball !== undefined}
     laser={hunting}
     monitors={others}
     onact={act}

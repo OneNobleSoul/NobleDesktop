@@ -1,7 +1,7 @@
 <script lang="ts">
   import Companion from '$lib/companion/Companion.svelte';
-  import { worn } from '$lib/companion/season';
   import { skins, type Pose } from '$lib/companion/skins';
+  import { Wardrobe } from '$lib/companion/wardrobe.svelte';
   import Field from '$lib/components/Field.svelte';
   import TextField from '$lib/components/TextField.svelte';
   import { app, patch } from '$lib/state/app.svelte';
@@ -46,7 +46,7 @@
   let mood = $state<'happy' | 'sleep'>();
   let calm: ReturnType<typeof setTimeout> | undefined;
   const pose = $derived<Pose>(mood ?? (c.behavior === 'sleep' ? 'sleep' : 'sit'));
-  const wear = $derived(worn(c.wear, app.settings.companion.seasonal, new Date()));
+  const wardrobe = new Wardrobe();
 
   function look(e: PointerEvent): void {
     if (!stage) return;
@@ -69,7 +69,7 @@
   {#snippet preview()}
     <button type="button" class="stage" bind:this={stage} aria-label={t('stroke', { name: c.name })} onclick={() => feel('happy', 1800)}>
       <WallpaperFill wallpaper={{ ...a.wallpaper, dim: 0, blur: 8 }} palette={a.palette} width={460} height={340} />
-      <span class="pet" style:--s={0.62 + c.size * 0.38}><Dressed skin={c.skin} {wear} {pose} {gaze} bed={pose === 'sleep' ? c.bed : 'none'} size={190} animated /></span>
+      <span class="pet" style:--s={0.62 + c.size * 0.38}><Dressed skin={c.skin} wear={wardrobe.wear} {pose} {gaze} bed={pose === 'sleep' ? c.bed : 'none'} size={190} animated /></span>
       <strong>{c.name}</strong>
     </button>
   {/snippet}
@@ -88,7 +88,7 @@
   </Section>
 
   <!-- A new bed is tried at once. -->
-  <WearSection onbed={() => feel('sleep', 4000)} />
+  <WearSection byItself={wardrobe.byItself} onbed={() => feel('sleep', 4000)} />
 
   <Section title={t('character')} id="character">
     <div>

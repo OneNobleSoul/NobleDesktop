@@ -45,6 +45,21 @@ describe('the ball', () => {
       expect(pet.pose).not.toBe('bat');
     }
   });
+  it('can be put away at any time, and the next one is played with again', () => {
+    for (const after of [0.2, 1.5, 3, 4.5, 6]) {
+      const { pet, play, run } = create();
+      play.throwBall();
+      run(after);
+      play.putAway();
+      expect([play.ball, play.moving]).toEqual([null, false]);
+      run(4);
+      expect(pet.pose, `after ${after} s`).not.toBe('bat');
+      play.throwBall();
+      let hit = false;
+      run(20, () => (hit ||= pet.pose === 'bat'));
+      expect(hit, `after ${after} s`).toBe(true);
+    }
+  });
   it('is only watched while the user holds it', () => {
     const { pet, play, run } = create();
     play.throwBall();

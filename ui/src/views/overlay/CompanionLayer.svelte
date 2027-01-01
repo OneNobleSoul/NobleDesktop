@@ -1,5 +1,6 @@
 <script lang="ts">
   // What the companion says and where it is. Every monitor has an overlay, one of them has the animal.
+  import { Wardrobe } from '$lib/companion/wardrobe.svelte';
   import { call, on } from '$lib/ipc';
   import { app, enabled } from '$lib/state/app.svelte';
   import { watchWorkArea } from '$lib/state/env.svelte';
@@ -9,7 +10,6 @@
   import Pet from './Pet.svelte';
   import { bubbleSpot, moved, PAD, type Spot } from './place';
   import { freshMessages, lasting, Speeches } from './speech.svelte';
-  import { Wardrobe } from './wardrobe.svelte';
 
   interface Props { monitor: number; paused: boolean }
   let { monitor, paused }: Props = $props();

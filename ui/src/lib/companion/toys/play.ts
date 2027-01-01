@@ -63,8 +63,15 @@ export class Play {
     this.treats = [...this.treats, new Treat(world, kind, at, Math.max(size * 0.2, y - size * 2.2))];
   }
 
-  clear(): void {
+  /** Takes the ball off the screen. */
+  putAway(): void {
     this.ball = null;
+    this.fun = 0;
+    this.swing = 0;
+  }
+
+  clear(): void {
+    this.putAway();
     this.treats = [];
   }
 
