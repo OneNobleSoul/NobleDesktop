@@ -22,6 +22,6 @@
   small { color: var(--muted); font-size: 13px; max-width: 60ch; }
   .control { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }
   /* None of them can become narrower than it is. */
-  .control:has(> :global(:is([role='switch'], [role='radiogroup'], select))) { flex: none; }
+  .control:has(> :global(:is([role='switch'], [role='radiogroup'], select, button + button))) { flex: none; }
   .row:not(.stacked) .control :global(input[type='range']) { width: 200px; }
 </style>

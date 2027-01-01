@@ -382,8 +382,20 @@ function load(): Promise<Backend> {
 
 type OptionalArgs<C extends keyof Commands> = Args<C> extends None ? [] : [args: Args<C>];
 
+/** Told again and again, and only the newest value counts. Commands run side by side, so an older one could arrive last. */
+const IN_ORDER: ReadonlySet<keyof Commands> = new Set(['dock_resize', 'set_hit_regions', 'audio_set_master', 'audio_set_session']);
+const running = new Map<keyof Commands, Promise<unknown>>();
+
 /** Calls a backend command. Rejects with a readable `Error`. */
-export async function call<C extends keyof Commands>(cmd: C, ...args: OptionalArgs<C>): Promise<Result<C>> {
+export function call<C extends keyof Commands>(cmd: C, ...args: OptionalArgs<C>): Promise<Result<C>> {
+  if (!IN_ORDER.has(cmd)) return send(cmd, ...args);
+  const before = running.get(cmd) ?? Promise.resolve();
+  const result = before.then(() => send(cmd, ...args));
+  running.set(cmd, result.catch(() => {}));
+  return result;
+}
+
+async function send<C extends keyof Commands>(cmd: C, ...args: OptionalArgs<C>): Promise<Result<C>> {
   const b = await load();
   try {
     return await b.call(cmd, (args[0] ?? {}) as Args<C>);
