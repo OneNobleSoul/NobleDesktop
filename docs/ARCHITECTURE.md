@@ -63,6 +63,8 @@ Rules for the backend that are easy to break:
   `services.rs` puts them back.
 - `windows::monitors()` is the area for our own windows, without the strip of a floating dock.
   Whatever other programs do is judged by `windows::system_monitors()`.
+- `windows::monitors()` reads the settings, so it panics before `AppState` exists. Code that runs earlier,
+  such as the end of an import, may only use `windows::system_monitors()`.
 
 ## Discreet mode
 

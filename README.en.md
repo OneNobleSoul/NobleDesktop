@@ -22,15 +22,22 @@ mouse pointers, plus everyday tools. Local, no account, no telemetry.
   together, on a schedule if you like. Save and share your own.
 - **Live wallpapers** as shaders, or your own pictures and videos. They pause behind windows, during
   games and on battery.
-- **Widgets** for time, weather, tasks, habits, media, system and more.
+- **Widgets** for time, weather, tasks, habits, media, system and more. Build your own with HTML, CSS
+  and JavaScript.
 - **Dock** that can replace the taskbar, with quick settings for Wi-Fi, sound and brightness.
-- **Island** at the top edge: music, lyrics, calls, messages and timers.
+- **Island** at the top edge: music, lyrics, calls, appointments, messages and timers.
+- **Workspaces** that open programs and arrange their windows with one click.
+- **Notes and calendar:** plan the week, see appointments from Google, Outlook, iCloud or Nextcloud
+  next to it and join video meetings with one click.
 - **Mood board** for collecting pictures and drawing, with background removal on your own PC.
-- **Notes** that double as a week plan.
 - **Companions:** cats, foxes, a shiba, a rabbit and a red panda walk along your windows.
 - **Focus:** timer, short sprints for ADHD, distraction guard and website blocker.
-- **Tools:** file search, encrypted clipboard history, file shelf, per-app volume, screen recording,
-  downloads with yt-dlp, cleanup, disk usage, uninstaller, night light and turbo mode.
+- **Discreet mode** that keeps the windows of NobleDesktop out of recordings and shared screens. A few
+  things [stay visible](docs/wiki/Diskret-Modus.md).
+- **Tools:** file search, copying text from the screen, encrypted clipboard history, file shelf,
+  per-app volume, screen recording, downloads with yt-dlp, cleanup, disk usage, uninstaller, night
+  light and turbo mode.
+- **Backup** of all settings and contents in one file, to keep or to move to another PC.
 
 Every feature can be switched off.
 
@@ -39,6 +46,15 @@ Every feature can be switched off.
 Windows 10 (1809 or newer) or 11, 64 bit. Get the setup from
 [Releases](https://github.com/OneNobleSoul/NobleDesktop/releases). It needs no administrator rights.
 The setup is not signed, so Windows shows a warning the first time.
+
+## What goes online
+
+Nothing leaves the PC except:
+
+- weather from Open-Meteo and lyrics from lrclib.net, both off at first
+- the question for a new version at GitHub, which the setup asks you about
+- the calendar links you enter yourself
+- message services and websites you open, downloads you start and links you click
 
 ## More
 

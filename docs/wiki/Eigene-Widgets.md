@@ -8,7 +8,7 @@ solche Dateien von anderen öffnen oder selbst eine bauen. Dafür reichen HTML, 
 
 ## Widgets von anderen
 
-Im Hub unter **Widgets** auf **Datei öffnen** klicken oder die Datei auf die Seite ziehen. Vor dem
+Im Hauptfenster unter **Widgets** auf **Datei öffnen** klicken oder die Datei auf die Seite ziehen. Vor dem
 Hinzufügen zeigt NobleDesktop Namen, Version und Autor. Der Autor steht nur in der Datei, geprüft hat
 ihn niemand.
 
@@ -61,7 +61,7 @@ Lege einen Ordner mit zwei Dateien an.
 </script>
 ```
 
-1. Im Hub unter **Widgets** auf **Ordner testen** klicken und den Ordner wählen.
+1. Im Hauptfenster unter **Widgets** auf **Ordner testen** klicken und den Ordner wählen.
 2. **Hinzufügen**, dann **Auf den Desktop**.
 3. Etwas ändern und in der Liste auf **Neu laden** klicken. Fehler im Code stehen rot auf dem Widget.
 4. Mit **Weitergeben** wird aus dem Ordner eine Datei für andere.

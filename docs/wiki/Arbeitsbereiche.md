@@ -8,7 +8,7 @@ ihren Platz und wechselt auf Wunsch den Look.
 
 ## Anlegen
 
-Fenster so anordnen, wie sie später stehen sollen, dann im Hub unter **Arbeitsbereiche** auf
+Fenster so anordnen, wie sie später stehen sollen, dann im Hauptfenster unter **Arbeitsbereiche** auf
 **Jetzige Anordnung merken**. Die Liste zeigt alle offenen Fenster, minimierte sind nicht angehakt.
 Die Titel der Fenster stehen nur zur Auswahl da und werden nicht gespeichert.
 
@@ -24,11 +24,13 @@ Platz, Bildschirm, Startparameter, Look und Tastenkürzel ändern.
 
 | Weg | So geht es |
 | --- | --- |
-| Hub | **Starten** |
-| Dock | vorher mit der Stecknadel anheften |
-| Suche | Name eintippen |
+| Hauptfenster | auf der Seite **Arbeitsbereiche** auf **Starten** klicken |
+| Dock | vorher auf der Seite mit der Stecknadel anheften |
+| Schnellsuche | Name eintippen |
+| Schnelleinstellungen | Kachel mit dem zuletzt gestarteten Arbeitsbereich |
+| Symbol neben der Uhr | im Menü unter **Arbeitsbereiche** |
 | Tastenkürzel | im Arbeitsbereich festlegen |
-| Kommandozeile | `nobledesktop --workspace <Name>` |
+| Kommandozeile | siehe [[Tastenkürzel-und-Befehle]] |
 
 Was schon offen ist, wird nur verschoben und nicht noch einmal gestartet. Davon gibt es zwei Ausnahmen:
 
@@ -37,7 +39,7 @@ Was schon offen ist, wird nur verschoben und nicht noch einmal gestartet. Davon 
   Titel den Namen enthält oder es beim letzten Start dazugehörte. Sonst würde ein Editor mit einem
   anderen Projekt verschoben.
 
-Auf das Fenster eines Programms wartet NobleDesktop bis zu 30 Sekunden. Was dann fehlt, steht im Hub.
+Auf das Fenster eines Programms wartet NobleDesktop bis zu 30 Sekunden. Was dann fehlt, steht auf der Seite.
 
 **Rückgängig** bringt Fenster und Look dahin zurück, wo sie vor dem Start waren. Gestartete Programme
 bleiben offen. Nach einem Neustart von NobleDesktop geht das nicht mehr.
@@ -49,9 +51,17 @@ Wechsel von Auflösung oder Skalierung. Fehlt der Bildschirm, kommt das Fenster 
 
 ## Arbeitsbereiche aus einer Datei
 
-Ein Arbeitsbereich, der aus einer Datei kommt, startet nichts von allein. Vor dem ersten Start zeigt
-NobleDesktop jedes Programm mit ganzem Pfad und allen Startparametern und fragt nach. Ein
-Tastenkürzel aus der Datei wird nicht übernommen.
+Arbeitsbereiche von einem anderen PC kommen mit einer [[Sicherung|Sicherung-und-Umzug]], auch deine
+eigenen. Sie starten nichts von allein. Klick zuerst auf **Prüfen**. NobleDesktop zeigt dann jedes
+Programm mit ganzem Pfad und allen Startparametern.
+
+| Antwort | Folge |
+| --- | --- |
+| **Passt, freigeben** | Der Arbeitsbereich verhält sich ab jetzt wie ein eigener |
+| **Später** | Er bleibt in der Liste und startet weiter nicht |
+| **Löschen** | Er ist weg |
+
+Ein Tastenkürzel aus der Datei wird nicht übernommen.
 
 ## Was nicht geht
 

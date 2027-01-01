@@ -8,17 +8,22 @@ ohne Konto und ohne Telemetrie.
 
 | Seite | Inhalt |
 | --- | --- |
-| [[Installation]] | Voraussetzungen, Installieren, Entfernen |
+| [[Installation]] | Installieren, einrichten, aktualisieren, entfernen |
 | [[Looks]] | Fertige Looks, eigene Looks, Zeitplan |
-| [[Widgets-und-Dock]] | Widgets anordnen, Dock statt Taskleiste |
+| [[Widgets-und-Dock]] | Widgets anordnen, Dock statt Taskleiste, Desktop-Symbole |
+| [[Eigene-Widgets]] | Widgets von anderen hinzufügen und selbst bauen |
 | [[Insel-und-Schnelleinstellungen]] | Musik, Anrufe, WLAN, Helligkeit, Ausschalten |
 | [[Pinnwand-und-Notizen]] | Bilder sammeln, zeichnen, die Woche planen |
+| [[Kalender]] | Termine verbinden, erinnern lassen, Treffen beitreten |
 | [[Begleiter]] | Katzen und andere Tiere auf dem Desktop |
+| [[Arbeitsbereiche]] | Programme und Fenster mit einem Klick |
 | [[Fokus]] | Timer, Sprints für ADHS, Gewohnheiten, Wächter, Websperre, Nachtlicht |
-| [[Werkzeuge]] | Dateisuche, Downloads, Zwischenablage, Ablage, Aufräumen, Aufnahme |
+| [[Werkzeuge]] | Suche, Text vom Bildschirm, Zwischenablage, Aufnahme, Downloads, Aufräumen |
+| [[Diskret-Modus]] | NobleDesktop aus geteilten Bildschirmen heraushalten |
+| [[Sicherung-und-Umzug]] | Alles in einer Datei, auch für einen neuen PC |
 | [[Tastenkürzel-und-Befehle]] | Kürzel und Kommandozeile |
-| [[Datenschutz-und-Sicherheit]] | Was gespeichert wird und was nicht |
-| [[Fehlersuche]] | Wenn etwas nicht stimmt |
+| [[Datenschutz-und-Sicherheit]] | Was gespeichert wird und was ins Internet geht |
+| [[Fehlersuche]] | Wenn etwas nicht stimmt, Problem melden |
 | [[Entwicklung]] | Bauen, testen, mitmachen |
 
 ---
