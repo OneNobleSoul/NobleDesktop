@@ -145,7 +145,8 @@ fn with_here<T>(app: &AppHandle, work: impl FnOnce(&Here) -> T) -> T {
     let folders: Vec<(&'static str, PathBuf)> = known.into_iter().filter_map(|(name, path)| Some((name, path?))).collect();
     work(&Here {
         folders: &folders,
-        monitors: windows::monitors(app).len(),
+        // Not `monitors()`, which needs the settings.
+        monitors: windows::system_monitors(app).len(),
         exists: &Path::exists,
         now_ms: now_ms(),
         now_local: now_wall(),
