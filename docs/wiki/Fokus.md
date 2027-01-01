@@ -16,8 +16,11 @@ Unter **Zeiten anpassen** änderst du die Minuten.
 ## Gewohnheiten
 
 Unter **Gewohnheiten** legst du fest, was du täglich tun willst und wie oft. Abhaken geht dort und im
-Widget. Heute unterbricht eine Serie erst, wenn der Tag vorbei ist. Das Wasser-Widget ist eine Gewohnheit
-mit acht Bechern am Tag.
+Widget. Heute unterbricht eine Serie erst, wenn der Tag vorbei ist.
+
+Das Wasser-Widget ist auch eine Gewohnheit. In seinen Einstellungen wählst du die Größe deines Glases, von
+200 ml bis 1 Liter. Es beginnt mit rund zwei Litern am Tag. Dein eigenes Ziel in Gläsern stellst du unter
+**Gewohnheiten** ein.
 
 ## Wächter
 

@@ -30,7 +30,10 @@ passende Mauszeiger, dazu Werkzeuge für den Alltag. Lokal, ohne Konto, ohne Tel
 - **Notizen und Kalender:** die Woche planen, Termine aus Google, Outlook, iCloud oder Nextcloud
   daneben sehen und Videotreffen mit einem Klick beitreten.
 - **Pinnwand** zum Bildersammeln und Zeichnen, mit Freistellen auf dem eigenen PC.
-- **Begleiter:** Katzen, Füchse, Shiba, Kaninchen und Roter Panda laufen über deine Fenster.
+- **Begleiter:** Katzen, Füchse, Shiba, Kaninchen und Roter Panda laufen über deine Fenster und von
+  Bildschirm zu Bildschirm, spielen Ball und tragen Hüte.
+- **Spiele:** Spielzeit und Pausen, dazu Fadenkreuze, Empfindlichkeits-Rechner und Agenten-Würfel für
+  VALORANT.
 - **Fokus:** Timer, Sprints für ADHS, Ablenkungsschutz und Webseiten-Blocker.
 - **Diskret-Modus**, der die Fenster von NobleDesktop aus Aufnahmen und geteilten Bildschirmen
   heraushält. Ein paar Dinge [bleiben sichtbar](docs/wiki/Diskret-Modus.md).

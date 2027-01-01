@@ -11,6 +11,7 @@ klicken. Dann ziehen und die Größe ändern.
 | Zeit | Uhr, Zeigeruhr, Kalender, Countdown, Weltzeit, Mondphase |
 | Alltag | Wetter, Aufgaben, Notiz, Erinnerungen, Leseliste, Fokus, Gewohnheiten, Wasser, Pinnwand, Nachrichten, Foto, Spruch |
 | PC | Musik, Mixer, System, Netzwerk, Laufwerke, Zwischenablage, Ablage, Starter |
+| Spiele | Spielzeit, Fadenkreuz, Agenten-Würfel |
 
 Das Wetter ist aus, bis du es einschaltest und einen Ort auswählst. Die Daten kommen von
 [Open-Meteo](https://open-meteo.com).
@@ -29,7 +30,8 @@ Bei maximierten Fenstern hast du die Wahl. Auf der Seite **Dock** unter **Maximi
 - **Enden am Dock:** Das Dock verdeckt sie nicht. Neben ihm bleibt ein Streifen Hintergrund.
 - **Dock blendet sich aus:** Es kommt erst, wenn die Maus den Rand berührt.
 
-Spiele und Videos im Vollbild haben den Bildschirm weiter für sich.
+Spiele und Videos im Vollbild haben den Bildschirm weiter für sich. Verlässt du ein Spiel mit der Windows-Taste oder
+mit `Alt+Tab`, ist das Dock sofort wieder da.
 
 ## Desktop-Symbole
 

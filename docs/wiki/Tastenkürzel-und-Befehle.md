@@ -53,7 +53,7 @@ Die App liegt in `%LOCALAPPDATA%\NobleDesktop`. Die Befehle wirken auch, wenn si
   Windows dann wieder.
 
 Seiten für `--hub`: `looks`, `wallpaper`, `surface`, `widgets`, `companion`, `dock`, `focus`, `notes`, `board`,
-`workspaces`, `downloads`, `capture`, `cleanup`, `disk`, `apps`, `blocker`, `settings`, `about`.
+`workspaces`, `games`, `downloads`, `capture`, `cleanup`, `disk`, `apps`, `blocker`, `settings`, `about`.
 
 ---
 

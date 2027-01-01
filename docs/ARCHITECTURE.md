@@ -62,10 +62,29 @@ Rules for the backend that are easy to break:
 - Explorer can restart at any time and takes its child windows along. `Desktop::health()` in
   `services.rs` puts them back. Windows does not tell the window library about it, so `gone.rs` has to
   free the name of the dead window first.
+- Explorer shows its taskbar again after every change of the resolution, so whenever a game starts or ends.
+  `noble_win::shell_events` hears that and hides it at once. Setting auto-hide has the same effect, so
+  `taskbar::hide()` only does it when it is not set yet.
+- Two questions about fullscreen: `is_fullscreen()` is true while an app fills the monitor and decides about
+  pauses. `is_immersed()` also asks whether the user is in it, and decides whether dock, island and overlays
+  stay away. They come back with the start menu or Alt+Tab, although the game still fills the screen.
 - `windows::monitors()` is the area for our own windows, without the strip of a floating dock.
   Whatever other programs do is judged by `windows::system_monitors()`.
 - `windows::monitors()` reads the settings, so it panics before `AppState` exists. Code that runs earlier,
   such as the end of an import, may only use `windows::system_monitors()`.
+
+## Companion and games
+
+Every monitor has an overlay of its own, and the animal is in one of them. `companion.rs` knows which one and hands it
+over: it asks the overlay (`companion:call`), that one lets the animal walk out and answers with `companion_go`,
+then all overlays hear `companion:here`. An overlay that does not answer loses the animal after a minute.
+
+`games.rs` compares the names of the running programs with the list in `noble_core::games`. It must stay that way:
+no reading of a game's memory, files or local services, nothing injected, nothing drawn over a game that fills its
+screen. Protections against cheats such as Vanguard may ban the user for that. The dock, the workspaces, the
+clipboard and the list for your own games ask Windows for the path of a program with a window
+(`processes::exe_path`), with the weakest right there is. Turbo finds the programs it closes in the list of running
+ones and opens none of them.
 
 ## Discreet mode
 
