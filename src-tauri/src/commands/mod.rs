@@ -75,6 +75,8 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         desktop::apps_list,
         desktop::app_launch,
         desktop::app_icon,
+        desktop::desktop_items,
+        desktop::recycle_bin_open,
         desktop::set_hit_regions,
         desktop::dock_resize,
         desktop::focus_window,

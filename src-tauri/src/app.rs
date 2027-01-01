@@ -263,12 +263,12 @@ fn leave(app: &AppHandle) {
         return;
     }
     backup::stop(app);
-    worker::drain(app, Duration::from_secs(3));
+    worker::finish(app, Duration::from_secs(3));
     let state = app.state::<AppState>();
     if let Some(dock) = app.get_webview_window(windows::DOCK) {
         noble_win::taskbar::appbar_unregister(windows::handle(&dock));
     }
-    for change in [Change::Taskbar, Change::PowerPlan, Change::NightLight] {
+    for change in [Change::Taskbar, Change::DesktopIcons, Change::PowerPlan, Change::NightLight] {
         if let Err(error) = restore::undo(&state.journal, change) {
             log!("{}: {error}", change.id());
         }

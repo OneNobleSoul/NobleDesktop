@@ -9,6 +9,7 @@ pub mod autostart;
 pub mod clipboard;
 pub mod cursors;
 pub mod desktop;
+pub mod desktop_items;
 pub mod display;
 pub mod elevated;
 pub mod error;

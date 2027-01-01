@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bendAt } from './paint';
 import { fitArea, stillSize } from './picture';
 import { extremes } from './samples';
-import { monitorView, sourceArea } from './screen';
+import type { MonitorInfo } from '../types';
+import { belowDock, monitorView, sourceArea } from './screen';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,14 +23,38 @@ describe('sourceArea', () => {
 });
 
 describe('monitorView', () => {
+  const monitor = (part: Partial<MonitorInfo>): MonitorInfo => ({
+    index: 0, name: '', x: 0, y: 0, width: 1920, height: 1080, scale: 1, primary: false, workX: 0, workY: 0, workWidth: 1920, workHeight: 1080, ...part,
+  });
+  const main = monitor({ primary: true });
+  const at = (screen: object, x: number, y: number) => {
+    vi.stubGlobal('screen', screen);
+    vi.stubGlobal('screenX', x);
+    vi.stubGlobal('screenY', y);
+  };
   it('uses the page in the demo', () => {
-    expect(monitorView(true, { x: 0, y: 0 })).toEqual({ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight });
+    expect(monitorView(true, [main])).toEqual({ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight });
   });
   it('is relative to the monitor of the window', () => {
-    vi.stubGlobal('screen', { availLeft: 1920, availTop: 0, width: 2560, height: 1440 });
-    vi.stubGlobal('screenX', 2020);
-    vi.stubGlobal('screenY', 1300);
-    expect(monitorView(false, { x: 48, y: 0 })).toEqual({ x: 148, y: 1300, w: 2560, h: 1440 });
+    at({ availLeft: 1968, availTop: 0, width: 2560, height: 1440 }, 2068, 1300);
+    const second = monitor({ x: 1920, width: 3840, height: 2160, scale: 1.5, workX: 1992 });
+    expect(monitorView(false, [main, second])).toEqual({ x: 148, y: 1300, w: 2560, h: 1440 });
+  });
+  it('is not misled by a dock that floats at the top or on the left', () => {
+    const docked = { ...main, workX: 124, workY: 76 };
+    at({ availLeft: 48, availTop: 0, width: 1920, height: 1080 }, 48, 76);
+    expect(monitorView(false, [docked])).toEqual({ x: 48, y: 76, w: 1920, h: 1080 });
+    at({ availLeft: -1920, availTop: 0, width: 1920, height: 1080 }, -1920, 0);
+    expect(monitorView(false, [docked, monitor({ x: -1920, workX: -1920 })])).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
+  });
+  it('tells a maximized window what the dock covers', () => {
+    const laptop = { ...main, scale: 1.25, workHeight: 1032 - 95 };
+    at({ availLeft: 0, availTop: 0, availWidth: 1536, availHeight: 826 }, 0, 0);
+    expect(belowDock([laptop])).toEqual([0, 0, 76, 0]);
+    expect(belowDock([{ ...laptop, workX: 95, workHeight: 1032 }])).toEqual([0, 0, 0, 76]);
+    expect(belowDock([{ ...laptop, workHeight: 1032 }])).toEqual([0, 0, 0, 0]);
+    at({ availLeft: 1536, availTop: 0, availWidth: 1920, availHeight: 1040 }, 1536, 0);
+    expect(belowDock([laptop, monitor({ x: 1920 })])).toEqual([0, 0, 0, 0]);
   });
 });
 

@@ -221,8 +221,20 @@ pub fn uncover(label: &str, window: &WebviewWindow) {
     }
 }
 
-/// Monitors from Windows, or from the toolkit where `noble_win` has no answer.
+/// Monitors as our own windows use them: the work area ends at the dock, also when it floats above
+/// the other programs.
 pub fn monitors(app: &AppHandle) -> Vec<Monitor> {
+    let mut list = system_monitors(app);
+    if let Some(first) = list.first_mut() {
+        let free = crate::dock::free_area(&app.state::<AppState>().settings(), first);
+        (first.work_x, first.work_y, first.work_width, first.work_height) = (free.x, free.y, free.w, free.h);
+    }
+    list
+}
+
+/// Monitors as other programs use them. Comes from Windows, or from the toolkit where `noble_win`
+/// has no answer.
+pub fn system_monitors(app: &AppHandle) -> Vec<Monitor> {
     let list = noble_win::monitors::list();
     if !list.is_empty() {
         return list;
@@ -403,8 +415,8 @@ pub fn dock_rect(edge: DockEdge, width: f64, height: f64, monitor: &Monitor, are
 /// Size of the island window in CSS pixels: the open panel with room for its shadow and messages.
 const ISLAND_SIZE: (f64, f64) = (600.0, 440.0);
 
-/// Space above the island in CSS pixels. A dock that stays visible has reserved its edge and is
-/// no part of the work area. One that hides itself has not, so the island leaves it the room.
+/// Space above the island in CSS pixels. The strip of a dock that stays visible is no part of the
+/// work area here. For one that hides itself the island leaves the room.
 pub fn island_offset(settings: &Settings) -> f64 {
     /// Padding of the dock and its gap to the edge.
     const DOCK_FRAME: f64 = 32.0;
@@ -433,6 +445,26 @@ pub fn set_rect(window: &WebviewWindow, rect: Rect) -> Result<()> {
     Ok(())
 }
 
+/// Size and place of a new window in CSS pixels, in the middle of what the dock leaves free. The
+/// toolkit would take the whole work area, which reaches below a floating dock.
+pub fn opening(app: &AppHandle, width: f64, height: f64) -> ((f64, f64), (f64, f64)) {
+    match monitors(app).first() {
+        Some(monitor) => centred(monitor, width, height),
+        None => ((width, height), (0.0, 0.0)),
+    }
+}
+
+fn centred(monitor: &Monitor, width: f64, height: f64) -> ((f64, f64), (f64, f64)) {
+    let area = monitor.work_area();
+    let css = |px: i32| f64::from(px) / monitor.scale;
+    let (width, height) = (width.min(css(area.w)), height.min(css(area.h)));
+    let place = (
+        css(area.x) + (css(area.w) - width) / 2.0,
+        css(area.y) + (css(area.h) - height) / 2.0,
+    );
+    ((width, height), place)
+}
+
 /// Shows the main window, creating it when needed.
 ///
 /// Page and tab become part of an address. Only known names get this far, see `commands::shell::open_hub`.
@@ -447,13 +479,13 @@ pub fn open_hub(app: &AppHandle, page: Option<String>, tab: Option<String>) {
                 for (name, value) in [("page", page), ("tab", tab)] {
                     query.extend(value.map(|value| format!("&{name}={value}")));
                 }
+                let ((width, height), (x, y)) = opening(app, 1180.0, 760.0);
                 builder(app, HUB, &query)
                     // For the button that pastes a link.
                     .enable_clipboard_access()
-                    .inner_size(1180.0, 760.0)
+                    .inner_size(width, height)
                     .min_inner_size(960.0, 640.0)
-                    .center()
-                    .prevent_overflow()
+                    .position(x, y)
                     .decorations(false)
                     .shadow(true)
                     .background_color(NIGHT)
@@ -690,6 +722,20 @@ mod tests {
         }
         let vite = "http://localhost:1420/index.html?view=hub";
         assert!(is_own(vite, true) && !is_own(vite, false));
+    }
+
+    #[test]
+    fn new_windows_open_beside_a_floating_dock() {
+        // 1920 x 1080 at 125 %, as on many laptops.
+        let mut m = monitor(1.25);
+        m.work_height = 1030;
+        assert_eq!(centred(&m, 1180.0, 760.0), ((1180.0, 760.0), (178.0, 32.0)));
+        m.work_height -= 95;
+        let ((width, height), (x, y)) = centred(&m, 1180.0, 760.0);
+        assert_eq!((width, height), (1180.0, 748.0), "as high as the free area");
+        assert_eq!((x, y), (178.0, 0.0));
+        (m.work_x, m.work_width) = (200, 1720);
+        assert_eq!(centred(&m, 1000.0, 600.0).1 .0, 348.0);
     }
 
     #[test]

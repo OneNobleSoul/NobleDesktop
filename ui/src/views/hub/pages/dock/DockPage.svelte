@@ -5,9 +5,10 @@
   import Button from '$lib/components/Button.svelte';
   import Field from '$lib/components/Field.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
+  import Select from '$lib/components/Select.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
   import { app, patch } from '$lib/state/app.svelte';
-  import { translator } from '$lib/state/i18n.svelte';
+  import { local, translator } from '$lib/state/i18n.svelte';
   import type { DockStyle, PinnedApp, Settings, StartApp } from '$lib/types';
   import AppIcon from '../../parts/AppIcon.svelte';
   import Empty from '../../parts/Empty.svelte';
@@ -17,10 +18,12 @@
   import Section from '../../parts/Section.svelte';
   import Sortable from '../../parts/Sortable.svelte';
   import StylePage from '../../parts/StylePage.svelte';
+  import { hideIconsHint, hideIconsName } from '../../names';
   import { pixels } from '../../util/format';
   import { open } from '../../state/hub.svelte';
   import AppPicker from './AppPicker.svelte';
   import EdgePicker from './EdgePicker.svelte';
+  import { maximizedOf, maximizedPatch, type Maximized } from './maximized';
 
   const t = translator({
     title: ['Dock', 'Dock'],
@@ -37,7 +40,11 @@
     unpin: ['{name} lösen', 'Unpin {name}'],
     behavior: ['Verhalten', 'Behaviour'],
     running: ['Laufende Programme zeigen', 'Show running programs'],
-    autohide: ['Automatisch ausblenden', 'Hide automatically'], autohideHint: ['Kommt zurück, sobald die Maus den Rand berührt.', 'Comes back as soon as the mouse touches the edge.'],
+    maximized: ['Maximierte Fenster', 'Maximised windows'],
+    below: ['Dock schwebt darüber', 'Dock floats above them'], belowHint: ['Die Fenster reichen bis unter das Dock.', 'The windows reach underneath the dock.'],
+    end: ['Enden am Dock', 'End at the dock'], endHint: ['Das Dock verdeckt sie nicht. Neben ihm bleibt ein Streifen Hintergrund.', 'The dock does not cover them. A strip of wallpaper stays beside it.'],
+    hide: ['Dock blendet sich aus', 'Dock hides itself'], hideHint: ['Es ist immer versteckt und kommt zurück, sobald die Maus den Rand berührt.', 'It is always hidden and comes back as soon as the mouse touches the edge.'],
+    desktop: ['Desktop', 'Desktop'],
     taskbar: ['Windows-Taskleiste ausblenden', 'Hide the Windows taskbar'],
     taskbarHint: ['Startmenü und Benachrichtigungen erreichst du weiter mit der Windows-Taste.', 'You still reach the Start menu and notifications with the Windows key.'],
     back: ['So holst du die Taskleiste jederzeit zurück:', 'How to bring the taskbar back at any time:'],
@@ -53,6 +60,8 @@
   const setStyle = (part: Partial<DockStyle>) => patch({ appearance: { dock: part } });
   const set = (part: Partial<Settings['dock']>) => patch({ dock: part });
   const setPinned = (pinned: PinnedApp[]) => set({ pinned: $state.snapshot(pinned) });
+  const maximized = $derived(maximizedOf(dock));
+  const choices: Maximized[] = ['below', 'end', 'hide'];
   let picking = $state(false);
 
   function pin(picked: StartApp): void {
@@ -88,7 +97,9 @@
   <Section title={t('behavior')} id="behavior">
     <div>
       <Field label={t('running')}><Toggle checked={dock.showRunning} label={t('running')} onchange={(showRunning) => set({ showRunning })} /></Field>
-      <Field label={t('autohide')} hint={t('autohideHint')}><Toggle checked={dock.autohide} label={t('autohide')} onchange={(autohide) => set({ autohide })} /></Field>
+      <Field label={t('maximized')} hint={t(`${maximized}Hint`)}>
+        <Select value={maximized} label={t('maximized')} options={choices.map((value) => ({ value, label: t(value) }))} onchange={(choice) => set(maximizedPatch(choice))} />
+      </Field>
       <Field label={t('taskbar')} hint={t('taskbarHint')}>
         <Toggle checked={dock.hideTaskbar} label={t('taskbar')} disabled={!app.settings.modules.dock && !dock.hideTaskbar} onchange={(hideTaskbar) => set({ hideTaskbar })} />
       </Field>
@@ -102,6 +113,12 @@
         {#snippet action()}{#if !key}<Button size="sm" onclick={() => open('settings', { tab: 'keys' })}>{t('setKey')}</Button>{/if}{/snippet}
       </Note>
     {/if}
+  </Section>
+
+  <Section title={t('desktop')} id="desktop">
+    <Field label={local(hideIconsName)} hint={local(hideIconsHint(app.settings.modules.dock))}>
+      <Toggle checked={app.settings.desktop.hideIcons} label={local(hideIconsName)} onchange={(hideIcons) => patch({ desktop: { hideIcons } })} />
+    </Field>
   </Section>
 </StylePage>
 {#if picking}<AppPicker pinned={dock.pinned.map((p) => p.target)} onpick={pin} onclose={() => (picking = false)} />{/if}

@@ -4,6 +4,7 @@ import type { Args, Commands, Events, Result } from '../ipc';
 import { backupMock } from './backup';
 import { boardMock } from './board';
 import { calendarMock } from './calendar';
+import { desktopMock } from './desktop';
 import { discreetMock } from './discreet';
 import { downloadsMock } from './downloads';
 import { filesMock } from './files';
@@ -23,6 +24,7 @@ export const featureMocks = (emit: Emit, empty: boolean) => ({
   ...islandMock(emit, empty),
   ...quickMock(emit, empty),
   ...filesMock(emit, empty),
+  ...desktopMock(emit, empty),
   ...boardMock(emit, empty),
   ...downloadsMock(emit, empty),
   ...workspacesMock(emit, empty),

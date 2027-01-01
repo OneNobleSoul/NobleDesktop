@@ -22,7 +22,7 @@ nobledesktop --look <id>
 nobledesktop --next-look
 nobledesktop --focus [pomodoro|sprint|deep]
 nobledesktop --turbo <on|off>
-nobledesktop --flyout <clipboard|shelf|mixer|palette|quick>
+nobledesktop --flyout <clipboard|shelf|mixer|palette|quick|desktop>
 nobledesktop --quit
 nobledesktop --restore
 nobledesktop --version

@@ -14,8 +14,8 @@
   ${EndIf}
 !macroend
 
-; Puts mouse pointer, power plan, taskbar, startup entry and hosts file back and
-; takes the helper of the site blocker away, before the files are removed. Also
+; Puts mouse pointer, power plan, taskbar, desktop icons, startup entry and hosts file back
+; and takes the helper of the site blocker away, before the files are removed. Also
 ; ends the running app. Notes, settings and other data stay unless the user ticks
 ; the box of the uninstaller.
 !macro NSIS_HOOK_PREUNINSTALL

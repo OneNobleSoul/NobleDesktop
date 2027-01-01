@@ -20,7 +20,7 @@
     board: ['Bilder sammeln und zeichnen', 'Collect pictures and draw'],
     discreet: ['Nimmt NobleDesktop aus Aufnahmen und geteilten Bildschirmen heraus', 'Leaves NobleDesktop out of recordings and shared screens'],
     screenText: ['Rahmen ziehen, Text ist kopiert', 'Drag a frame and the text is copied'],
-    hideAll: ['Nimmt NobleDesktop vom Bildschirm und bringt die Taskleiste zurück. Nochmal drücken holt es wieder.', 'Takes NobleDesktop off the screen and brings the taskbar back. Press again to restore it.'],
+    hideAll: ['Nimmt NobleDesktop vom Bildschirm und bringt Taskleiste und Desktop-Symbole zurück. Nochmal drücken holt es wieder.', 'Takes NobleDesktop off the screen and brings the taskbar and desktop icons back. Press again to restore it.'],
   });
 
   const hint = (id: HotkeyAction) => t(id === 'palette' && enabled('files') ? 'paletteFiles' : id);

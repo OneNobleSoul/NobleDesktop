@@ -37,7 +37,7 @@ pub enum Request {
     Version,
 }
 
-pub const FLYOUTS: [&str; 6] = ["clipboard", "shelf", "mixer", "palette", "quick", "text"];
+pub const FLYOUTS: [&str; 7] = ["clipboard", "shelf", "mixer", "palette", "quick", "text", "desktop"];
 
 pub const HELP: &str = "NobleDesktop
 
@@ -49,7 +49,7 @@ pub const HELP: &str = "NobleDesktop
   nobledesktop --discreet <on|off>   leave our windows out of screenshots and shared screens
   nobledesktop --copy-text           select an area of the screen and copy its text
   nobledesktop --workspace <id|name> start a workspace
-  nobledesktop --flyout <clipboard|shelf|mixer|palette|quick|text>
+  nobledesktop --flyout <clipboard|shelf|mixer|palette|quick|text|desktop>
   nobledesktop --backup <file>       write a backup without pictures and videos, needs a full path
   nobledesktop --quit                end the running app
   nobledesktop --restore             put back everything changed in Windows, and switch off in the
@@ -144,6 +144,7 @@ mod tests {
         assert_eq!(parse(&["--focus", "sprint"]), Ok(Request::Focus(FocusMode::Sprint)));
         assert_eq!(parse(&["--turbo", "off"]), Ok(Request::Turbo(false)));
         assert_eq!(parse(&["--flyout", "shelf"]), Ok(Request::Flyout("shelf")));
+        assert_eq!(parse(&["--flyout", "desktop"]), Ok(Request::Flyout("desktop")));
         assert_eq!(parse(&["--flyout", "text"]), Ok(Request::Flyout("text")));
         assert_eq!(parse(&["--discreet", "on"]), Ok(Request::Discreet(true)));
         assert_eq!(parse(&["--discreet", "off"]), Ok(Request::Discreet(false)));

@@ -2,7 +2,7 @@
 import { call } from '../ipc';
 import { app, enabled } from './app.svelte';
 
-/** The dock reserves its edge a moment after it changed, and only then the other windows follow. */
+/** The dock takes its edge a moment after it changed, and only then the other windows follow. */
 const SETTLE_MS = 1200;
 
 export async function refreshEnv(): Promise<void> {
@@ -21,7 +21,7 @@ export function watchWorkArea(): void {
   // As text, because every save brings a new settings object.
   const reserved = $derived.by(() => {
     const { appearance, dock } = app.settings;
-    return [appearance.dock.edge, appearance.dock.iconSize, enabled('dock'), dock.autohide, dock.hideTaskbar].join();
+    return [appearance.dock.edge, appearance.dock.iconSize, enabled('dock'), dock.autohide, dock.reserve, dock.hideTaskbar].join();
   });
   $effect(() => {
     void reserved;

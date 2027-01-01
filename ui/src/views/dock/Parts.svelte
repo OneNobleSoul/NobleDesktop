@@ -3,6 +3,7 @@
   import { tick } from 'svelte';
   import ClipboardList from '@lucide/svelte/icons/clipboard-list';
   import Inbox from '@lucide/svelte/icons/inbox';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import MessageCircle from '@lucide/svelte/icons/message-circle';
   import Plus from '@lucide/svelte/icons/plus';
   import Search from '@lucide/svelte/icons/search';
@@ -42,6 +43,7 @@
     drop: ['Auf die Ablage legen', 'Put on the shelf'],
     mixer: ['Lautstärke', 'Volume'],
     quick: ['Schnelleinstellungen', 'Quick settings'],
+    desktop: ['Desktop', 'Desktop'],
     messages: ['Nachrichten', 'Messages'],
     empty: ['Apps anheften', 'Pin apps'],
     focus: ['Fokus', 'Focus'],
@@ -130,6 +132,7 @@
       <span class="glyph"><MessageCircle /></span>
     </Slot>
   {/if}
+  {#if app.settings.desktop.hideIcons}<Slot label={t('desktop')} onclick={() => flyout('desktop')}><span class="glyph"><LayoutGrid /></span></Slot>{/if}
   {#if enabled('shelf')}
     <Slot label={t(receiving ? 'drop' : 'shelf')} onclick={() => flyout('shelf')}><span class={['glyph', { receiving }]}><Inbox /></span></Slot>
   {/if}

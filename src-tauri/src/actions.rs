@@ -168,6 +168,7 @@ pub fn toggle_hidden(app: &AppHandle) {
     }
     windows::reconcile(app);
     worker::queue(app, sync::apply_taskbar);
+    worker::queue(app, sync::apply_icons);
 }
 
 /// `auto` marks turbo that a fullscreen app switched on, it ends together with that app.

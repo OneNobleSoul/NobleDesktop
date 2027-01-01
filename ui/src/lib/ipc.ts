@@ -5,7 +5,7 @@
 import type {
   AppearancePart, Appointment, AppWindow, AudioState, BackupCreated, BackupMode, BackupPart, BackupPreview,
   BackupProgress, BackupState, BlockerState, BoardDoc, BoardImage, BoardInfo, CalendarAdded, CalendarChange,
-  CalendarDraft, CalendarInfo, CallState, CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, DiscreetState,
+  CalendarDraft, CalendarInfo, CallState, CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, DesktopItem, DiscreetState,
   DiskNode, DiskProgress, Download, DownloadInfo, DownloadQuality, DownloadTools, DueAppointment, Env, FileHit,
   FileIndexState, FileKind, FlyoutId, FocusMode, FocusState, GuardWarning, GuestList, GuestOffer, GuestStop,
   GuestWidget, HubPage, InstalledApp, Look, MediaState, NotificationState, OcrLanguage, Platform, PowerAction,
@@ -71,6 +71,9 @@ export interface Commands {
   app_launch: [{ target: string }, void];
   /** Icon of an exe, lnk or shell target as PNG data URL. Empty string when there is none, as for a workspace. */
   app_icon: [{ target: string }, string];
+  /** What lies on the desktop: folders, programs, files, each by name. At most 500. */
+  desktop_items: [None, DesktopItem[]];
+  recycle_bin_open: [None, void];
 
   // Audio and media
   audio_state: [None, AudioState];

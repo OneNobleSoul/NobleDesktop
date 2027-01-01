@@ -6,7 +6,6 @@ import { app, flushSettings } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
 import type { Env, InstalledApp, Look, Reminder, Settings, Task } from '$lib/types';
 import Onboarding from './onboarding/Onboarding.svelte';
-import Running from './onboarding/Running.svelte';
 import Apps from './pages/apps/Apps.svelte';
 import Messages from './pages/capture/Messages.svelte';
 import Reminders from './pages/focus/Reminders.svelte';
@@ -147,10 +146,36 @@ it('undo brings a widget back without moving the others', async () => {
   expect(app.settings.appearance.widgets.map((w) => [w.id, w.x])).toEqual([['c', 0.1], ['m', 0.3]]);
 });
 
-it('lets the user keep the pointer of Windows in the welcome', async () => {
-  await show(Running);
-  await press('Mauszeiger');
-  expect(app.settings.modules.cursor).toBe(false);
+describe('the welcome', () => {
+  const stored = () => called('patch_settings').map((args) => (args as { patch: Partial<Settings> }).patch);
+  beforeEach(async () => {
+    backend.answers.list_looks = () => [];
+    await show(Onboarding);
+    await press('Weiter');
+    await press('Weiter');
+  });
+
+  it('lets the user keep the pointer of Windows', async () => {
+    await press('Mauszeiger');
+    expect(app.settings.modules.cursor).toBe(false);
+  });
+
+  it('proposes to hide the desktop icons and stores it only at the end', async () => {
+    expect(button('Desktop-Symbole ausblenden').ariaChecked).toBe('true');
+    await flushSettings();
+    expect(app.settings.desktop.hideIcons).toBe(false);
+    expect(stored().some((patch) => patch.desktop)).toBe(false);
+    await press('Desktop einrichten');
+    await vi.waitFor(() => expect(stored().at(-1)).toEqual({ onboarded: true, startup: { checkUpdates: true }, desktop: { hideIcons: true } }));
+  });
+
+  it('leaves the icons alone when the user says so', async () => {
+    await press('Desktop-Symbole ausblenden');
+    await press('Zurück');
+    await press('Weiter');
+    await press('Desktop einrichten');
+    await vi.waitFor(() => expect(stored().at(-1)).toEqual({ onboarded: true, startup: { checkUpdates: true }, desktop: { hideIcons: false } }));
+  });
 });
 
 it('asks for updates only after the end of the welcome, as the switch shows it', async () => {
@@ -168,7 +193,7 @@ it('asks for updates only after the end of the welcome, as the switch shows it',
   expect(called('patch_settings')).toEqual([]);
   await press('Desktop einrichten');
   await settle();
-  expect(called('patch_settings')).toEqual([{ patch: { onboarded: true, startup: { checkUpdates: true } } }]);
+  expect(called('patch_settings')).toEqual([{ patch: { onboarded: true, startup: { checkUpdates: true }, desktop: { hideIcons: true } } }]);
 });
 
 describe('deleting', () => {

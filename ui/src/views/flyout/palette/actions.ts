@@ -3,6 +3,7 @@ import Archive from '@lucide/svelte/icons/archive';
 import Bug from '@lucide/svelte/icons/bug';
 import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 import ClipboardList from '@lucide/svelte/icons/clipboard-list';
+import Eye from '@lucide/svelte/icons/eye';
 import EyeOff from '@lucide/svelte/icons/eye-off';
 import Inbox from '@lucide/svelte/icons/inbox';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
@@ -53,6 +54,9 @@ const t = translator({
   shelf: ['Ablage öffnen', 'Open shelf'],
   mixer: ['Lautstärke regeln', 'Adjust volume'],
   quick: ['Schnelleinstellungen öffnen', 'Open quick settings'],
+  desktop: ['Desktop öffnen', 'Open desktop'],
+  iconsHide: ['Desktop-Symbole ausblenden', 'Hide desktop icons'],
+  iconsShow: ['Desktop-Symbole zeigen', 'Show desktop icons'],
   media: ['Musik anhalten oder fortsetzen', 'Pause or resume music'],
   mediaNext: ['Nächster Titel', 'Next track'],
   message: ['{name} öffnen', 'Open {name}'],
@@ -111,10 +115,11 @@ export const toJoin = (appointments: Appointment[], now: number): Appointment | 
 export function actions({ focus, turbo, looks, discreet, workspaces, appointments }: ActionState): PaletteItem[] {
   const { settings } = app;
   const night = settings.nightLight.enabled;
+  const { hideIcons } = settings.desktop;
   const panel = (id: Exclude<FlyoutId, 'palette' | 'text'>, glyph: Component, keywords: string) => action(id, t(id), glyph, () => {
     void call('flyout_toggle', { id });
     return 'stay';
-  }, { keywords, hotkey: settings.hotkeys[id] });
+  }, { keywords, hotkey: id === 'desktop' ? undefined : settings.hotkeys[id] });
   const next = nextLook(looks, settings.activeLook);
   const meeting = enabled('calendar') ? toJoin(appointments, Date.now()) : undefined;
   const isDiscreet = discreet?.status === 'on' || discreet?.status === 'partly';
@@ -135,6 +140,8 @@ export function actions({ focus, turbo, looks, discreet, workspaces, appointment
     ...(enabled('workspaces') ? workspaces.map((w) => action(`workspace-${w.id}`, t('workspace', { name: w.name }), PanelsTopLeft, () => call('workspace_start', { id: w.id }), {
       detail: t('workspaceDetail'), keywords: 'arbeitsbereich fenster anordnen workspace windows layout', hotkey: w.hotkey,
     })) : []),
+    ...(hideIcons ? [panel('desktop', LayoutGrid, 'symbole icons dateien files papierkorb recycle bin')] : []),
+    action('desktop-icons', t(hideIcons ? 'iconsShow' : 'iconsHide'), hideIcons ? Eye : EyeOff, () => patch({ desktop: { hideIcons: !hideIcons } }), { keywords: 'aufräumen verstecken tidy' }),
     ...(enabled('recorder') ? [action('record', t('record'), Video, () => call('open_recorder'), { keywords: 'aufnahme video screen capture recorder' })] : []),
     ...(enabled('widgets') ? [action('edit', t('edit'), LayoutGrid, () => call('set_edit_mode', { on: true }), { keywords: 'verschieben move add hinzufügen' })] : []),
     ...(enabled('clipboard') ? [panel('clipboard', ClipboardList, 'verlauf history einfügen paste')] : []),

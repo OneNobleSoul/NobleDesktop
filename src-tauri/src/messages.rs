@@ -15,7 +15,7 @@ use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::state::{lock, AppState, Unread};
 use crate::web::WEB;
-use crate::windows::{bring_to_front, enabled};
+use crate::windows::{bring_to_front, enabled, opening};
 use crate::{crashes, discreet, worker};
 
 const PREFIX: &str = "message-";
@@ -29,10 +29,20 @@ pub fn is_remote_window(label: &str) -> bool {
 }
 
 /// Base of a window with a remote page. It starts hidden, [`bring_to_front`] shows it.
-pub fn remote_window<'a>(app: &'a AppHandle, label: &str, url: Url, profile: PathBuf) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+pub fn remote_window<'a>(
+    app: &'a AppHandle,
+    label: &str,
+    url: Url,
+    profile: PathBuf,
+    (width, height): (f64, f64),
+) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    /// The size is the one of the page, without the title bar of Windows.
+    const TITLE_BAR: f64 = 32.0;
+    let ((width, height), (x, y)) = opening(app, width, height + TITLE_BAR);
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .inner_size(width, height - TITLE_BAR)
         .min_inner_size(420.0, 480.0)
-        .center()
+        .position(x, y)
         .additional_browser_args(BROWSER_ARGS)
         .data_directory(profile)
         .visible(false)
@@ -178,9 +188,8 @@ fn create(app: &AppHandle, service: &MessageService) -> Result<WebviewWindow> {
     let home = url.clone();
     let (id, name) = (service.id.clone(), service.name.clone());
     let profile = app.state::<AppState>().paths.message_profile(&service.id);
-    let window = remote_window(app, &label(&service.id), url, profile)
+    let window = remote_window(app, &label(&service.id), url, profile, (1000.0, 720.0))
         .title(&service.name)
-        .inner_size(1000.0, 720.0)
         // Otherwise a new message could not make a sound.
         .additional_browser_args(&format!("{BROWSER_ARGS} --autoplay-policy=no-user-gesture-required"))
         .on_navigation(move |target| {

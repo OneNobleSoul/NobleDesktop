@@ -45,9 +45,9 @@ examples/widgets    a custom widget to start from
 | `wallpaper-N` | wallpaper | child of the desktop, behind the icons, one per monitor |
 | `desk-N` | desk | bottom of the z-order, widgets, click-through outside of widgets |
 | `overlay-N` | overlay | topmost, effects and companion, click-through outside of the companion |
-| `dock` | dock | topmost, reserves a screen edge as app bar unless it hides itself |
+| `dock` | dock | topmost, floats above maximized windows. Reserves its edge as app bar only with `dock.reserve` |
 | `island` | island | topmost at the top centre of the main monitor, click-through outside of the capsule or panel |
-| `flyout` | flyout | clipboard, shelf, mixer, palette, quick settings and copied text, hides when it loses focus |
+| `flyout` | flyout | clipboard, shelf, mixer, palette, quick settings, copied text and the files of the desktop, hides when it loses focus |
 | `recorder` | recorder | small topmost bar while recording |
 | `message-ID` | remote page | WhatsApp, Telegram and so on. No access to any command |
 | `web` | remote page | pictures for the boards. Own profile, no access to any command |
@@ -61,6 +61,8 @@ Rules for the backend that are easy to break:
   the main thread, and the main thread may be waiting for that lock.
 - Explorer can restart at any time and takes its child windows along. `Desktop::health()` in
   `services.rs` puts them back.
+- `windows::monitors()` is the area for our own windows, without the strip of a floating dock.
+  Whatever other programs do is judged by `windows::system_monitors()`.
 
 ## Discreet mode
 

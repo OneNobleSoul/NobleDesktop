@@ -27,11 +27,13 @@ public static class Win {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string c, string t);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, IntPtr extra);
   struct Point { public int X, Y; }
@@ -67,7 +69,34 @@ public static class Win {
   }
   public static string Under(int x, int y) { return Describe(WindowFromPoint(new Point { X = x, Y = y }), "under " + x + "," + y); }
   public static void MoveTo(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, IntPtr.Zero); }
+  public static void RightClick() { mouse_event(8, 0, 0, 0, IntPtr.Zero); mouse_event(16, 0, 0, 0, IntPtr.Zero); }
   public static void Click() { mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
+  // Left, top, right and bottom.
+  public static int[] Place(long h) { Rect r; GetWindowRect(new IntPtr(h), out r); return new[] { r.L, r.T, r.R, r.B }; }
+  public static void Close(long h) { PostMessage(new IntPtr(h), 0x10, IntPtr.Zero, IntPtr.Zero); }
+  // The dock: topmost like the island and the companion, but flat and in the lower half.
+  public static int[] Dock(uint pid) {
+    int[] dock = null;
+    EnumWindows((h, _) => {
+      int[] r = Place(h.ToInt64());
+      if (Owns(h, pid) && IsWindowVisible(h) && (GetWindowLong(h, -20) & 8) != 0 && r[1] > 200 && r[3] - r[1] < 200) dock = r;
+      return true;
+    }, IntPtr.Zero);
+    return dock;
+  }
+  // Shows the menu of the empty desktop. The icons are a list inside of it.
+  static IntPtr IconView() {
+    IntPtr view = IntPtr.Zero;
+    EnumWindows((h, _) => {
+      var name = new StringBuilder(200); GetClassName(h, name, 200);
+      if (name.ToString() != "Progman" && name.ToString() != "WorkerW") return true;
+      view = FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null);
+      return view == IntPtr.Zero;
+    }, IntPtr.Zero);
+    return view;
+  }
+  public static bool DesktopVisible() { return IsWindowVisible(IconView()); }
+  public static bool IconsVisible() { return IsWindowVisible(FindWindowEx(IconView(), IntPtr.Zero, "SysListView32", null)); }
   public static bool TaskbarVisible() { return IsWindowVisible(FindWindow("Shell_TrayWnd", null)); }
 }
 '@
@@ -113,8 +142,45 @@ function ChangeSettings([scriptblock] $change) {
 # but no variables of the feature.
 function AfterUninstall([scriptblock] $block) { $afterUninstall.Add($block) }
 
+# A window of another program in front of all others: maximized, or without a frame like a video.
+function Open-Other([bool] $video) {
+  $job = Start-Job -ArgumentList $video {
+    Add-Type -AssemblyName System.Windows.Forms
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'Smoke test'
+    if ($args[0]) {
+      $form.FormBorderStyle = 'None'
+      $form.StartPosition = 'Manual'
+      $form.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    } else { $form.WindowState = 'Maximized' }
+    $form.Add_Shown({ $this.TopMost = $true; $this.TopMost = $false; $this.Activate() })
+    $form.Handle.ToInt64()
+    [System.Windows.Forms.Application]::Run($form)
+  }
+  Start-Sleep 8
+  @{ Job = $job; Window = [long](Receive-Job $job | Select-Object -First 1) }
+}
+function Close-Other($other) {
+  [Win]::Close($other.Window)
+  Wait-Job $other.Job -Timeout 20 | Out-Null
+  Remove-Job $other.Job -Force
+  Start-Sleep 3
+}
+# The dock takes clicks only while the pointer is on it.
+function Test-DockOnTop {
+  $app = App
+  $dock = [Win]::Dock($app.Id)
+  if (-not $dock) { return $false }
+  $x = [int](($dock[0] + $dock[2]) / 2); $y = $dock[3] - 40
+  [Win]::MoveTo($x, $y)
+  Start-Sleep 1
+  Say "  $([Win]::Under($x, $y))"
+  [Win]::Above($app.Id, $x, $y)
+}
+
 $cursorKey = 'HKCU:\Control Panel\Cursors'
 $cursorBefore = (Get-Item $cursorKey).GetValue('Arrow', '')
+Check 'Windows shows its icons' ([Win]::IconsVisible())
 
 Say "Windows build $([Environment]::OSVersion.Version)"
 Start-Process $Setup '/S' -Wait
@@ -228,6 +294,55 @@ foreach ($feature in 'blocker', 'updates', 'report', 'calendar', 'workspaces', '
   if ($null -eq (App)) { StartApp }
 }
 
+# Other programs lie below the dock. Without the taskbar a maximized one fills the whole screen.
+ChangeSettings { param($s) $s.dock.hideTaskbar = $true }
+$shell.MinimizeAll()
+Start-Sleep 2
+$other = Open-Other $false
+$place = [Win]::Place($other.Window)
+Say "  maximized $place"
+Shot '7-floating'
+Check 'a maximized window fills the whole screen' ($place[0] -le 0 -and $place[1] -le 0 -and $place[2] -ge $screen.Width -and $place[3] -ge $screen.Height)
+Check 'the dock lies above it' (Test-DockOnTop)
+Close-Other $other
+$video = Open-Other $true
+Shot '7-video'
+Check 'a video gets the screen for itself' ($null -eq [Win]::Dock((App).Id))
+Close-Other $video
+Check 'the dock comes back after it' ($null -ne [Win]::Dock((App).Id))
+
+# The window stays open meanwhile and has to follow.
+$other = Open-Other $false
+ChangeSettings { param($s) $s.dock.reserve = $true; $s.desktop.hideIcons = $true }
+$place = [Win]::Place($other.Window)
+Say "  maximized $place"
+Shot '7-reserved'
+Check 'a maximized window ends at the dock' ($place[3] -gt $screen.Height - 120 -and $place[3] -lt $screen.Height - 50)
+Check 'the dock takes clicks in its own strip' (Test-DockOnTop)
+Close-Other $other
+
+$shell.MinimizeAll()
+Start-Sleep 2
+Check 'the icons are hidden' (-not [Win]::IconsVisible())
+Check 'the desktop itself is not' ([Win]::DesktopVisible())
+Say "  $([Win]::Under(4, 420))"
+Check 'the empty desktop takes clicks' ([Win]::Under(4, 420) -like '*SHELLDLL_DefView*')
+[Win]::MoveTo(4, 420)
+[Win]::RightClick()
+Start-Sleep 3
+Shot '7-menu'
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+Start-Process $exe '--flyout desktop' -Wait
+Start-Sleep 5
+Shot '7-icons'
+Check 'the panel with the files of the desktop opens' (@([Win]::Of((App).Id) | Where-Object { $_ -like "*'desktop' visible=True*" }).Count -eq 1)
+Start-Process $exe '--quit' -Wait
+Start-Sleep 2
+Check 'the icons are back after the end' ([Win]::IconsVisible())
+Start-Process $exe '--autostart'
+Start-Sleep 12
+Check 'the icons are hidden again' (-not [Win]::IconsVisible())
+
 Say '--- uninstall'
 Check 'runs until the uninstall' ($null -ne (App))
 $settingsBefore = (Get-FileHash "$data\settings.json").Hash
@@ -236,6 +351,7 @@ Start-Sleep 12
 Check 'uninstalling ends the running app' ($null -eq (App))
 Check 'program files removed' (-not (Test-Path $exe))
 Check 'taskbar is visible afterwards' ([Win]::TaskbarVisible())
+Check 'icons are visible afterwards' ([Win]::IconsVisible())
 Check 'mouse pointer restored' ((Get-Item $cursorKey).GetValue('Arrow', '') -eq $cursorBefore)
 $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
 Check 'no autostart left' (-not ($run.PSObject.Properties.Name -contains 'NobleDesktop'))

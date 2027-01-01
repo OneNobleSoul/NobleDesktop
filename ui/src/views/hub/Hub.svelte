@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '$lib/components/Button.svelte';
   import Toaster from '$lib/components/Toaster.svelte';
+  import { belowDock } from '$lib/glass/screen';
   import { on } from '$lib/ipc';
   import { app } from '$lib/state/app.svelte';
   import { watchWorkArea } from '$lib/state/env.svelte';
@@ -25,6 +26,8 @@
 
   let sheet = $state<HTMLElement>();
   const page = $derived(pageDef(hub.page).load());
+  /** Maximized, only the background reaches below a floating dock. */
+  const covered = $derived(hub.maximized ? belowDock(app.env.monitors) : [0, 0, 0, 0]);
 
   watchWorkArea();
   $effect(watchVisuals);
@@ -45,7 +48,7 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class="hub">
+<div class="hub" style:padding={covered.map((px) => `${px}px`).join(' ')} style:--below-dock="{covered[2]}px">
   <Backdrop />
   <TitleBar />
   {#if app.settings.onboarded}
@@ -88,7 +91,7 @@
     overflow: hidden;
   }
   .hub > :global(:not(.backdrop)) { position: relative; }
-  .hub > :global(.stack) { position: fixed; }
+  .hub > :global(.stack) { position: fixed; bottom: calc(20px + var(--below-dock)); }
   /* A switch keeps its size when the text next to it is long. */
   main {
     grid-area: sheet;

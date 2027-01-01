@@ -63,3 +63,13 @@ it('starts every workspace by its name', async () => {
   app.settings.modules.workspaces = false;
   expect(find('workspace-w', { workspaces })).toBeUndefined();
 });
+
+it('opens the desktop panel only while the icons are hidden', () => {
+  expect(find('desktop')).toBeUndefined();
+  expect(find('desktop-icons')?.name).toBe('Hide desktop icons');
+  void find('desktop-icons')!.run();
+  expect(app.settings.desktop.hideIcons).toBe(true);
+  expect(find('desktop-icons')?.name).toBe('Show desktop icons');
+  expect(find('desktop')!.run()).toBe('stay');
+  expect(calls).toContainEqual(['flyout_toggle', { id: 'desktop' }]);
+});

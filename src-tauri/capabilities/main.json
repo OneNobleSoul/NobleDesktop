@@ -55,6 +55,8 @@
     "allow-apps-list",
     "allow-app-launch",
     "allow-app-icon",
+    "allow-desktop-items",
+    "allow-recycle-bin-open",
     "allow-audio-state",
     "allow-audio-set-master",
     "allow-audio-set-session",

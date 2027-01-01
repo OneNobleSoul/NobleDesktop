@@ -35,7 +35,7 @@ fn facts(app: &AppHandle, renderer: &str) -> Facts {
     let state = app.state::<AppState>();
     let settings = state.settings();
     let build = noble_win::system::os_build();
-    let monitors = windows::monitors(app).into_iter().map(|m| MonitorFacts {
+    let monitors = windows::system_monitors(app).into_iter().map(|m| MonitorFacts {
         index: m.index,
         x: m.x,
         y: m.y,

@@ -265,14 +265,20 @@ impl Desktop {
 
     /// Stops animations nobody sees and leaves the screen to fullscreen apps.
     fn pauses(&mut self, app: &AppHandle, settings: &Settings) {
-        let monitors = windows::monitors(app);
+        let monitors = windows::system_monitors(app);
         let state = app.state::<AppState>();
         let saving = settings.performance.pause_on_battery && noble_win::power::on_battery();
         let (turbo, turbo_auto) = {
             let runtime = lock(&state.runtime);
             (runtime.turbo, runtime.turbo_auto)
         };
-        let fullscreen: Vec<bool> = monitors.iter().map(noble_win::appwindows::is_fullscreen).collect();
+        let look = || -> Vec<bool> { monitors.iter().map(noble_win::appwindows::is_fullscreen).collect() };
+        let mut fullscreen = look();
+        if fullscreen != self.fullscreen {
+            // A maximized window covers the edge for a moment when the dock starts to reserve it.
+            std::thread::sleep(Duration::from_millis(150));
+            fullscreen = look();
+        }
         // Repeated, because a window that is still loading does not hear it.
         let again = self.told.is_none_or(|at| at.elapsed() > Duration::from_secs(2));
         if again {
@@ -317,8 +323,8 @@ impl Desktop {
     /// Notices new monitors, a restarted Explorer and a taskbar that came back on its own.
     fn health(&mut self, app: &AppHandle, settings: &Settings) {
         // The island moves when a dock at the top edge starts to hide itself or gets larger icons.
-        let monitors = windows::monitors(app);
-        let hash = hash_json(&(&monitors, windows::island_offset(settings)));
+        let monitors = windows::system_monitors(app);
+        let hash = hash_json(&(&monitors, windows::monitors(app), windows::island_offset(settings)));
         let monitors_changed = std::mem::replace(&mut self.monitors_hash, hash) != hash;
         if monitors_changed {
             let sizes: Vec<String> = monitors.iter().map(|m| format!("{}x{}@{}", m.width, m.height, m.scale)).collect();
@@ -358,6 +364,10 @@ impl Desktop {
             && noble_win::taskbar::is_visible()
         {
             worker::queue(app, sync::apply_taskbar);
+        }
+        // Explorer builds its desktop anew now and then, not only when it restarts.
+        if sync::hides_icons(app, settings) && noble_win::desktop::icons_visible() {
+            worker::queue(app, sync::apply_icons);
         }
     }
 }

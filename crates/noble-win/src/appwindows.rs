@@ -83,7 +83,7 @@ pub fn close(hwnd: isize) -> Result<()> {
     imp::close(hwnd)
 }
 
-/// The visible top edges of all app windows on a monitor, front to back.
+/// The visible top edges of all app windows inside of the work area, front to back.
 pub fn platforms(monitor: &Monitor) -> Vec<PlatformRect> {
     imp::platforms(monitor)
 }
@@ -243,15 +243,15 @@ const GAP: i32 = 2;
 /// `surfaces` is ordered front to back.
 #[cfg(any(windows, test))]
 fn visible_top_edges(surfaces: &[Surface], monitor: &Monitor) -> Vec<PlatformRect> {
-    let screen = monitor.bounds();
+    let (screen, free) = (monitor.bounds(), monitor.work_area());
     let mut platforms = Vec::new();
     for (i, window) in surfaces.iter().enumerate() {
         let y = window.rect.y;
-        // At the very top of the monitor there is no room to stand.
-        if !window.app || y <= screen.y || y >= screen.bottom() {
+        // At the very top there is no room to stand.
+        if !window.app || y <= free.y || y >= free.bottom() {
             continue;
         }
-        let mut pieces = vec![(window.rect.x.max(screen.x), window.rect.right().min(screen.right()))];
+        let mut pieces = vec![(window.rect.x.max(free.x), window.rect.right().min(free.right()))];
         for front in surfaces[..i].iter().map(|s| s.rect).filter(|r| r.y <= y && y < r.bottom()) {
             pieces = pieces
                 .into_iter()
@@ -1089,7 +1089,10 @@ mod imp {
         use crate::monitors;
         use std::process::{Child, Command};
         use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-        use windows::Win32::UI::WindowsAndMessaging::{SetLayeredWindowAttributes, ShowWindow, SW_HIDE, WS_OVERLAPPEDWINDOW, WS_POPUP};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE,
+            SW_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+        };
 
         /// Another copy of the test program that only shows a window, see [`foreign_window`].
         struct OtherApp {
@@ -1395,6 +1398,15 @@ mod imp {
             pump();
             assert!(is_covered(&screen));
             assert!(!is_fullscreen(&screen));
+
+            // Players take the frame away. Then the same size is fullscreen.
+            // SAFETY: the window belongs to this thread.
+            unsafe {
+                let style = GetWindowLongPtrW(window.0, GWL_STYLE);
+                SetWindowLongPtrW(window.0, GWL_STYLE, style & !((WS_CAPTION | WS_THICKFRAME).0 as isize));
+                assert!(IsZoomed(window.0).as_bool());
+            }
+            assert!(!is_maximized_with_frame(window.0));
         }
 
         #[test]
@@ -1679,6 +1691,27 @@ mod tests {
         };
         let behind = surface(2, Rect::new(100, 1050, 800, 300));
         assert!(visible_top_edges(&[taskbar, behind], &screen()).is_empty());
+    }
+
+    #[test]
+    fn nothing_stands_on_the_edge_of_the_dock() {
+        let left = Monitor {
+            work_x: 76,
+            work_width: 1844,
+            ..screen()
+        };
+        assert_eq!(
+            spans(&visible_top_edges(&[surface(1, Rect::new(0, 200, 500, 300))], &left), 1),
+            [(76.0, 424.0)]
+        );
+        let top = Monitor {
+            work_y: 76,
+            work_height: 1004,
+            ..screen()
+        };
+        for y in [40, 76] {
+            assert!(visible_top_edges(&[surface(1, Rect::new(100, y, 500, 300))], &top).is_empty());
+        }
     }
 
     #[test]

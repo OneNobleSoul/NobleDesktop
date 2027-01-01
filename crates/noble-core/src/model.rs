@@ -469,6 +469,9 @@ pub struct DockSettings {
     pub pinned: Vec<PinnedApp>,
     pub hide_taskbar: bool,
     pub autohide: bool,
+    /// Maximized windows end at the dock. Otherwise it floats above them. Without meaning while
+    /// the dock hides itself.
+    pub reserve: bool,
     pub show_running: bool,
 }
 impl Default for DockSettings {
@@ -477,9 +480,17 @@ impl Default for DockSettings {
             pinned: vec![],
             hide_taskbar: false,
             autohide: false,
+            reserve: false,
             show_running: true,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DesktopSettings {
+    /// Hides the icons of Windows. The files stay where they are.
+    pub hide_icons: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -798,6 +809,7 @@ pub struct Settings {
     pub auto_look: AutoLook,
     pub performance: Performance,
     pub dock: DockSettings,
+    pub desktop: DesktopSettings,
     pub clipboard: ClipboardSettings,
     pub focus: FocusSettings,
     pub guard: GuardSettings,
@@ -884,6 +896,7 @@ impl Default for Settings {
             auto_look: AutoLook::default(),
             performance: Performance::default(),
             dock: DockSettings::default(),
+            desktop: DesktopSettings::default(),
             clipboard: ClipboardSettings::default(),
             focus: FocusSettings::default(),
             guard: GuardSettings::default(),

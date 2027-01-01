@@ -22,7 +22,7 @@
     look: ['Womit fängst du an?', 'Where do you start?'],
     lookText: ['Ein Look bringt Hintergrund, Farben, Widgets, Dock und Tier zusammen. Die ganze Galerie wartet danach.', 'A look brings wallpaper, colours, widgets, dock and animal together. The whole gallery waits afterwards.'],
     run: ['Was soll laufen?', 'What should run?'],
-    runText: ['Die Taskleiste bleibt, wie sie ist. Dein Mauszeiger ändert sich nur, wenn du ihn hier eingeschaltet lässt.', 'The taskbar stays as it is. Your mouse pointer only changes if you leave it switched on here.'],
+    runText: ['Die Taskleiste bleibt, wie sie ist. Mauszeiger und Desktop-Symbole ändern sich nur, wenn du das hier eingeschaltet lässt.', 'The taskbar stays as it is. Mouse pointer and desktop icons only change if you leave that switched on here.'],
     tour: ['Oben in der Mitte wohnt die Insel, fahr einfach mit der Maus hin. {quick} öffnet die Schnelleinstellungen, {palette} die Suche.', 'The island lives at the top in the middle, just move the mouse there. {quick} opens the quick settings, {palette} the search.'],
     back: ['Zurück', 'Back'], next: ['Weiter', 'Next'], done: ['Desktop einrichten', 'Set up desktop'],
     backup: ['Ich habe eine Sicherung', 'I have a backup'],
@@ -31,8 +31,9 @@
 
   let step = $state(0);
   let picked = $state('');
-  /** On at first, and stored only at the end. */
+  /** Only proposals. They are stored when the user gets to the end. */
   let checkUpdates = $state(true);
+  let hideIcons = $state(true);
   let busy = $state(false);
   let isImporting = $state(false);
   let heading = $state<HTMLElement>();
@@ -58,7 +59,7 @@
     const chosen = look;
     await flushSettings();
     if (chosen) await attempt(() => call('apply_look', { id: chosen.id, keep: [] }));
-    patch({ onboarded: true, startup: { checkUpdates } });
+    patch({ onboarded: true, startup: { checkUpdates }, desktop: { hideIcons } });
     await flushSettings();
     open('looks', { look: chosen?.id });
   }
@@ -73,7 +74,7 @@
       <div class="body">
         {#if step === 0}<Choices label={t('pick')} value={app.settings.language} options={languages} onchange={(language) => patch({ language })} />
         {:else if step === 1}<FirstLook looks={library.looks} picked={look?.id ?? ''} onpick={(id) => (picked = id)} />
-        {:else}<Running bind:checkUpdates />{/if}
+        {:else}<Running bind:checkUpdates bind:hideIcons />{/if}
       </div>
       <footer>
         {#if step}<Button variant="ghost" disabled={busy} onclick={() => void go(step - 1)}>{t('back')}</Button>{/if}

@@ -16,8 +16,6 @@
     close: ['Schließen', 'Close'],
   });
 
-  let maximized = $state(false);
-
   const frame = () => import('@tauri-apps/api/window').then((m) => m.getCurrentWindow());
 
   $effect(() => {
@@ -25,7 +23,7 @@
     let stop: (() => void) | undefined;
     let gone = false;
     void frame().then(async (w) => {
-      const read = async () => (maximized = await w.isMaximized());
+      const read = async () => (hub.maximized = await w.isMaximized());
       await read();
       const off = await w.onResized(() => void read());
       if (gone) off();
@@ -60,8 +58,8 @@
   {#if isTauri}
     <div class="buttons">
       <button type="button" aria-label={t('minimize')} onclick={() => void frame().then((w) => w.minimize())}><Minus /></button>
-      <button type="button" aria-label={t(maximized ? 'restore' : 'maximize')} onclick={() => void frame().then((w) => w.toggleMaximize())}>
-        {#if maximized}<Copy />{:else}<Square />{/if}
+      <button type="button" aria-label={t(hub.maximized ? 'restore' : 'maximize')} onclick={() => void frame().then((w) => w.toggleMaximize())}>
+        {#if hub.maximized}<Copy />{:else}<Square />{/if}
       </button>
       <button type="button" class="close" aria-label={t('close')} onclick={() => void frame().then((w) => w.close())}><X /></button>
     </div>

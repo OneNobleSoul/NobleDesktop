@@ -4,6 +4,14 @@
 `Win+R` drücken und `%LOCALAPPDATA%\NobleDesktop\nobledesktop.exe --restore` ausführen. Das beendet
 die App und setzt alles zurück, was sie in Windows geändert hat. Hilft das nicht, im Task-Manager den **Windows-Explorer** neu starten.
 
+**Die Symbole auf dem Desktop sind weg.**
+Im Hauptfenster auf der Seite **Dock** unter **Desktop** das Ausblenden ausschalten. Solange es an
+ist, verschwinden sie auch dann wieder, wenn du sie im Menü von Windows einschaltest. Sind sie danach
+noch weg, hilft ein Rechtsklick auf den Desktop: **Ansicht > Desktopsymbole anzeigen**.
+
+**Das Dock verdeckt etwas.**
+Auf der Seite **Dock** unter **Maximierte Fenster** lieber **Enden am Dock** wählen.
+
 **Der Hintergrund bleibt schwarz oder ist nicht zu sehen.**
 Grafiktreiber aktualisieren. Danach NobleDesktop über das Symbol in der Taskleiste beenden und neu starten.
 
