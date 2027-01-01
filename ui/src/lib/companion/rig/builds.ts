@@ -85,6 +85,8 @@ const FOX: Build = {
     groom: { tailA: 186, tailB: -12, tailC: -22, tailWave: 0.4 },
     fall: { tailA: 128, tailB: -14, tailC: 16, tailWave: 2 },
     stretch: { tailA: 118, tailB: -4, tailC: 8, tailWave: 0.6 },
+    eat: { tailA: 196, tailB: -16, tailC: -24, tailWave: 0.3 },
+    roll: { headY: -45, tailA: 2, tailB: 10, tailC: 26 },
   },
 };
 
@@ -110,6 +112,8 @@ const DOG: Build = {
     sit: { tailA: 150, tailB: -34, tailC: -62, tailWave: 0.5 }, alert: { tailA: 150, tailB: -34, tailC: -62, tailWave: 0.5 },
     groom: { tailA: 150, tailB: -34, tailC: -62, tailWave: 0.5 }, happy: { tailA: 150, tailB: -34, tailC: -62, tailWave: 1.7 },
     fall: { tailA: 110, tailB: -20, tailC: -36, tailWave: 1.6 },
+    bat: { tailA: 150, tailB: -34, tailC: -62, tailWave: 1.2 }, yawn: { tailA: 150, tailB: -34, tailC: -62, tailWave: 0.5, mouth: 1.7, tongue: 1.7 },
+    scratch: { tailA: 150, tailB: -34, tailC: -62, tailWave: 0.5 }, roll: { headY: -44 },
   },
 };
 
@@ -146,6 +150,9 @@ const RABBIT: Build = {
     sleep: { tailA: 170, tailB: 0, tailC: 0, ears: -1, headY: -30 },
     hang: { headY: -118, chestY: -80, hipY: -46, fnY: -48, ffY: -56, tailA: 200, tailB: 0, tailC: 0, ears: -0.75 },
     stretch: { ears: -0.9 },
+    roll: { headX: -40, headY: -44, headRot: -44, tailA: 20, tailB: 0, tailC: 0 },
+    yawn: { ...CROUCH, headX: 27, headY: -78 },
+    eat: { headY: -42 },
   },
 };
 
@@ -169,6 +176,8 @@ const RED_PANDA: Build = {
     sit: { tailA: 186, tailB: -12, tailC: -22, tailWave: 0.5 },
     groom: { tailA: 186, tailB: -12, tailC: -22, tailWave: 0.5 },
     fall: { tailA: 120, tailB: -10, tailC: 16, tailWave: 2 },
+    eat: { tailA: 196, tailB: -16, tailC: -24, tailWave: 0.3 },
+    roll: { headY: -45, tailA: 2, tailB: 10, tailC: 26 },
     // Red pandas rise on their hind legs with both arms up when something is new.
     alert: { hipX: -10, hipY: -34, hipR: 28, chestX: 2, chestY: -74, headX: 8, headY: -120, fnX: 46, fnY: -70, ffX: 55, ffY: -80, wrist: -64, hnX: 8, hfX: 20, foot: 60, tailA: 190, tailB: -10, tailC: -14 },
   },

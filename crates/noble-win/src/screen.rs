@@ -398,7 +398,7 @@ pub(crate) mod tests {
             assert_captured(BLUE, when);
         };
         hide_from_capture(id, true).unwrap();
-        make_overlay_window(id, &IN_FRONT).unwrap();
+        make_overlay_window(id, &IN_FRONT, true).unwrap();
         check("above everything");
         for on in [false, true, false] {
             set_click_through(id, on).unwrap();

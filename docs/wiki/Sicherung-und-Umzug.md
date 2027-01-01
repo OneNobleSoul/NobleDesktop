@@ -16,7 +16,7 @@ nimm sie mit auf einen neuen PC.
 | Notizen | Ablage |
 | Aufgaben, Gewohnheiten, Erinnerungen, Leseliste | Anmeldungen bei Nachrichtendiensten |
 | Pinnwände mit Bildern | Downloads |
-| Eigene Hintergründe und Fotos | |
+| Eigene Hintergründe und Fotos | Spielzeit |
 | Eigene Widgets | |
 | Arbeitsbereiche | |
 

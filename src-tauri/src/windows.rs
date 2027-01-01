@@ -17,7 +17,7 @@ use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::messages::is_remote_window;
 use crate::state::{lock, AppState};
-use crate::{crashes, discreet, gone, worker};
+use crate::{companion, crashes, discreet, gone, worker};
 
 pub const HUB: &str = "hub";
 pub const DOCK: &str = "dock";
@@ -162,11 +162,8 @@ fn wanted(settings: &Settings, monitors: usize, hidden: bool) -> BTreeSet<String
         if enabled(settings, ModuleId::Widgets) {
             labels.insert(format!("desk-{index}"));
         }
-        // Effects are everywhere. The companion and its speech bubbles live on the first monitor.
-        let speaks = [ModuleId::Companion, ModuleId::Guard, ModuleId::Reminders]
-            .into_iter()
-            .any(|m| enabled(settings, m));
-        if enabled(settings, ModuleId::Effects) || (index == 0 && speaks) {
+        // Effects are everywhere, the companion is on one monitor or visits them all.
+        if enabled(settings, ModuleId::Effects) || companion::needs_overlay(settings, index, monitors) {
             labels.insert(format!("overlay-{index}"));
         }
     }
@@ -186,6 +183,22 @@ pub fn monitor_index(label: &str) -> Option<usize> {
     label.rsplit_once('-').and_then(|(_, n)| n.parse().ok())
 }
 
+/// The monitor of a window that lies above all programs. `None` for the other windows.
+pub fn monitor_on_top(label: &str) -> Option<usize> {
+    if [DOCK, ISLAND].contains(&label) {
+        Some(0)
+    } else {
+        monitor_index(label).filter(|_| label.starts_with("overlay-"))
+    }
+}
+
+/// True when this window has to stay hidden, because the user is in a game or video on its monitor.
+fn gives_way(window: &WebviewWindow) -> bool {
+    let state = window.state::<AppState>();
+    let runtime = lock(&state.runtime);
+    monitor_on_top(window.label()).is_some_and(|index| runtime.immersed.get(index) == Some(&true))
+}
+
 /// Brings the open windows in line with settings and monitors.
 pub fn reconcile(app: &AppHandle) {
     worker::queue(app, |app| {
@@ -193,7 +206,12 @@ pub fn reconcile(app: &AppHandle) {
         let settings = state.settings();
         let hidden = lock(&state.runtime).hidden;
         let monitors = monitors(app);
-        let wanted = wanted(&settings, monitors.len(), hidden);
+        let mut wanted = wanted(&settings, monitors.len(), hidden);
+        // The companion keeps its overlay until it has walked off the screen.
+        let visits = companion::monitor(app);
+        if !hidden && enabled(&settings, ModuleId::Companion) && visits < monitors.len() {
+            wanted.insert(format!("overlay-{visits}"));
+        }
         for (label, window) in app.webview_windows() {
             if !is_layer(&label) {
                 continue;
@@ -335,6 +353,9 @@ fn create_layer(app: &AppHandle, label: &str, monitor: &Monitor) -> Result<()> {
         mute(&window);
     }
     place(&window, monitor)?;
+    if gives_way(&window) {
+        return Ok(());
+    }
     set_visible(&window, true)
 }
 
@@ -390,6 +411,7 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
         }
         return Ok(());
     }
+    let show = !gives_way(window);
     // On the way to a monitor with another scale the toolkit resizes the window once more,
     // so the second round sets the final size.
     for _ in 0..2 {
@@ -398,9 +420,10 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
         } else if label.starts_with("desk-") {
             noble_win::desktop::make_desk_window(hwnd, &monitor.work_area())?;
         } else if label.starts_with("overlay-") {
-            noble_win::desktop::make_overlay_window(hwnd, &monitor.bounds())?;
+            noble_win::desktop::make_overlay_window(hwnd, &monitor.bounds(), show)?;
         } else if label == ISLAND {
-            noble_win::desktop::make_overlay_window(hwnd, &island_rect(&window.state::<AppState>().settings(), monitor))?;
+            let area = island_rect(&window.state::<AppState>().settings(), monitor);
+            noble_win::desktop::make_overlay_window(hwnd, &area, show)?;
         } else {
             noble_win::desktop::make_panel(hwnd)?;
         }

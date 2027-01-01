@@ -1,6 +1,7 @@
-// The twelve poses. Values not listed here come from STAND.
+// The poses. Values not listed here come from STAND.
 import type { Pose } from '../skins';
 import type { Build } from './builds';
+import { noseAt } from './face';
 import { STAND, type Rig } from './rig';
 
 const SIT: Partial<Rig> = {
@@ -63,11 +64,48 @@ const POSES: Record<Pose, Partial<Rig>> = {
     fnX: 34, fnY: -56, ffX: 44, ffY: -64, hnX: 9, hnY: -14, hfX: 22, hfY: -22, foot: 38, toe: 42, wrist: 58, haunch: 21, shadow: 0, pivot: -112,
     tailA: 240, tailB: 26, tailC: 48, tailWave: 1.1,
   },
+  eat: {
+    hipX: -38, hipY: -46, hipR: 24, midY: -3, midR: 23, chestX: 14, chestY: -40, chestR: 23,
+    headX: 50, headY: -44, headRot: 10, yaw: 0.7, pitch: 0.8, ears: -0.15, eyes: 0, smile: 0.5,
+    fnX: 22, ffX: 36, hnX: -42, hfX: -30, tailA: 150, tailB: -14, tailC: -20, tailWave: 0.3,
+  },
+  bat: {
+    ...SIT, chestX: 13, chestY: -66, chestR: 21.5, headX: 19, headY: -111, headRot: 3, yaw: 0.6, pitch: 0.25, ears: 0.9, eyes: 1.2, pupil: 1,
+    fnX: 52, fnY: -44, wrist: 10, tailA: 184, tailB: -14, tailC: -10, tailWave: 0.9,
+  },
+  // Chest to the left of the hips turns the belly up, while the light still comes from above.
+  roll: {
+    hipX: 39, hipY: -26, hipR: 26, midY: 1, midR: 27, chestX: -13, chestY: -27, chestR: 24,
+    headX: -45, headY: -41, headRot: -58, yaw: 0.1, pitch: 0.1, ears: 0, eyes: 0, smile: 1, blush: 1, mouth: 0.5, tongue: 0.2,
+    fnX: -1, fnY: -61, ffX: 18, ffY: -62, hnX: 54, hnY: -72, hfX: 74, hfY: -64, foot: 188, toe: -110, wrist: -120, haunch: 22,
+    tailA: 6, tailB: 13, tailC: 30, tailWave: 0.7, pivot: -8,
+  },
+  yawn: {
+    ...SIT, chestX: 7, headX: 15, headY: -113, headRot: -8, yaw: 0.35, pitch: -0.5, ears: -0.7, eyes: 0, smile: -0.8, mouth: 2, tongue: 2,
+  },
+  scratch: {
+    ...SIT, chestX: 13, chestY: -54, chestR: 22, headX: 17, headY: -83, headRot: -28, yaw: 0.25, pitch: 0.1, ears: -0.1, eyes: 0, smile: 1,
+    hnX: -16, hnY: -69, kick: 1, haunch: 24, tailWave: 0.4,
+  },
 };
 
-const WRAPPED: readonly Pose[] = ['sleep', 'loaf', 'hang'];
+const WRAPPED: readonly Pose[] = ['sleep', 'loaf', 'hang', 'roll'];
 
 /** The rig of a pose for one body plan. */
 export const poseRig = (pose: Pose, build: Build): Rig => ({
   ...STAND, ...POSES[pose], ...(WRAPPED.includes(pose) ? {} : build.carry), ...build.poses?.[pose],
 });
+
+export interface Spot { x: number; y: number }
+
+/** Where the mouth of an eating animal is, so the food goes there. Rig units, facing right. */
+export function mouthAt(build: Build): Spot {
+  const r = poseRig('eat', build);
+  const nose = noseAt(build, r.yaw, r.pitch);
+  const y = nose.y + 6 * build.nose.scale;
+  const turn = (r.headRot * Math.PI) / 180;
+  return { x: r.headX + nose.x * Math.cos(turn) - y * Math.sin(turn), y: r.headY + nose.x * Math.sin(turn) + y * Math.cos(turn) };
+}
+
+/** Where the paw of `bat` hits, the same for all body plans. Rig units, facing right. */
+export const PAW_REACH: Spot = { x: 62, y: -50 };

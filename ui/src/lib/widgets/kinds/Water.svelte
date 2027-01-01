@@ -6,7 +6,7 @@
   import { formatNumber, translator } from '../../state/i18n.svelte';
   import { flag, text } from '../config';
   import { isoDay } from '../data/calendar';
-  import { countOn, toneOf, WATER, WATER_COLOR, WATER_GOAL } from '../data/habits';
+  import { countOn, glassesADay, toneOf, WATER, WATER_COLOR } from '../data/habits';
   import { changeWater } from '../data/habitStore';
   import { useMinutes } from '../data/now.svelte';
   import { useHabits } from '../data/sources';
@@ -34,15 +34,16 @@
   const today = $derived(isoDay(new Date(minute.ms)));
   const habit = $derived(live.value.find((h) => h.id === WATER));
   const count = $derived(habit ? countOn(habit, today) : 0);
-  const goal = $derived(Math.max(1, habit?.goal ?? WATER_GOAL));
+  const glass = $derived(Number(text(widget, 'cup')));
+  const goal = $derived(Math.max(1, habit?.goal ?? glassesADay(glass)));
   const drop = $derived(text(widget, 'style') === 'drop');
   const litres = (cups: number) => {
-    const ml = cups * Number(text(widget, 'cup'));
+    const ml = cups * glass;
     return formatNumber(ml / 1000, ml % 1000 === 0 ? 0 : ml % 100 === 0 ? 1 : 2);
   };
   const status = $derived(count >= goal ? t('reached') : count === 0 ? t(drop ? 'startDrop' : 'start') : t('left', { n: goal - count }));
 
-  const change = (by: number) => void attempt(() => changeWater(today, t('habit'), (n) => n + by));
+  const change = (by: number) => void attempt(() => changeWater(today, t('habit'), goal, (n) => n + by));
 </script>
 
 {#if live.status === 'error'}

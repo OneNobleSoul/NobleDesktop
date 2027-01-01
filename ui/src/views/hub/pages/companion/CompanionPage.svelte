@@ -1,5 +1,6 @@
 <script lang="ts">
   import Companion from '$lib/companion/Companion.svelte';
+  import { worn } from '$lib/companion/season';
   import { skins, type Pose } from '$lib/companion/skins';
   import Field from '$lib/components/Field.svelte';
   import TextField from '$lib/components/TextField.svelte';
@@ -12,6 +13,10 @@
   import Section from '../../parts/Section.svelte';
   import StylePage from '../../parts/StylePage.svelte';
   import { percent } from '../../util/format';
+  import Dressed from './Dressed.svelte';
+  import Play from './Play.svelte';
+  import WearSection from './WearSection.svelte';
+  import Whereabouts from './Whereabouts.svelte';
 
   const t = translator({
     title: ['Begleiter', 'Companion'],
@@ -38,9 +43,10 @@
 
   let stage = $state<HTMLElement>();
   let gaze = $state({ x: 0, y: 0 });
-  let happy = $state(false);
+  let mood = $state<'happy' | 'sleep'>();
   let calm: ReturnType<typeof setTimeout> | undefined;
-  const pose = $derived<Pose>(happy ? 'happy' : c.behavior === 'sleep' ? 'sleep' : 'sit');
+  const pose = $derived<Pose>(mood ?? (c.behavior === 'sleep' ? 'sleep' : 'sit'));
+  const wear = $derived(worn(c.wear, app.settings.companion.seasonal, new Date()));
 
   function look(e: PointerEvent): void {
     if (!stage) return;
@@ -49,10 +55,10 @@
     const next = { x: limit((e.clientX - box.left - box.width / 2) / 320), y: limit((e.clientY - box.top - box.height * 0.6) / 260) };
     if (next.x !== gaze.x || next.y !== gaze.y) gaze = next;
   }
-  function stroke(): void {
-    happy = true;
+  function feel(next: 'happy' | 'sleep', ms: number): void {
+    mood = next;
     clearTimeout(calm);
-    calm = setTimeout(() => (happy = false), 1800);
+    calm = setTimeout(() => (mood = undefined), ms);
   }
   $effect(() => () => clearTimeout(calm));
 </script>
@@ -61,9 +67,9 @@
 
 <StylePage title={t('title')} lead={t('lead')} module="companion">
   {#snippet preview()}
-    <button type="button" class="stage" bind:this={stage} aria-label={t('stroke', { name: c.name })} onclick={stroke}>
+    <button type="button" class="stage" bind:this={stage} aria-label={t('stroke', { name: c.name })} onclick={() => feel('happy', 1800)}>
       <WallpaperFill wallpaper={{ ...a.wallpaper, dim: 0, blur: 8 }} palette={a.palette} width={460} height={340} />
-      <span class="pet" style:--s={0.62 + c.size * 0.38}><Companion skin={c.skin} {pose} {gaze} size={190} /></span>
+      <span class="pet" style:--s={0.62 + c.size * 0.38}><Dressed skin={c.skin} {wear} {pose} {gaze} bed={pose === 'sleep' ? c.bed : 'none'} size={190} animated /></span>
       <strong>{c.name}</strong>
     </button>
   {/snippet}
@@ -81,6 +87,9 @@
     {/each}
   </Section>
 
+  <!-- A new bed is tried at once. -->
+  <WearSection onbed={() => feel('sleep', 4000)} />
+
   <Section title={t('character')} id="character">
     <div>
       <Field label={t('name')} hint={t('nameHint')}><TextField label={t('name')} value={c.name} maxlength={24} oninput={(e) => set({ name: e.currentTarget.value })} /></Field>
@@ -88,14 +97,17 @@
     </div>
     <Choices label={t('behavior')} value={c.behavior} options={behaviors.map((id) => ({ value: id, label: t(id), text: t(`${id}Text`) }))} onchange={(behavior) => set({ behavior })} />
   </Section>
+
+  <Whereabouts />
+  <Play />
 </StylePage>
 
 <style>
   .stage { position: relative; display: grid; place-items: end center; height: 320px; width: 100%; padding: 0 0 54px; border: 0; border-radius: var(--r-tile); background: var(--bg); overflow: hidden; box-shadow: 0 18px 44px rgb(0 0 0 / 0.28); }
   .pet { position: relative; transform: scale(var(--s)); transform-origin: 50% 100%; transition: transform 0.2s var(--ease); }
   .stage strong { position: absolute; bottom: 14px; padding: 4px 14px; border-radius: 14px; background: rgb(var(--bg-rgb) / 0.75); font: 650 16px/1.3 var(--font-display); }
-  .skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
-  .skins button { display: grid; justify-items: center; align-content: start; gap: 8px; padding: 12px 6px 10px; border: 0; border-radius: var(--r-tile); background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; }
+  .skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(104px, 50% - 4px), 1fr)); gap: 8px; }
+  .skins button { display: grid; justify-items: center; align-content: start; gap: 8px; padding: 12px 6px 10px; border: 0; border-radius: var(--r-tile); background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; text-align: center; }
   .skins button:hover { background: var(--hover); color: var(--text); }
   .skins button[aria-pressed='true'] { background: rgb(var(--accent-rgb) / 0.2); color: var(--text); }
 </style>

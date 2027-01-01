@@ -11,6 +11,7 @@ pub mod downloads;
 pub mod error;
 pub mod files;
 pub mod focus;
+pub mod games;
 pub mod guard;
 pub mod guests;
 pub mod hosts;

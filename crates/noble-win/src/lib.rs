@@ -29,6 +29,7 @@ pub mod recycle;
 pub mod screen;
 pub mod secret;
 pub mod setup;
+pub mod shell_events;
 pub mod stats;
 pub mod system;
 pub mod taskbar;

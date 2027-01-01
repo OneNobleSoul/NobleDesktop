@@ -5,6 +5,7 @@ import { FaceArtist, FaceFrame } from './face';
 import { at, Chain, edge, joint, num, outline } from './path';
 import * as pattern from './pattern';
 import type { Rig } from './rig';
+import { neckAnchor } from '../wear/anchors';
 
 const RAD = Math.PI / 180;
 const TAIL_POINTS = 7;
@@ -19,14 +20,17 @@ export class Frame extends FaceFrame {
   /** Asleep, the tail covers the nose. */
   tailOver = false;
   armN = ''; armF = ''; legN = ''; legF = '';
-  /** A paw at the mouth is drawn over the head. */
-  armOver = false;
+  /** A paw at the mouth is drawn over the head, with a contour from the elbow on. */
+  armOver = false; armEdge = '';
+  /** So is a hind leg that scratches the ear. */
+  legOver = false;
   sockArmN = ''; sockArmF = ''; sockLegN = ''; sockLegF = '';
   /** Strength of the contour lines inside the body. */
   contour = 0;
   neckX = 0; neckY = 0;
-  armLine = ''; legLine = ''; toes = '';
-  stripes = ''; bands = ''; rings = ''; cores = ''; stars = '';
+  neckT = ''; neckShow = 0; throat = 0; room = 0; swing = 0;
+  armLine = ''; legLine = ''; toes = ''; thigh = ''; legToes = '';
+  stripes = ''; bands = ''; legBands = ''; rings = ''; cores = ''; stars = '';
   patches: string[] = [];
 }
 
@@ -53,32 +57,39 @@ export class Artist {
     f.shadowO = num(r.shadow);
     f.body = outline(this.spine);
     f.tail = outline(this.tail);
-    f.tailFront = r.tailA > 262 || (this.build.tailOnBack === true && r.shadow > 0.5);
+    f.tailFront = r.tailA > 262 || (this.build.tailOnBack === true && r.shadow > 0.5 && r.chestX > r.hipX);
     f.tailOver = r.tailA > 262 && r.eyes < 0.14;
     f.armN = outline(this.armN);
     f.armF = outline(this.armF);
     f.legN = outline(this.legN);
     f.legF = outline(this.legF);
     f.armOver = r.fnY < -45 && r.fnY > r.headY && r.wrist < -90;
+    f.armEdge = f.armOver ? outline(this.armN, 0.34, 1, 0, true) : '';
+    f.legOver = r.kick > 0.5;
+    f.thigh = f.legOver ? outline(this.legN, 0, 0.06) : '';
     f.contour = num(0.42 - r.tuck * 0.24);
     f.neckX = num(r.headX);
     f.neckY = num(r.headY + this.build.headH * 0.86);
+    neckAnchor(this.spine, r, sway, this.build, f);
     f.armLine = edge(this.armN, 1, 0.26, 0.82);
     // Sitting, the thigh disappears behind the front leg and a line would only be a scratch.
-    f.legLine = r.foot > 60 ? '' : edge(this.legN, -1, 0.03, 0.62);
-    f.toes = toes(this.armN) + toes(this.legN);
-    this.markings(f);
+    f.legLine = r.foot > 60 && r.foot < 120 && r.fnY > -30 ? '' : edge(this.legN, -1, 0.03, 0.62);
+    f.legToes = toes(this.legN);
+    f.toes = toes(this.armN) + (f.legOver ? '' : f.legToes);
+    this.markings(r, f);
     this.face.draw(r, gazeX, gazeY, f);
     return f;
   }
 
-  private markings(f: Frame): void {
+  private markings(r: Readonly<Rig>, f: Frame): void {
     const c = this.coat;
     if (c.belly) f.belly = outline(this.under);
     if (c.ruff || c.fluff) {
-      const s = at(this.spine, 0.84);
+      // With the head on the ground it disappears under the cheek.
+      const low = Math.max(0, Math.min(1, 1 - (r.chestY - r.headY) / 12));
+      const s = at(this.spine, 0.84 + low * 0.16);
       const turn = Math.atan2(s.ny, s.nx) / RAD - 90;
-      f.ruffT = `translate(${num(s.x + s.nx * s.r * 0.3)} ${num(s.y + s.ny * s.r * 0.3)}) rotate(${num(turn * 0.8)}) scale(${num(s.r / 1.9) / 10})`;
+      f.ruffT = `translate(${num(s.x + s.nx * s.r * 0.3)} ${num(s.y + s.ny * s.r * 0.3)}) rotate(${num(turn * 0.8)}) scale(${num((s.r * (1 - low * 0.7)) / 1.9) / 10})`;
     }
     if (c.tip) f.tailTip = outline(this.tail, 0.62, 1, 0.3, true);
     if (c.socks) {
@@ -89,14 +100,14 @@ export class Artist {
       f.sockLegF = outline(this.legF, 0.95 - reach * 0.9, 1, 0.3, true);
     }
     if (c.rings) f.tailRings = pattern.bands(this.tail, 0.22, 0.98, 7);
-    if (c.stripes) {
-      f.stripes = pattern.stripes(this.spine);
-      f.bands = pattern.bands(this.armN, 0.38, 0.62, 2);
-    }
+    if (c.stripes) f.stripes = pattern.stripes(this.spine);
     if (c.rosettes) {
       f.rings = pattern.rosettes(this.spine, false);
       f.cores = pattern.rosettes(this.spine, true);
+    }
+    if (c.stripes || c.rosettes) {
       f.bands = pattern.bands(this.armN, 0.38, 0.62, 2);
+      f.legBands = f.legOver ? pattern.bands(this.legN, 0.52, 0.72, 2) : '';
     }
     if (c.finish === 'galaxy') f.stars = pattern.stars(this.spine, 26, 5);
     if (c.patches) for (let i = 0; i < c.patches.length; i++) f.patches[i] = pattern.patch(this.spine, c.patches[i]!);
@@ -126,8 +137,8 @@ export class Artist {
     const bone = 24 * (1 - r.tuck * 0.72);
     this.arm(this.armF, r.chestX + 11, r.chestY + 6, r.ffX, r.ffY, r.wrist * 0.6, bone);
     this.arm(this.armN, r.chestX + 1, r.chestY + 6, r.fnX, r.fnY, r.wrist, bone);
-    this.leg(this.legF, r.hipX + 13, r.hipY + 3, r.hfX, r.hfY, r, r.haunch - 3);
-    this.leg(this.legN, r.hipX + 3, r.hipY + 3, r.hnX, r.hnY, r, r.haunch);
+    this.leg(this.legF, r.hipX + 13, r.hipY + 3, r.hfX, r.hfY, r, r.haunch - 3, 0);
+    this.leg(this.legN, r.hipX + 3, r.hipY + 3, r.hnX, r.hnY, r, r.haunch, r.kick);
 
     const step = b.tail.len / (TAIL_POINTS - 1);
     let a = r.tailA;
@@ -156,14 +167,16 @@ export class Artist {
     c.add(px + Math.cos(wrist * RAD) * 7, ay + Math.sin(wrist * RAD) * 7 + (wrist === 0 ? 1 : 0), r3);
   }
 
-  private leg(c: Chain, hx: number, hy: number, px: number, py: number, r: Readonly<Rig>, haunch: number): void {
+  private leg(c: Chain, hx: number, hy: number, px: number, py: number, r: Readonly<Rig>, haunch: number, kick: number): void {
     const [r1, r2, r3, r4] = this.build.leg;
     const by = py - r3;
-    const kx = px - Math.sin(r.foot * RAD) * 17;
-    const ky = by - Math.cos(r.foot * RAD) * 17;
-    const knee = joint(hx, hy, kx, ky, 24, 21, -1);
+    const foot = (r.foot + (170 - r.foot) * kick) * RAD;
+    const toe = (r.toe - 70 * kick) * RAD;
+    const kx = px - Math.sin(foot) * 17;
+    const ky = by - Math.cos(foot) * 17;
+    const knee = joint(hx, hy, kx, ky, 24, 21, 2 * kick - 1);
     c.clear().add(hx, hy, haunch).add(knee.x, knee.y, r1).add(kx, ky, r2).add(px, by, r3);
-    c.add(px + Math.cos(r.toe * RAD) * 7, by + Math.sin(r.toe * RAD) * 7, r4);
+    c.add(px + Math.cos(toe) * 7, by + Math.sin(toe) * 7, r4);
   }
 }
 

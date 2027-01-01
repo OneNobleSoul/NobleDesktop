@@ -9,6 +9,7 @@
 - [[Kalender]]
 - [[Begleiter]]
 - [[Arbeitsbereiche]]
+- [[Spiele]]
 - [[Fokus]]
 - [[Werkzeuge]]
 - [[Diskret-Modus]]

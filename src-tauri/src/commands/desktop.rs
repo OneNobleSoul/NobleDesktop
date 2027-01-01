@@ -8,6 +8,7 @@ use noble_win::desktop_items::DesktopItem;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use super::{blocking, data_url};
+use crate::companion::{self, Act, Arrival, Place, Spot};
 use crate::error::Result;
 use crate::state::{lock, AppState, HitRect};
 use crate::{actions, dock, island, tray, windows};
@@ -81,10 +82,38 @@ pub async fn set_hit_regions(window: WebviewWindow, state: State<'_, AppState>, 
     if window.label() == windows::ISLAND && island::is_open(&before) && !island::is_open(&regions) {
         windows::return_focus(window.app_handle());
     }
-    if window.label() == "overlay-0" {
-        // The companion reports its place when it is ready.
-        lock(&state.runtime).can_speak = true;
-    }
+    // An overlay reports its areas when it is ready.
+    companion::set_ready(window.app_handle(), window.label(), true);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn companion_place(app: AppHandle) -> Result<Place> {
+    Ok(companion::place(&app))
+}
+
+/// The companion has walked off the screen of this overlay. False when it has to come back.
+#[tauri::command]
+pub async fn companion_go(window: WebviewWindow, to: usize, arrival: Arrival) -> Result<bool> {
+    let (app, label) = (window.app_handle().clone(), window.label().to_owned());
+    blocking(move || companion::go(&app, &label, to, arrival)).await
+}
+
+#[tauri::command]
+pub async fn companion_carry(window: WebviewWindow, to: usize, at: Option<Spot>) -> Result<()> {
+    companion::carry(window.app_handle(), window.label(), to, at);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn companion_do(app: AppHandle, act: Act) -> Result<()> {
+    companion::play(&app, act)
+}
+
+/// The user has put the companion to bed, or it was woken.
+#[tauri::command]
+pub async fn companion_nap(window: WebviewWindow, on: bool) -> Result<()> {
+    companion::nap(window.app_handle(), window.label(), on);
     Ok(())
 }
 

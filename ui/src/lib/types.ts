@@ -16,6 +16,14 @@ export const EFFECTS = [
 ] as const;
 export type EffectKind = (typeof EFFECTS)[number];
 export type CompanionBehavior = 'roam' | 'followMouse' | 'sleep';
+export const HEAD_WEAR = ['none', 'party', 'santa', 'witch', 'crown', 'topHat', 'beanie', 'flower', 'headset'] as const;
+export type HeadWear = (typeof HEAD_WEAR)[number];
+export const FACE_WEAR = ['none', 'glasses', 'sunglasses', 'hearts', 'monocle'] as const;
+export type FaceWear = (typeof FACE_WEAR)[number];
+export const NECK_WEAR = ['none', 'collar', 'bow', 'scarf', 'bandana'] as const;
+export type NeckWear = (typeof NECK_WEAR)[number];
+export const BEDS = ['none', 'cushion', 'basket', 'box'] as const;
+export type CompanionBed = (typeof BEDS)[number];
 export const CURSOR_SHAPES = ['system', 'arrow', 'heart', 'star', 'paw', 'dot', 'crosshair', 'pixel', 'blade'] as const;
 export type CursorShape = (typeof CURSOR_SHAPES)[number];
 export type DockEdge = 'bottom' | 'left' | 'right' | 'top';
@@ -28,7 +36,7 @@ export type AppearancePart = (typeof APPEARANCE_PARTS)[number];
 export const MODULES = [
   'wallpaper', 'widgets', 'dock', 'effects', 'companion', 'cursor', 'clipboard', 'shelf', 'mixer',
   'focus', 'guard', 'reminders', 'messages', 'nightLight', 'recorder', 'media',
-  'island', 'quick', 'files', 'board', 'lyrics', 'notifications', 'downloads', 'calendar', 'workspaces',
+  'island', 'quick', 'files', 'board', 'lyrics', 'notifications', 'downloads', 'calendar', 'workspaces', 'games',
 ] as const;
 export type ModuleId = (typeof MODULES)[number];
 
@@ -54,7 +62,14 @@ export interface Palette {
 }
 export interface SurfaceStyle { material: Material; radius: number; opacity: number; font: FontFamily }
 export interface Effects { kind: EffectKind; intensity: number; wind: number; followWeather: boolean }
-export interface Companion { skin: string; name: string; behavior: CompanionBehavior; size: number }
+export interface Companion { skin: string; name: string; behavior: CompanionBehavior; size: number; wear: Wear; bed: CompanionBed }
+/** What the animal wears. The colour of cloth comes from the palette. */
+export interface Wear { head: HeadWear; face: FaceWear; neck: NeckWear }
+/** How the animal gets onto a monitor. The numbers belong to `hand`: the user has carried it there and let go. */
+export interface Arrival { side: 'left' | 'right' | 'hand'; x?: number; y?: number; vx?: number; vy?: number }
+export interface CompanionPlace { monitor: number; arrival: Arrival | null }
+/** Something the user can do with it. */
+export type CompanionAct = 'ball' | 'treat' | 'laser' | 'nap';
 export interface Cursor { shape: CursorShape; color: string; size: number }
 export interface DockStyle { edge: DockEdge; iconSize: number; magnify: boolean; showClock: boolean }
 export interface WidgetInstance {
@@ -111,6 +126,8 @@ export interface Settings {
   dock: { pinned: PinnedApp[]; hideTaskbar: boolean; autohide: boolean; reserve: boolean; showRunning: boolean };
   /** The icons of Windows. The files stay where they are. */
   desktop: { hideIcons: boolean };
+  /** Habits of the companion that stay the same with every look. */
+  companion: { monitor: number; everywhere: boolean; climb: boolean; seasonal: boolean };
   clipboard: { maxEntries: number; retentionDays: number; excludedApps: string[]; skipSecrets: boolean; captureImages: boolean };
   focus: { workMin: number; breakMin: number; longBreakMin: number; rounds: number; sprintMin: number; sprintBreakMin: number; deepMin: number; sound: boolean };
   guard: { keywords: string[]; processes: string[]; action: GuardAction; graceSec: number; onlyDuringFocus: boolean };
@@ -132,6 +149,22 @@ export interface Settings {
   /** Tag such as `de-DE`, or empty for the languages of Windows. */
   screenText: { language: string };
   calendar: { remindMin: number };
+  games: {
+    /** Programs that count as games besides the known ones, such as `game.exe`. */
+    extra: string[];
+    /** Ids of known games that do not count. */
+    skip: string[];
+    /** Turbo while a game runs. */
+    turbo: boolean;
+    /** Remind of a break after so many minutes, 0 is never. */
+    breakMin: number;
+    /** The companion wears a headset while a game runs. */
+    headset: boolean;
+    dpi: number; sens: number; sensGame: string;
+    crosshairs: Crosshair[];
+    /** Agents the dice leave out, and names it does not know yet. */
+    agentsSkip: string[]; agentsExtra: string[];
+  };
 }
 
 // Collections ---------------------------------------------------------------
@@ -449,6 +482,22 @@ export interface Appointment {
 }
 export interface DueAppointment { id: string; title: string; start: string; startAt: number; minutes: number; joinName: string }
 
+// Games, mirrored in crates/noble-core/src/games.rs
+
+/** A crosshair of VALORANT, as the game exports it. */
+export interface Crosshair { id: string; name: string; code: string }
+/** The id is a short name such as `valorant`, or the file name of a program the user has added. */
+export interface Game { id: string; name: string }
+export interface RunningGame extends Game { /** Unix milliseconds. */ since: number }
+export interface PlayedDay { /** `YYYY-MM-DD` */ date: string; /** The longest first. */ games: (Game & { seconds: number })[] }
+export interface GamesState {
+  running: RunningGame | null;
+  /** Recognized without any setting. */
+  known: Game[];
+  /** Days with games from the last 90, the oldest first. */
+  days: PlayedDay[];
+}
+
 // Workspaces, mirrored in crates/noble-core/src/workspaces.rs
 
 export type WindowState = 'normal' | 'maximized' | 'minimized';
@@ -496,4 +545,4 @@ export interface WorkspaceState {
 }
 
 export type FlyoutId = 'clipboard' | 'shelf' | 'mixer' | 'palette' | 'quick' | 'text' | 'desktop';
-export type HubPage = 'looks' | 'wallpaper' | 'surface' | 'widgets' | 'companion' | 'dock' | 'focus' | 'notes' | 'board' | 'workspaces' | 'downloads' | 'capture' | 'cleanup' | 'disk' | 'apps' | 'blocker' | 'settings' | 'about';
+export type HubPage = 'looks' | 'wallpaper' | 'surface' | 'widgets' | 'companion' | 'dock' | 'focus' | 'notes' | 'board' | 'workspaces' | 'games' | 'downloads' | 'capture' | 'cleanup' | 'disk' | 'apps' | 'blocker' | 'settings' | 'about';

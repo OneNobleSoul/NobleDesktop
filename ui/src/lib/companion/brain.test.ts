@@ -218,7 +218,7 @@ describe('reactions', () => {
 });
 
 describe('mood', () => {
-  const day: Mood = { calm: false, alone: false, night: false, awake: 0, windows: true };
+  const day: Mood = { calm: false, alone: false, night: false, awake: 0, windows: true, abroad: false };
   it('sleeps more at night and while nobody is there', () => {
     expect(weight('sleep', { ...day, night: true })).toBeGreaterThan(weight('sleep', { ...day, awake: 900 }));
     expect(weight('run', { ...day, alone: true })).toBe(0);

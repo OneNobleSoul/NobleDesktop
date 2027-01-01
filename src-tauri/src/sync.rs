@@ -42,10 +42,10 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut SettingsStore) -> noble_
 pub fn apply(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
     let changed = |differs: &dyn Fn(&Settings) -> bool| old.is_none_or(differs);
 
-    if changed(&|o| o.modules != new.modules) {
+    if changed(&|o| o.modules != new.modules || o.companion != new.companion) {
         windows::reconcile(app);
-        messages::reconcile(app);
-    } else if changed(&|o| o.messages != new.messages) {
+    }
+    if changed(&|o| o.modules != new.modules || o.messages != new.messages) {
         messages::reconcile(app);
     }
     let removed: Vec<String> = old

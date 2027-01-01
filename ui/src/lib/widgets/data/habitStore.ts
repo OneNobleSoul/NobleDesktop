@@ -1,6 +1,6 @@
 import { items } from '../../ipc';
 import type { Habit } from '../../types';
-import { countOn, WATER, WATER_COLOR, WATER_GOAL } from './habits';
+import { countOn, WATER, WATER_COLOR } from './habits';
 
 const store = items('habits');
 const MAX_COUNT = 999;
@@ -23,6 +23,6 @@ export function changeDay(id: string, day: string, next: (count: number, goal: n
   return change;
 }
 
-/** Drinking water becomes a habit with the first cup. */
-export const changeWater = (day: string, title: string, next: (count: number) => number): Promise<void> =>
-  changeDay(WATER, day, next, { title, icon: 'drop', color: WATER_COLOR, goal: WATER_GOAL });
+/** Drinking water becomes a habit with the first glass. `goal` is what it starts with. */
+export const changeWater = (day: string, title: string, goal: number, next: (count: number) => number): Promise<void> =>
+  changeDay(WATER, day, next, { title, icon: 'drop', color: WATER_COLOR, goal });

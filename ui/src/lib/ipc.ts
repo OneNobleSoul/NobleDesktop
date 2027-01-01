@@ -3,11 +3,11 @@
 // src-tauri/src/commands, the browser simulation in mock.ts.
 
 import type {
-  AppearancePart, Appointment, AppWindow, AudioState, BackupCreated, BackupMode, BackupPart, BackupPreview,
+  AppearancePart, Appointment, AppWindow, Arrival, AudioState, BackupCreated, BackupMode, BackupPart, BackupPreview,
   BackupProgress, BackupState, BlockerState, BoardDoc, BoardImage, BoardInfo, CalendarAdded, CalendarChange,
-  CalendarDraft, CalendarInfo, CallState, CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, DesktopItem, DiscreetState,
+  CalendarDraft, CalendarInfo, CallState, CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, CompanionAct, CompanionPlace, DesktopItem, DiscreetState,
   DiskNode, DiskProgress, Download, DownloadInfo, DownloadQuality, DownloadTools, DueAppointment, Env, FileHit,
-  FileIndexState, FileKind, FlyoutId, FocusMode, FocusState, GuardWarning, GuestList, GuestOffer, GuestStop,
+  FileIndexState, FileKind, FlyoutId, FocusMode, FocusState, GuardWarning, GamesState, GuestList, GuestOffer, GuestStop,
   GuestWidget, HubPage, InstalledApp, Look, MediaState, NotificationState, OcrLanguage, Platform, PowerAction,
   QuickState, RadioKind, Rect, RestoreEntry, ScreenPicture, ScreenTextResult, Settings, StartApp, SystemStats,
   TurboState, UnreadState, UpdateState, WindowsSettingsPage, Workspace, WorkspaceDraftEntry, WorkspaceState,
@@ -159,6 +159,13 @@ export interface Commands {
   workspace_undo: [None, void];
   workspace_state: [None, WorkspaceState];
 
+  // Games
+  games_state: [None, GamesState];
+  /** Programs with a window in lower case, such as `game.exe`. Hub only. */
+  games_programs: [None, string[]];
+  /** Deletes the playtime of all games. Hub only. */
+  games_forget: [None, void];
+
   // Calendars. Changes work only from the hub.
   calendar_list: [None, CalendarInfo[]];
   /** Reads the calendar first and stores it only when that works. Otherwise `problem` says why. */
@@ -257,6 +264,16 @@ export interface Commands {
   open_recorder: [None, void];
   /** Areas of the calling window that accept the mouse. Everything else is click-through. */
   set_hit_regions: [{ regions: Rect[] }, void];
+
+  // Companion. Every monitor has an overlay, and one of them has the animal.
+  companion_place: [None, CompanionPlace];
+  /** It has walked off the screen of this overlay. False when it cannot go there and has to come back. */
+  companion_go: [{ to: number; arrival: Arrival }, boolean];
+  /** Shows it on another monitor while it is carried over the border, in CSS pixels of that one. Null ends that. */
+  companion_carry: [{ to: number; at: { x: number; y: number } | null }, void];
+  companion_do: [{ act: CompanionAct }, void];
+  /** The user has put it to bed, or it was woken. */
+  companion_nap: [{ on: boolean }, void];
   /** Gives the keyboard to the calling desk window or the island. A click does not do that there. */
   focus_window: [None, void];
   /** Dock only: visible size, so the window and the reserved screen edge fit. */
@@ -334,6 +351,14 @@ export interface Events {
   'hotkeys:taken': string[];
   /** True when live visuals should stop (fullscreen app, battery, turbo, covered). Repeated every few seconds. */
   'visuals:paused': boolean;
+  /** A monitor came, went or changed. Ask for `get_env` again. */
+  monitors: null;
+  /** The animal is on this monitor now. All overlays hear it. */
+  'companion:here': CompanionPlace;
+  /** The overlay with the animal: run to that monitor, then `companion_go`. With its own number it stays. */
+  'companion:call': { to: number };
+  'companion:carry': { x: number; y: number } | null;
+  'companion:do': CompanionAct;
   /** Short message the companion shows in a speech bubble. */
   say: { text: string; ms: number };
   'edit:mode': boolean;
@@ -342,6 +367,8 @@ export interface Events {
   weather: null;
   workspaces: Workspace[];
   'workspace:state': WorkspaceState;
+  /** A game has started or ended. Repeated every minute while one runs. */
+  games: GamesState;
   /** Sent after every change and at midnight, so appointments have to be read again. */
   calendars: CalendarInfo[];
   'appointment:due': DueAppointment;
@@ -383,7 +410,7 @@ function load(): Promise<Backend> {
 type OptionalArgs<C extends keyof Commands> = Args<C> extends None ? [] : [args: Args<C>];
 
 /** Told again and again, and only the newest value counts. Commands run side by side, so an older one could arrive last. */
-const IN_ORDER: ReadonlySet<keyof Commands> = new Set(['dock_resize', 'set_hit_regions', 'audio_set_master', 'audio_set_session']);
+const IN_ORDER: ReadonlySet<keyof Commands> = new Set(['dock_resize', 'set_hit_regions', 'companion_carry', 'audio_set_master', 'audio_set_session']);
 const running = new Map<keyof Commands, Promise<unknown>>();
 
 /** Calls a backend command. Rejects with a readable `Error`. */

@@ -6,6 +6,8 @@ import type { Pose } from '../skins';
 import { arc, World } from './world';
 
 export type Act = 'rest' | 'go' | 'crouch' | 'air' | 'held';
+/** An edge of the screen. */
+export type Side = 'left' | 'right';
 
 /** Where the hand holds the neck, as part of the height above the paws. */
 const GRIP = 0.54;
@@ -17,7 +19,7 @@ export class Mover {
   y = 0;
   act: Act = 'rest';
   pose: Pose = 'sit';
-  facing: 'left' | 'right' = 'left';
+  facing: Side = 'left';
   /** The window edge under the paws, null on the ground. */
   on: Platform | null = null;
   readonly world: World;
@@ -37,6 +39,8 @@ export class Mover {
   private flight = 0;
   private dropped = false;
   private jump: { hwnd: number | null; x: number } | null = null;
+  /** Where a jump has to end. Otherwise it would land on the edge it has just left. */
+  private aim: { hwnd: number | null } | undefined;
   private handX = 0;
   private handY = 0;
   private swing = 0;
@@ -108,6 +112,7 @@ export class Mover {
 
   goTo(x: number, fast: boolean): void {
     if (this.act !== 'go') this.speed = 0;
+    this.jump = null;
     this.toX = this.world.clamp(x, this.on);
     this.fast = fast;
     this.act = 'go';
@@ -115,14 +120,27 @@ export class Mover {
     this.face(this.toX);
   }
 
+  /** Far enough off the screen that nothing of the animal is left to see. */
+  protected outside(side: Side): number {
+    return side === 'left' ? -this.size * 0.6 : this.world.width + this.size * 0.6;
+  }
+
+  /** Keeps walking where the screen ends. */
+  protected walkOut(side: Side, fast: boolean): void {
+    this.goTo(this.x, fast);
+    this.toX = this.outside(side);
+    this.face(this.toX);
+  }
+
   /** Jumps to another edge. Walks closer first when it is far away. */
-  leap(on: Platform | null, x: number): void {
+  leap(on: Platform | null, x: number, fast = false): void {
     const target = this.world.clamp(x, on);
     const reach = this.size * 3.4;
-    this.jump = { hwnd: on?.hwnd ?? null, x: target };
     const start = this.world.clamp(target - Math.sign(target - this.x) * reach * 0.7, this.on);
-    if (Math.abs(target - this.x) > reach && Math.abs(start - this.x) > this.size * 0.3) this.goTo(start, false);
-    else this.crouch();
+    const near = Math.abs(target - this.x) <= reach || Math.abs(start - this.x) <= this.size * 0.3;
+    if (!near) this.goTo(start, fast);
+    this.jump = { hwnd: on?.hwnd ?? null, x: target };
+    if (near) this.crouch();
   }
 
   /** Jumps up on the spot or towards `x`. */
@@ -137,6 +155,7 @@ export class Mover {
     this.act = 'air';
     this.pose = 'fall';
     this.dropped = true;
+    this.aim = undefined;
     this.on = null;
     this.flight = 0;
     this.vx = vx;
@@ -154,8 +173,12 @@ export class Mover {
     this.handX = x;
     this.handY = y + this.size * GRIP;
   }
+  /** Speed it gets when the hand lets go now. */
+  get swung(): { vx: number; vy: number } {
+    return { vx: clamp(this.vx * 0.7, -900, 900), vy: clamp(this.vy * 0.6, -1100, 500) };
+  }
   release(): void {
-    if (this.act === 'held') this.drop(clamp(this.vx * 0.7, -900, 900), clamp(this.vy * 0.6, -1100, 500));
+    if (this.act === 'held') this.drop(this.swung.vx, this.swung.vy);
   }
 
   step(dt: number): void {
@@ -203,16 +226,17 @@ export class Mover {
     this.jump = null;
     const on = goal?.hwnd != null ? this.world.platforms.find((p) => p.hwnd === goal.hwnd && goal.x >= p.x && goal.x <= p.x + p.w) : null;
     if (!goal || on === undefined) return this.rest('sit', 1.5);
-    this.takeOff(goal.x, this.world.top(on), this.size * 0.45);
+    this.takeOff(goal.x, this.world.top(on), this.size * 0.45, goal);
   }
 
-  private takeOff(x: number, y: number, hop: number): void {
+  private takeOff(x: number, y: number, hop: number, aim?: { hwnd: number | null }): void {
     const a = arc(this.x, this.y, x, y, hop, this.gravity);
     this.vx = a.vx;
     this.vy = a.vy;
     this.act = 'air';
     this.pose = 'jump';
     this.dropped = false;
+    this.aim = aim;
     this.flight = 0;
     this.on = null;
     if (Math.abs(a.vx) > 20) this.facing = a.vx < 0 ? 'left' : 'right';
@@ -229,7 +253,7 @@ export class Mover {
     const nose = this.dropped ? 0 : clamp((this.vy / (this.size * 9)) * 30, -10, 34);
     this.body.tilt += (nose - this.body.tilt) * (1 - Math.exp(-10 * dt));
     if (this.vy <= 0) return;
-    const on = this.world.landing(this.x, from, this.y);
+    const on = this.world.landing(this.x, from, this.y, this.aim);
     if (on === undefined) return;
     this.on = on;
     this.y = this.world.top(on);

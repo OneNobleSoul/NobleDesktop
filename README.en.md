@@ -30,7 +30,9 @@ mouse pointers, plus everyday tools. Local, no account, no telemetry.
 - **Notes and calendar:** plan the week, see appointments from Google, Outlook, iCloud or Nextcloud
   next to it and join video meetings with one click.
 - **Mood board** for collecting pictures and drawing, with background removal on your own PC.
-- **Companions:** cats, foxes, a shiba, a rabbit and a red panda walk along your windows.
+- **Companions:** cats, foxes, a shiba, a rabbit and a red panda walk along your windows and from screen
+  to screen, chase a ball and wear hats.
+- **Games:** playtime and breaks, plus crosshairs, a sensitivity converter and agent dice for VALORANT.
 - **Focus:** timer, short sprints for ADHD, distraction guard and website blocker.
 - **Discreet mode** that keeps the windows of NobleDesktop out of recordings and shared screens. A few
   things [stay visible](docs/wiki/Diskret-Modus.md).

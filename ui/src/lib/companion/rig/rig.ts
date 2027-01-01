@@ -34,6 +34,8 @@ export interface Rig {
   toe: number;
   /** Radius of the thigh. */
   haunch: number;
+  /** 1 swings the near hind leg up to the ear, with the knee to the front. */
+  kick: number;
   /** Turn of the front paws in degrees. */
   wrist: number;
   /** Direction at the tail base in degrees, 0 right, 90 up, 180 left. */
@@ -57,7 +59,7 @@ export const STAND: Readonly<Rig> = {
   headX: 47, headY: -97, headRot: 0, yaw: 0.6, pitch: 0, ears: 0.2, earL: 0, earR: 0, eyes: 1, smile: 0, pupil: 0.6,
   mouth: 0, tongue: 0, blush: 0,
   fnX: 27, fnY: 0, ffX: 37, ffY: 0, hnX: -40, hnY: 0, hfX: -29, hfY: 0,
-  foot: 18, toe: 0, haunch: 18, wrist: 0,
+  foot: 18, toe: 0, haunch: 18, kick: 0, wrist: 0,
   tailA: 140, tailB: -18, tailC: 16, tailWave: 1,
   rot: 0, pivot: -50, lift: 0, squash: 0, shadow: 1, tuck: 0,
 };

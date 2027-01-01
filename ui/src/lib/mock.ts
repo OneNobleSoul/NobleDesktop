@@ -4,10 +4,11 @@
 import { defaultSettings } from './defaults';
 import type { Args, Backend, Commands, Events, Result } from './ipc';
 import { builtinLooks } from './looks';
+import { moreMonitors } from './mock/companion';
 import { featureMocks } from './mock/features';
 import type {
   Appearance, AppWindow, AudioState, BlockerState, CleanupCategory, ClipEntry, Collections, DiskNode, FocusMode, FocusState,
-  InstalledApp, Look, MediaState, RestoreEntry, Settings, StartApp, SystemStats,
+  InstalledApp, Look, MediaState, MonitorInfo, RestoreEntry, Settings, StartApp, SystemStats,
 } from './types';
 import { mergePatch } from './util/merge';
 
@@ -206,14 +207,12 @@ export function createMock(): Backend {
       const { edge, iconSize } = settings.appearance.dock;
       const strip = settings.modules.dock && !settings.dock.autohide ? iconSize + 28 : 0;
       const across = edge === 'left' || edge === 'right';
-      return {
-        platform: 'browser', version: '0.1.0', osBuild: 26100, dataDir: '%APPDATA%\\NobleDesktop', demo: true,
-        monitors: [{
-          index: 0, name: 'Demo', x: 0, y: 0, width: innerWidth, height: innerHeight, scale: devicePixelRatio, primary: true,
-          workX: edge === 'left' ? strip : 0, workY: edge === 'top' ? strip : 0,
-          workWidth: innerWidth - (across ? strip : 0), workHeight: innerHeight - (across ? 0 : strip),
-        }],
+      const monitor: MonitorInfo = {
+        index: 0, name: 'Demo', x: 0, y: 0, width: innerWidth, height: innerHeight, scale: devicePixelRatio, primary: true,
+        workX: edge === 'left' ? strip : 0, workY: edge === 'top' ? strip : 0,
+        workWidth: innerWidth - (across ? strip : 0), workHeight: innerHeight - (across ? 0 : strip),
       };
+      return { platform: 'browser', version: '0.1.0', osBuild: 26100, dataDir: '%APPDATA%\\NobleDesktop', demo: true, monitors: [monitor, ...moreMonitors(monitor)] };
     },
 
     list_looks: () => structuredClone(looks),
@@ -226,6 +225,10 @@ export function createMock(): Backend {
         const key = part === 'material' ? 'surface' : part;
         appearance[key] = settings.appearance[key];
       }
+      const { companion } = appearance as unknown as Appearance;
+      const mine = settings.appearance.companion;
+      const bare = Object.values(companion.wear).every((part) => part === 'none');
+      appearance.companion = { ...companion, wear: bare ? mine.wear : companion.wear, bed: companion.bed === 'cushion' ? mine.bed : companion.bed };
       return saveSettings({ ...settings, appearance: appearance as unknown as Appearance, activeLook: keep.length ? null : id });
     },
     undo_look: () => {
@@ -446,12 +449,15 @@ export function createMock(): Backend {
       }
     }, 1000);
     let lastMove = Date.now();
+    let place = { x: -1, y: -1 };
     window.addEventListener('pointermove', (e) => {
       lastMove = Date.now();
-      emit('pointer', { x: e.clientX, y: e.clientY, idleMs: 0 });
+      place = { x: e.clientX, y: e.clientY };
+      emit('pointer', { ...place, idleMs: 0 });
     });
+    document.documentElement.addEventListener('pointerleave', () => (place = { x: -1, y: -1 }));
     setInterval(() => {
-      if (Date.now() - lastMove > 1000) emit('pointer', { x: -1, y: -1, idleMs: Date.now() - lastMove });
+      if (Date.now() - lastMove > 1000) emit('pointer', { ...place, idleMs: Date.now() - lastMove });
     }, 1000);
     // Lets tests raise events: __noble.emit('guard:warn', {...})
     (window as unknown as { __noble: unknown }).__noble = { emit };

@@ -3,8 +3,17 @@
 import type { Build } from './builds';
 import { Chain, closed, num, outline } from './path';
 import type { Rig } from './rig';
+import { hatAnchor } from '../wear/anchors';
 
 const two = (n: number): number => Math.round(n * 100) / 100;
+
+/** Nose in head space. A muzzle carries it further out than a flat face does. */
+export const noseAt = (b: Build, yaw: number, pitch: number): { x: number; y: number } => {
+  const dx = yaw * b.headW * 0.38;
+  const dy = pitch * b.headH * 0.3;
+  const s = b.snout;
+  return s.len > 0 ? { x: dx * 1.25 + yaw * (s.len + s.r1 * 0.35), y: s.y + dy * 1.4 - s.r1 * 0.5 } : { x: dx * 1.36, y: dy * 1.35 + b.nose.y };
+};
 
 export class FaceFrame {
   headT = ''; head = ''; snout = '';
@@ -16,6 +25,9 @@ export class FaceFrame {
   pupilX = 0; pupilY = 0; pupilW = 0; pupilH = 0;
   noseT = ''; whiskerT = '';
   mouth = 0; tongue = 0; blush = 0;
+  /** For things to wear: place of hats, turn of the head, lean of what hangs from them, and both eyes. */
+  hatT = ''; turn = 0; flop = 0;
+  eyeLX = 0; eyeRX = 0; eyeY = 0; eyeLW = 1; eyeRW = 1;
 }
 
 export class FaceArtist {
@@ -35,8 +47,11 @@ export class FaceArtist {
     const wide = 1 - Math.abs(yaw) * 0.1;
 
     f.headT = `translate(${num(r.headX)} ${num(r.headY)}) rotate(${num(r.headRot)})`;
-    f.head = this.outline(yaw, pitch);
-    f.faceT = `translate(${num(dx)} ${num(dy)}) scale(${two(wide)} 1)`;
+    const nose = noseAt(b, yaw, pitch);
+    const jaw = this.jaw(r.mouth, nose.y, pitch);
+    f.head = this.outline(yaw, pitch, jaw);
+    // The marks follow the chin down, or a white mask would end above it.
+    f.faceT = `translate(${num(dx)} ${num(dy)}) scale(${two(wide)} ${two(1 + jaw / 60)})`;
     f.crownT = `translate(${num(dx * 0.45)} ${num(dy * 0.6)}) scale(${two(wide)} 1)`;
     f.tuftLT = `translate(${num(-b.headW * 0.88 * (1 + Math.min(0, yaw) * 0.1) + yaw * 1.5)} ${num(b.headH * 0.38)}) scale(-1 1)`;
     f.tuftRT = `translate(${num(b.headW * 0.88 * (1 - Math.max(0, yaw) * 0.1) + yaw * 1.5)} ${num(b.headH * 0.38)})`;
@@ -47,12 +62,12 @@ export class FaceArtist {
       const tipY = s.y + dy * 1.4;
       this.muzzle.clear().add(dx * 0.7, s.y - 3 + dy, s.r0).add((dx * 0.7 + tipX) / 2, s.y - 1.5 + dy * 1.2, (s.r0 + s.r1) / 2).add(tipX, tipY, s.r1);
       f.snout = outline(this.muzzle);
-      f.noseT = `translate(${num(tipX + yaw * s.r1 * 0.35)} ${num(tipY - s.r1 * 0.5)}) scale(${b.nose.scale})`;
-    } else {
-      f.noseT = `translate(${num(dx * 1.36)} ${num(dy * 1.35 + b.nose.y)}) scale(${b.nose.scale})`;
     }
+    f.noseT = `translate(${num(nose.x)} ${num(nose.y)}) scale(${b.nose.scale})`;
     f.whiskerT = `scale(${two(b.whiskers / b.nose.scale)} ${two(1 / b.nose.scale)})`;
     this.eyes(r, dx, dy, yaw, wide, f);
+    f.turn = two(yaw);
+    f.hatT = hatAnchor(b, yaw, pitch);
     f.pupilX = num(gazeX * b.eye.rx * 0.3);
     f.pupilY = num(gazeY * b.eye.ry * 0.25);
     f.pupilW = num(b.eye.rx * Math.min(0.86, (0.24 + r.pupil * 0.44) * b.eye.pupil));
@@ -69,14 +84,20 @@ export class FaceArtist {
     f.earRT = `translate(${num(ear.x - yaw * 5)} ${y}) rotate(${num(ear.lean + (back ? -flat * 0.86 : flat) + r.earR)}) scale(${two(1 - Math.max(0, yaw) * 0.3)} 1)`;
   }
 
+  /** How far the chin drops: always in a yawn, and when the open mouth would not fit on the face. */
+  private jaw(mouth: number, nose: number, pitch: number): number {
+    const low = nose + (6 + mouth * 10) * this.b.nose.scale;
+    return Math.max(0, (mouth - 1) * 9, mouth > 0.15 ? low + 2 - this.b.headH - pitch * 1.5 : 0);
+  }
+
   /** The far cheek gets shorter when the head turns, the chin follows the muzzle. */
-  private outline(yaw: number, pitch: number): string {
+  private outline(yaw: number, pitch: number, jaw: number): string {
     const h = this.b.head;
     const half = h.length / 2;
     const last = this.skull.length / 2;
     for (let i = 0; i < half; i++) {
       const x = h[i * 2]!;
-      const y = h[i * 2 + 1]! + pitch * 1.5;
+      const y = h[i * 2 + 1]! + pitch * 1.5 + jaw * Math.max(0, h[i * 2 + 1]! / this.b.headH) ** 3;
       const shift = yaw * (Math.max(0, y / this.b.headH) * 5.5 - 1);
       this.skull[i * 2] = x * (1 - Math.max(0, yaw) * 0.1) + shift;
       this.skull[i * 2 + 1] = y;
@@ -92,8 +113,13 @@ export class FaceArtist {
     const e = this.b.eye;
     const left = 1 - Math.max(0, -yaw) * 0.26;
     const right = 1 - Math.max(0, yaw) * 0.26;
-    f.eyeLT = `translate(${num(dx - e.x * wide * (0.6 + left * 0.4))} ${num(dy + e.y)}) rotate(${e.slant}) scale(${two(left)} 1)`;
-    f.eyeRT = `translate(${num(dx + e.x * wide * (0.6 + right * 0.4))} ${num(dy + e.y)}) rotate(${-e.slant}) scale(${two(right)} 1)`;
+    f.eyeLX = num(dx - e.x * wide * (0.6 + left * 0.4));
+    f.eyeRX = num(dx + e.x * wide * (0.6 + right * 0.4));
+    f.eyeY = num(dy + e.y);
+    f.eyeLW = two(left);
+    f.eyeRW = two(right);
+    f.eyeLT = `translate(${f.eyeLX} ${f.eyeY}) rotate(${e.slant}) scale(${f.eyeLW} 1)`;
+    f.eyeRT = `translate(${f.eyeRX} ${f.eyeY}) rotate(${-e.slant}) scale(${f.eyeRW} 1)`;
     f.open = r.eyes > 0.14;
     if (f.open) {
       const up = num(e.ry * r.eyes * 1.3);

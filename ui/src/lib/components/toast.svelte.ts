@@ -45,6 +45,10 @@ const known = {
   'this is not a web address': ['Das ist keine Webadresse. Sie sieht zum Beispiel so aus: example.org', 'This is not a web address. One looks like this: example.org'],
   'the file of this board is damaged': ['Die Datei dieser Pinnwand ist beschädigt.', 'The file of this board is damaged.'],
 
+  // Companion
+  'the companion is switched off': ['Der Begleiter ist ausgeschaltet.', 'The companion is switched off.'],
+  'the companion is resting': ['Dein Begleiter ruht gerade. Das tut er im Akkubetrieb, im Turbo und während eines Spiels im Vollbild.', 'Your companion is resting. It does so on battery, in turbo and during a fullscreen game.'],
+
   // Own widgets
   'this is not a widget file': ['Das ist keine Widget-Datei.', 'This is not a widget file.'],
   'the widget is too large': ['Das Widget ist zu groß. Erlaubt sind 2 MB gepackt, 4 MB entpackt und 64 Dateien.', 'The widget is too large. It may have 2 MB packed, 4 MB unpacked and 64 files.'],

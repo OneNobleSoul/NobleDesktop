@@ -2,6 +2,10 @@
 import type { Pose } from '$lib/companion/skins';
 import type { Rect } from '$lib/types';
 
+/** Height of the animal in px at normal size. */
+export const BASE_SIZE = 96;
+/** Areas that accept the mouse are this much larger, so it stays in them while the animal moves. */
+export const PAD = 6;
 /** Height of the paws in the drawing, as part of its size. */
 export const PAWS = 0.94;
 
@@ -10,6 +14,7 @@ const BODY: Record<Pose, readonly [number, number, number, number]> = {
   sit: [0.24, 0.12, 0.56, 0.84], happy: [0.24, 0.12, 0.56, 0.84], alert: [0.22, 0.06, 0.56, 0.9], groom: [0.24, 0.14, 0.58, 0.82],
   walk: [0.16, 0.18, 0.78, 0.78], run: [0.14, 0.24, 0.84, 0.72], jump: [0.1, 0.1, 0.86, 0.86], fall: [0.12, 0.14, 0.82, 0.82],
   sleep: [0.2, 0.52, 0.7, 0.44], loaf: [0.2, 0.32, 0.66, 0.64], stretch: [0.24, 0.3, 0.72, 0.66], hang: [0.28, 0.04, 0.5, 0.9],
+  eat: [0.18, 0.36, 0.8, 0.6], bat: [0.24, 0.1, 0.58, 0.86], roll: [0.04, 0.42, 0.9, 0.54], yawn: [0.24, 0.1, 0.56, 0.86], scratch: [0.24, 0.2, 0.58, 0.76],
 };
 
 /** `x` is the middle and `y` the paws of the animal. */

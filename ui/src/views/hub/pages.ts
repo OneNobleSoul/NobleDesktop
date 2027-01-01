@@ -4,6 +4,7 @@ import BrushCleaning from '@lucide/svelte/icons/brush-cleaning';
 import Cat from '@lucide/svelte/icons/cat';
 import Download from '@lucide/svelte/icons/download';
 import ClipboardList from '@lucide/svelte/icons/clipboard-list';
+import Gamepad from '@lucide/svelte/icons/gamepad-2';
 import HardDrive from '@lucide/svelte/icons/hard-drive';
 import ImageIcon from '@lucide/svelte/icons/image';
 import Info from '@lucide/svelte/icons/info';
@@ -40,6 +41,7 @@ export const pages: PageDef[] = [
   { id: 'notes', group: 'daily', name: { de: 'Notizen und Kalender', en: 'Notes and calendar' }, icon: NotebookPen, load: () => import('./pages/notes/Notes.svelte') },
   { id: 'board', group: 'daily', name: { de: 'Pinnwand', en: 'Board' }, icon: Shapes, load: () => import('./pages/board/Board.svelte') },
   { id: 'workspaces', group: 'daily', name: { de: 'Arbeitsbereiche', en: 'Workspaces' }, icon: PanelsTopLeft, load: () => import('./pages/workspaces/Workspaces.svelte') },
+  { id: 'games', group: 'daily', name: { de: 'Spiele', en: 'Games' }, icon: Gamepad, load: () => import('./pages/games/Games.svelte') },
   { id: 'downloads', group: 'daily', name: 'Downloads', icon: Download, load: () => import('./pages/downloads/Downloads.svelte') },
   { id: 'capture', group: 'daily', name: { de: 'Aufnahme und Ablage', en: 'Capture and shelf' }, icon: ClipboardList, load: () => import('./pages/capture/Capture.svelte') },
   { id: 'cleanup', group: 'system', name: { de: 'Aufräumen', en: 'Clean up' }, icon: BrushCleaning, load: () => import('./pages/cleanup/Cleanup.svelte') },

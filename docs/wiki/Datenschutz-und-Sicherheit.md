@@ -37,6 +37,7 @@ Was ohne ganzen Pfad dasteht, liegt in `%APPDATA%\NobleDesktop`.
 | Verlauf der Zwischenablage mit Bildern | `clipboard.bin` und `clipboard` | verschlüsselt mit Windows DPAPI für dein Benutzerkonto |
 | Kalenderlinks und geladene Termine | Dateien, die mit `calendar` anfangen | ebenso |
 | Einstellungen, Notizen, Aufgaben, Gewohnheiten, Erinnerungen, Leseliste, Ablage, Arbeitsbereiche, Liste der Downloads, eigene Looks | Dateien mit der Endung `.json` | Klartext |
+| Spielzeit je Tag und Spiel, die letzten 90 Tage | `playtime.json` | Klartext |
 | Pinnwände mit ihren Bildern | `boards` | Klartext, Bilder als normale Dateien |
 | Eigene Widgets und was sie gespeichert haben | `widgets` | Klartext |
 | Stand vor einer eingespielten Sicherung, 30 Tage lang | `undo` | Klartext |

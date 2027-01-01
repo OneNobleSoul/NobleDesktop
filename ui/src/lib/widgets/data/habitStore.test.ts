@@ -31,10 +31,10 @@ it('adds up quick clicks and keeps the other days', async () => {
 });
 
 it('creates the water habit with the first cup and never counts below zero', async () => {
-  await changeWater('2026-01-02', 'Water', (n) => n + 1);
+  await changeWater('2026-01-02', 'Water', 8, (n) => n + 1);
   expect(backend.habits[1]).toEqual({ id: WATER, title: 'Water', icon: 'drop', color: '#6ba6f0', goal: 8, log: { '2026-01-02': 1 } });
   backend.habits[1]!.goal = 5;
-  await changeWater('2026-01-02', 'Other', (n) => n - 3);
+  await changeWater('2026-01-02', 'Other', 2, (n) => n - 3);
   expect(backend.habits[1]).toMatchObject({ title: 'Water', goal: 5, log: { '2026-01-02': 0 } });
 });
 

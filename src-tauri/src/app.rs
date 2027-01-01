@@ -71,9 +71,7 @@ pub fn run(request: Request) -> tauri::Result<()> {
                 let state = window.state::<AppState>();
                 lock(&state.hits).remove(window.label());
                 lock(&state.titles).remove(window.label());
-                if window.label() == "overlay-0" {
-                    lock(&state.runtime).can_speak = false;
-                }
+                crate::companion::set_ready(window.app_handle(), window.label(), false);
                 if window.label() == windows::HUB {
                     // It may have closed in the middle of recording a hotkey.
                     hotkeys::register(window.app_handle(), &state.settings());

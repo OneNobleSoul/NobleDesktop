@@ -51,4 +51,6 @@ const byId = new Map(skins.map((s) => [s.id, s]));
 /** Looks can name a skin this version does not know. They get the first one. */
 export const skinDef = (id: string): SkinDef => byId.get(id) ?? skins[0]!;
 
-export type Pose = 'sit' | 'walk' | 'run' | 'jump' | 'fall' | 'sleep' | 'loaf' | 'stretch' | 'groom' | 'alert' | 'happy' | 'hang';
+export type Pose =
+  | 'sit' | 'walk' | 'run' | 'jump' | 'fall' | 'sleep' | 'loaf' | 'stretch' | 'groom' | 'alert' | 'happy' | 'hang'
+  | 'eat' | 'bat' | 'roll' | 'yawn' | 'scratch';

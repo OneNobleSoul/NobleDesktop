@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use noble_backup::BackupResult;
 use noble_core::clipboard::ClipHistory;
 use noble_core::focus::FocusTimer;
+use noble_core::games::Playtime;
 use noble_core::guard::GuardState;
 use noble_core::guests::GuestStore;
 use noble_core::journal::Journal;
@@ -78,6 +79,9 @@ impl Paths {
     }
     pub fn focus_file(&self) -> PathBuf {
         self.data.join("focus.json")
+    }
+    pub fn playtime_file(&self) -> PathBuf {
+        self.data.join("playtime.json")
     }
     /// Which look by time was applied last.
     pub fn auto_look_file(&self) -> PathBuf {
@@ -155,9 +159,14 @@ pub struct Runtime {
     pub unread: Vec<Unread>,
     /// Hotkeys another program holds.
     pub taken_hotkeys: Vec<String>,
-    /// The overlay is loaded and can show speech bubbles.
-    pub can_speak: bool,
-    /// Texts that wait until then.
+    /// Per monitor: the user is in a game or video that fills it, and nothing of ours may lie above it.
+    pub immersed: Vec<bool>,
+    /// Windows that were told to stand still, or not to, by label.
+    pub paused: HashMap<String, bool>,
+    pub companion: crate::companion::Whereabouts,
+    /// The game that runs.
+    pub game: Option<crate::games::Running>,
+    /// Texts that wait until an overlay can show them.
     pub speech: Vec<String>,
 }
 
@@ -188,6 +197,7 @@ pub struct AppState {
     pub recordings: Mutex<HashMap<String, Recording>>,
     /// Pictures and videos the windows may load, see `media`.
     pub files: Mutex<HashMap<String, PathBuf>>,
+    pub playtime: Mutex<Playtime>,
     pub workspaces: Mutex<Collection<Workspace>>,
     /// The workspace that is being set up and the way back.
     pub workspace_run: Mutex<workspaces::Run>,
@@ -248,6 +258,7 @@ impl AppState {
             disk: Mutex::default(),
             recordings: Mutex::default(),
             files: Mutex::default(),
+            playtime: Mutex::new(crate::games::open(&paths)),
             workspaces: Mutex::new(Collection::open(data, "workspaces")?),
             workspace_run: Mutex::new(workspaces::Run::open(&paths)),
             calendars: Mutex::new(Calendars::open(&paths)),

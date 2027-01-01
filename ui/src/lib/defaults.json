@@ -27,7 +27,8 @@
     "notifications": false,
     "downloads": true,
     "calendar": true,
-    "workspaces": true
+    "workspaces": true,
+    "games": true
   },
   "activeLook": null,
   "appearance": {
@@ -67,7 +68,13 @@
       "skin": "midnight",
       "name": "Noble",
       "behavior": "roam",
-      "size": 1.0
+      "size": 1.0,
+      "wear": {
+        "head": "none",
+        "face": "none",
+        "neck": "none"
+      },
+      "bed": "cushion"
     },
     "cursor": {
       "shape": "system",
@@ -102,6 +109,12 @@
   },
   "desktop": {
     "hideIcons": false
+  },
+  "companion": {
+    "monitor": 0,
+    "everywhere": false,
+    "climb": true,
+    "seasonal": true
   },
   "clipboard": {
     "maxEntries": 500,
@@ -224,5 +237,18 @@
   },
   "calendar": {
     "remindMin": 10
+  },
+  "games": {
+    "extra": [],
+    "skip": [],
+    "turbo": false,
+    "breakMin": 120,
+    "headset": true,
+    "dpi": 800,
+    "sens": 0.4,
+    "sensGame": "valorant",
+    "crosshairs": [],
+    "agentsSkip": [],
+    "agentsExtra": []
   }
 }

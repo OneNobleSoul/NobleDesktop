@@ -15,8 +15,9 @@ ohne Konto und ohne Telemetrie.
 | [[Insel-und-Schnelleinstellungen]] | Musik, Anrufe, WLAN, Helligkeit, Ausschalten |
 | [[Pinnwand-und-Notizen]] | Bilder sammeln, zeichnen, die Woche planen |
 | [[Kalender]] | Termine verbinden, erinnern lassen, Treffen beitreten |
-| [[Begleiter]] | Katzen und andere Tiere auf dem Desktop |
+| [[Begleiter]] | Katzen und andere Tiere auf dem Desktop, Spielzeug, Hüte, mehrere Bildschirme |
 | [[Arbeitsbereiche]] | Programme und Fenster mit einem Klick |
+| [[Spiele]] | Spielzeit, Fadenkreuze, Empfindlichkeit, Agenten-Würfel |
 | [[Fokus]] | Timer, Sprints für ADHS, Gewohnheiten, Wächter, Websperre, Nachtlicht |
 | [[Werkzeuge]] | Suche, Text vom Bildschirm, Zwischenablage, Aufnahme, Downloads, Aufräumen |
 | [[Diskret-Modus]] | NobleDesktop aus geteilten Bildschirmen heraushalten |

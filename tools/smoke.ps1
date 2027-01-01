@@ -359,6 +359,7 @@ Close-Other $other
 $video = Open-Other $true
 Shot '7-video'
 Check 'a video gets the screen for itself' ($null -eq [Win]::Dock((App).Id))
+try { & "$PSScriptRoot/smoke/game.ps1" } catch { Say "  $($_.ScriptStackTrace)"; Check "game: $_" $false }
 Close-Other $video
 Check 'the dock comes back after it' ($null -ne [Win]::Dock((App).Id))
 

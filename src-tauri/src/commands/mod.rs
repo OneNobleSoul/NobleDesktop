@@ -11,6 +11,7 @@ pub mod desktop;
 pub mod discreet;
 pub mod downloads;
 pub mod files;
+pub mod games;
 pub mod guests;
 pub mod island;
 pub mod items;
@@ -78,6 +79,11 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         desktop::desktop_items,
         desktop::recycle_bin_open,
         desktop::set_hit_regions,
+        desktop::companion_place,
+        desktop::companion_go,
+        desktop::companion_carry,
+        desktop::companion_do,
+        desktop::companion_nap,
         desktop::dock_resize,
         desktop::focus_window,
         desktop::set_edit_mode,
@@ -155,6 +161,9 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         downloads::dl_cancel,
         downloads::dl_list,
         downloads::dl_clear,
+        games::games_state,
+        games::games_programs,
+        games::games_forget,
         workspaces::workspaces_list,
         workspaces::workspace_capture,
         workspaces::workspace_save,

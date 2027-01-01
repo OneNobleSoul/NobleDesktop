@@ -3,6 +3,8 @@ import Archive from '@lucide/svelte/icons/archive';
 import Bug from '@lucide/svelte/icons/bug';
 import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 import ClipboardList from '@lucide/svelte/icons/clipboard-list';
+import Cookie from '@lucide/svelte/icons/cookie';
+import Crosshair from '@lucide/svelte/icons/crosshair';
 import Eye from '@lucide/svelte/icons/eye';
 import EyeOff from '@lucide/svelte/icons/eye-off';
 import Inbox from '@lucide/svelte/icons/inbox';
@@ -24,6 +26,7 @@ import SquareCheck from '@lucide/svelte/icons/square-check';
 import Timer from '@lucide/svelte/icons/timer';
 import Undo from '@lucide/svelte/icons/undo-2';
 import Video from '@lucide/svelte/icons/video';
+import Volleyball from '@lucide/svelte/icons/volleyball';
 import Zap from '@lucide/svelte/icons/zap';
 import type { Component } from 'svelte';
 import { call, items } from '$lib/ipc';
@@ -59,6 +62,10 @@ const t = translator({
   iconsShow: ['Desktop-Symbole zeigen', 'Show desktop icons'],
   media: ['Musik anhalten oder fortsetzen', 'Pause or resume music'],
   mediaNext: ['Nächster Titel', 'Next track'],
+  ball: ['Ball für {name} werfen', 'Throw a ball for {name}'],
+  treat: ['{name} ein Leckerli geben', 'Give {name} a treat'],
+  laser: ['Laserpointer für {name}', 'Laser pointer for {name}'],
+  nap: ['{name} schlafen legen oder wecken', 'Put {name} to bed or wake it up'],
   message: ['{name} öffnen', 'Open {name}'],
   discreetOn: ['Diskret-Modus einschalten', 'Switch discreet mode on'],
   discreetOff: ['Diskret-Modus ausschalten', 'Switch discreet mode off'],
@@ -152,6 +159,8 @@ export function actions({ focus, turbo, looks, discreet, workspaces, appointment
       action('media-toggle', t('media'), Play, () => call('media_control', { action: 'playPause' }), { keywords: 'play pause spotify song' }),
       action('media-next', t('mediaNext'), SkipForward, () => call('media_control', { action: 'next' }), { keywords: 'song skip lied music musik' }),
     ] : []),
+    ...(enabled('companion') ? ([['ball', Volleyball, 'wolle spielen yarn play'], ['treat', Cookie, 'füttern feed'], ['laser', Crosshair, 'spielen play'], ['nap', Moon, 'schlaf sleep nap']] as const).map(([act, glyph, keywords]) =>
+      action(`companion-${act}`, t(act, { name: settings.appearance.companion.name }), glyph, () => call('companion_do', { act }), { keywords: `katze tier begleiter cat pet companion ${keywords}` })) : []),
     ...(enabled('messages') ? settings.messages.filter((m) => m.enabled).map((m) => action(`message-${m.id}`, t('message', { name: m.name }), MessageCircle, () => call('messages_open', { id: m.id }), { keywords: 'nachrichten chat messages' })) : []),
     // The page asks GitHub and shows the report. Only the hub may do either.
     action('update', t('update'), RefreshCw, () => call('open_hub', { page: 'about', tab: 'check' }), { keywords: 'neue version new aktualisieren upgrade' }),

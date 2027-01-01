@@ -3,12 +3,14 @@
   import { untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import { local } from '../state/i18n.svelte';
+  import type { Wear } from '../types';
   import Animal from './Animal.svelte';
   import { skinDef, type Pose } from './skins';
   import { buildFor } from './rig/builds';
   import { Artist, Frame } from './rig/frame';
   import { Motion, type MotionInput } from './rig/motion';
-  import { PixelArtist, PixelFrame, pixelInks } from './rig/pixel';
+  import { pixelInks } from './rig/inks';
+  import { PixelArtist, PixelFrame } from './rig/pixel';
   import { paint } from './rig/paint';
   import type { BodyMotion } from './rig/body-motion';
   import { Loop } from './loop';
@@ -25,8 +27,9 @@
     animated?: boolean;
     /** Movement on the screen. Read once per frame, so it can change without being reactive. */
     body?: BodyMotion;
+    wear?: Wear;
   }
-  let { skin, pose = 'sit', facing = 'right', size = 96, gaze = { x: 0, y: 0 }, animated = true, body }: Props = $props();
+  let { skin, pose = 'sit', facing = 'right', size = 96, gaze = { x: 0, y: 0 }, animated = true, body, wear }: Props = $props();
   const id = $props.id();
   const def = $derived(skinDef(skin));
   const build = $derived(buildFor(def));
@@ -40,7 +43,7 @@
     const m = new Motion(build, pose);
     return artist.draw(m.rig, 0, gaze.x * mirror, gaze.y, new Frame());
   });
-  const stillGrid = $derived(pixels && pixels.artist.draw(new Motion(build, pose).rig, 0, gaze.x * mirror, new PixelFrame()));
+  const stillGrid = $derived(pixels && pixels.artist.draw(new Motion(build, pose).rig, 0, gaze.x * mirror, new PixelFrame(), wear));
   let side = $state(1);
   let live = $state.raw<Frame>();
   let liveGrid = $state.raw<PixelFrame>();
@@ -75,10 +78,10 @@
       motion.step(Math.min(0.2, dt), input);
       turn = 1 - turn;
       side = motion.side;
-      if (dots) liveGrid = dots.draw(motion.rig, motion.sway, motion.gazeX, grids[turn]!);
+      if (dots) liveGrid = dots.draw(motion.rig, motion.sway, motion.gazeX, grids[turn]!, wear);
       else live = draw.draw(motion.rig, motion.sway, motion.gazeX, motion.gazeY, buffers[turn]!);
-      // Pixel art moves in visible steps, anything faster would only shimmer.
-      return Math.max(motion.wait, dots ? 90 : 0);
+      // Pixel art moves in visible steps, anything faster would only shimmer. Scratching needs more of them, or strokes get lost.
+      return Math.max(motion.wait, !dots ? 0 : pose === 'scratch' ? 41 : 90);
     });
     loop = own;
     own.start();
@@ -100,7 +103,7 @@
     {#if pixels && grid}
       <g shape-rendering="crispEdges">{#each grid.d as d, i (i)}{#if d}<path {d} fill={pixels.inks[i]} />{/if}{/each}</g>
     {:else}
-      <Animal {f} coat={def.coat} {build} paint={colors} {id} />
+      <Animal {f} coat={def.coat} {build} paint={colors} {id} {wear} />
     {/if}
   </g>
 </svg>

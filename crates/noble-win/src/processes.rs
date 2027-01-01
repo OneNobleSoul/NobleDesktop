@@ -1,5 +1,6 @@
 //! Other processes: their names, starting them, and asking them to close.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Programs the desktop or the session depends on. They are never asked to close.
@@ -45,6 +46,12 @@ pub fn close_politely(names: &[String]) -> usize {
         return 0;
     }
     imp::close_politely(&names)
+}
+
+/// File names of all running programs in lower case. Reads only the list of Windows and opens none of them,
+/// so a program with a protection against cheats has nothing to object to.
+pub fn running() -> HashSet<String> {
+    imp::running()
 }
 
 /// Full path of a running program. `None` when it is gone or protected.
@@ -120,7 +127,7 @@ mod imp {
     use crate::audio::ComGuard;
     use crate::folders::system_dir;
     use crate::{Result, WinError};
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::ffi::{c_void, OsString};
     use std::os::windows::ffi::OsStringExt;
     use std::path::{Path, PathBuf};
@@ -129,6 +136,9 @@ mod imp {
     use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
     use windows::Win32::Storage::Packaging::Appx::{GetApplicationUserModelId, APPLICATION_USER_MODEL_ID_MAX_LENGTH};
     use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
@@ -139,10 +149,12 @@ mod imp {
 
     pub fn close_politely(names: &[String]) -> usize {
         let own = std::process::id();
+        let running = by_id();
         let mut asked = HashSet::new();
         for window in top_level_windows() {
             let pid = process_of(window);
-            if pid == 0 || pid == own || !is_main_window(window) || !runs(pid, names) {
+            let is_named = running.get(&pid).is_some_and(|name| names.contains(name));
+            if pid == 0 || pid == own || !is_named || !is_main_window(window) {
                 continue;
             }
             // Posted, not sent: a hung program must not block us.
@@ -154,9 +166,32 @@ mod imp {
         asked.len()
     }
 
-    fn runs(pid: u32, names: &[String]) -> bool {
-        let name = exe_path(pid).and_then(|exe| Some(exe.file_name()?.to_str()?.to_lowercase()));
-        name.is_some_and(|name| names.contains(&name))
+    pub fn running() -> HashSet<String> {
+        by_id().into_values().collect()
+    }
+
+    /// Lower case file names by process id, from the list of Windows. Opens none of them.
+    fn by_id() -> HashMap<u32, String> {
+        let mut names = HashMap::new();
+        // SAFETY: the handle is closed by the guard, the entry carries its size and outlives the calls.
+        unsafe {
+            let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+                return names;
+            };
+            let snapshot = Owned::new(snapshot);
+            let mut entry = PROCESSENTRY32W {
+                dwSize: size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            let mut next = Process32FirstW(*snapshot, &mut entry);
+            while next.is_ok() {
+                let name = &entry.szExeFile;
+                let end = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+                names.insert(entry.th32ProcessID, String::from_utf16_lossy(&name[..end]).to_lowercase());
+                next = Process32NextW(*snapshot, &mut entry);
+            }
+        }
+        names
     }
 
     /// Hidden helper windows and dialogs are left alone. The main window closes them.
@@ -396,7 +431,12 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    use std::collections::HashSet;
     use std::path::{Path, PathBuf};
+
+    pub fn running() -> HashSet<String> {
+        HashSet::new()
+    }
 
     pub fn close_politely(_names: &[String]) -> usize {
         0
@@ -427,6 +467,15 @@ mod tests {
             assert_eq!(closable_name(name.trim_end_matches(".exe")), None);
         }
         assert_eq!(close_politely(&["explorer".into(), "csrss.exe".into()]), 0);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_running_programs_include_this_one() {
+        let own = std::env::current_exe().unwrap();
+        let own = own.file_name().unwrap().to_str().unwrap().to_lowercase();
+        let running = running();
+        assert!(running.contains(&own), "{own} in {running:?}");
     }
 
     #[test]

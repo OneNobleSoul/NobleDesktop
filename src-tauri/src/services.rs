@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 use noble_core::clipboard as history;
@@ -20,17 +22,22 @@ use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, now_local, now_ms, now_wall, AppState, HitRect};
 use crate::windows::{self, enabled, handle, monitor_index, FLYOUT, HUB, ISLAND};
-use crate::{actions, island, messages, sync, worker};
+use crate::{actions, companion, island, messages, sync, worker};
 
-/// Runs `step` until the app ends. `step` returns the pause before the next run.
-pub fn every(app: &AppHandle, name: &str, mut step: impl FnMut(&AppHandle) -> Duration + Send + 'static) {
+/// Runs `step` until the app ends. `step` returns the pause before the next run. The thread can be woken
+/// earlier with `unpark`.
+pub fn every(app: &AppHandle, name: &str, mut step: impl FnMut(&AppHandle) -> Duration + Send + 'static) -> Option<Thread> {
     let app = app.clone();
     let spawned = std::thread::Builder::new().name(name.into()).spawn(move || loop {
         let pause = step(&app);
-        std::thread::sleep(pause);
+        std::thread::park_timeout(pause);
     });
-    if let Err(error) = spawned {
-        log!("service {name}: {error}");
+    match spawned {
+        Ok(handle) => Some(handle.thread().clone()),
+        Err(error) => {
+            log!("service {name}: {error}");
+            None
+        }
     }
 }
 
@@ -38,7 +45,16 @@ pub fn start(app: &AppHandle) {
     let mut pointer = Pointer::default();
     every(app, "pointer", move |app| pointer.step(app));
     let mut desktop = Desktop::default();
-    every(app, "desktop", move |app| desktop.step(app));
+    let watcher = every(app, "desktop", move |app| desktop.step(app));
+    if let Some(watcher) = watcher.filter(|_| cfg!(windows)) {
+        let on_focus = move || {
+            FOCUS_MOVED.store(true, Ordering::Relaxed);
+            watcher.unpark();
+        };
+        if let Err(error) = noble_win::shell_events::watch(on_focus) {
+            log!("shell events: {error}");
+        }
+    }
     every(app, "clock", |app| {
         clock(app);
         Duration::from_secs(1)
@@ -53,6 +69,7 @@ pub fn start(app: &AppHandle) {
     clipboard(app);
     island::start(app);
     crate::quick::start(app);
+    crate::games::start(app);
     crate::files::start(app);
     crate::boards::start(app);
     crate::downloads::start(app);
@@ -71,6 +88,9 @@ struct PointerEvent {
     idle_ms: u64,
 }
 
+/// An overlay without the pointer hears this often for how long nobody has been there.
+const AWAY: Duration = Duration::from_secs(1);
+
 /// Follows the mouse, because click-through windows do not get mouse events.
 #[derive(Default)]
 struct Pointer {
@@ -78,6 +98,8 @@ struct Pointer {
     still: u32,
     /// The island was told that the pointer is there.
     on_island: bool,
+    /// When an overlay was last told that the pointer is somewhere else.
+    away: HashMap<String, Instant>,
     /// Window handles. Asking for them takes a detour over the main thread.
     handles: HashMap<String, isize>,
 }
@@ -125,16 +147,20 @@ impl Pointer {
             }
             let near = x >= -64.0 && y >= -64.0 && x <= f64::from(area.w) / scale + 64.0 && y <= f64::from(area.h) / scale + 64.0;
             let follows = label.starts_with("overlay-") || label.starts_with("wallpaper-");
-            if tell && near && follows {
-                let _ = app.emit_to(
-                    label.as_str(),
-                    "pointer",
-                    PointerEvent {
-                        x,
-                        y,
-                        idle_ms: noble_win::input::idle_ms(),
-                    },
-                );
+            let (x, y, tell) = if near {
+                self.away.remove(&label);
+                (x, y, tell)
+            } else {
+                let is_due = self.away.get(&label).is_none_or(|at| at.elapsed() >= AWAY);
+                let tell = label.starts_with("overlay-") && is_due;
+                if tell {
+                    self.away.insert(label.clone(), Instant::now());
+                }
+                (-1.0, -1.0, tell)
+            };
+            if tell && follows {
+                let idle_ms = noble_win::input::idle_ms();
+                let _ = app.emit_to(label.as_str(), "pointer", PointerEvent { x, y, idle_ms });
             }
         }
         // 30 Hz while the mouse moves, slower when it rests.
@@ -198,16 +224,29 @@ fn inside(regions: &[HitRect], x: f64, y: f64) -> bool {
 
 // Desktop: open windows, pauses, fullscreen -------------------------------------
 
+/// Another window got the focus since the last look at the desktop.
+static FOCUS_MOVED: AtomicBool = AtomicBool::new(false);
+
 #[derive(Default)]
 struct Desktop {
     windows_hash: u64,
     platforms_hash: u64,
-    paused: HashMap<String, bool>,
+    /// Per monitor: an app fills it.
     fullscreen: Vec<bool>,
+    /// A game or a fullscreen app asks for turbo.
+    turbo_wanted: bool,
+    /// Per monitor: the user is in that app, and nothing of ours may lie above it.
+    immersed: Vec<bool>,
+    /// The focus moved around a fullscreen app. Its window and the resolution follow a moment later.
+    moved: Option<Instant>,
+    /// Last look at everything that is not checked on each step.
+    checked: Option<Instant>,
     /// Last time every window was told whether to pause.
     told: Option<Instant>,
     /// The taskbar that knows our reserved edge.
     taskbar: isize,
+    /// Last look whether the taskbar is still hidden. `shell_events` notices that at once, unless it fails.
+    taskbar_checked: Option<Instant>,
     ticks: u32,
     monitors_hash: u64,
     /// Last attempt to put a lost window back, and how many there were in a row.
@@ -226,32 +265,47 @@ impl Desktop {
         let settings = app.state::<AppState>().settings();
         self.ticks = self.ticks.wrapping_add(1);
         // A sleeping companion stays in its corner and needs no window edges.
-        let roams = enabled(&settings, ModuleId::Companion) && settings.appearance.companion.behavior != CompanionBehavior::Sleep;
+        let roams = enabled(&settings, ModuleId::Companion)
+            && settings.companion.climb
+            && settings.appearance.companion.behavior != CompanionBehavior::Sleep;
         if roams {
             self.platforms(app);
         }
-        // Everything else is checked about twice a second.
-        if !roams || self.ticks.is_multiple_of(5) {
+        const OFTEN: Duration = Duration::from_millis(100);
+        const SELDOM: Duration = Duration::from_millis(500);
+        let moved = FOCUS_MOVED.swap(false, Ordering::Relaxed);
+        if moved && self.fullscreen.contains(&true) {
+            self.moved = Some(Instant::now());
+        }
+        let hurries = self.moved.is_some_and(|at| at.elapsed() < Duration::from_secs(2));
+        if moved || hurries || self.checked.is_none_or(|at| at.elapsed() + OFTEN / 2 >= SELDOM) {
+            self.checked = Some(Instant::now());
             if enabled(&settings, ModuleId::Dock) {
                 self.windows(app);
             }
             self.pauses(app, &settings);
+            companion::check(app, &self.fullscreen);
             self.health(app, &settings);
             crate::discreet::check(app);
         }
-        Duration::from_millis(if roams { 100 } else { 500 })
+        if roams || hurries {
+            OFTEN
+        } else {
+            SELDOM
+        }
     }
 
     fn platforms(&mut self, app: &AppHandle) {
-        let Some(monitor) = windows::monitors(app).into_iter().next() else {
+        let index = companion::monitor(app);
+        let Some(monitor) = windows::monitors(app).into_iter().nth(index) else {
             return;
         };
         let platforms = noble_win::appwindows::platforms(&monitor);
-        let hash = hash_json(&platforms);
+        let hash = hash_json(&(index, &platforms));
         // Repeated every two seconds, because the overlay forgets them when it reloads.
         if hash != self.platforms_hash || self.ticks.is_multiple_of(20) {
             self.platforms_hash = hash;
-            let _ = app.emit_to("overlay-0", "platforms", platforms);
+            companion::tell(app, "platforms", platforms);
         }
     }
 
@@ -280,6 +334,13 @@ impl Desktop {
             std::thread::sleep(Duration::from_millis(150));
             fullscreen = look();
         }
+        // Whoever starts a game is in it until the focus says something else.
+        let before = |index| self.fullscreen.get(index) != Some(&true) || self.immersed.get(index) != Some(&false);
+        let immersed: Vec<bool> = std::iter::zip(&monitors, &fullscreen)
+            .enumerate()
+            .map(|(index, (monitor, full))| *full && noble_win::appwindows::is_immersed(monitor, before(index)))
+            .collect();
+        lock(&state.runtime).immersed.clone_from(&immersed);
         // Repeated, because a window that is still loading does not hear it.
         let again = self.told.is_none_or(|at| at.elapsed() > Duration::from_secs(2));
         if again {
@@ -289,36 +350,39 @@ impl Desktop {
             if messages::is_remote_window(&label) {
                 continue;
             }
+            let above = windows::monitor_on_top(&label);
+            let on_top = above.is_some();
             // Hub and panels are not bound to a monitor.
-            let index = if [windows::DOCK, ISLAND].contains(&label.as_str()) {
-                Some(0)
-            } else {
-                monitor_index(&label)
-            };
+            let index = above.or_else(|| monitor_index(&label));
             let at = |list: &[bool]| index.and_then(|i| list.get(i)).copied().unwrap_or(false);
-            let (full, was_full) = (at(&fullscreen), at(&self.fullscreen));
-            let on_top = [windows::DOCK, ISLAND].contains(&label.as_str()) || label.starts_with("overlay-");
+            let gone = on_top && at(&immersed);
             // Hidden on every check, because a change of the resolution shows them again.
-            if on_top && (full || was_full) {
+            if gone || on_top && at(&self.immersed) {
                 // A window above a game would cost it the direct path to the screen.
-                let _ = windows::set_visible(&window, !full);
+                let _ = windows::set_visible(&window, !gone);
             }
             let covered = !on_top
                 && settings.performance.pause_when_covered
                 && index.and_then(|i| monitors.get(i)).is_some_and(noble_win::appwindows::is_covered);
-            let hidden = full && (on_top || settings.performance.pause_on_fullscreen);
+            let hidden = gone || !on_top && at(&fullscreen) && settings.performance.pause_on_fullscreen;
             let paused = saving || covered || hidden || (turbo && settings.turbo.pause_visuals);
-            if self.paused.insert(label.clone(), paused) != Some(paused) || again {
+            let before = lock(&state.runtime).paused.insert(label.clone(), paused);
+            if before != Some(paused) || again {
                 let _ = app.emit_to(label.as_str(), "visuals:paused", paused);
             }
         }
-        let any_full = fullscreen.iter().any(|f| *f);
-        if settings.turbo.auto_fullscreen && any_full && !turbo {
-            actions::set_turbo(app, true, true);
-        } else if turbo_auto && !any_full {
-            actions::set_turbo(app, false, true);
+        let in_game = settings.games.turbo && crate::games::running(app).is_some();
+        let wanted = in_game || settings.turbo.auto_fullscreen && fullscreen.contains(&true);
+        // Only when that changes, so the user can still switch it off during a game.
+        if wanted != std::mem::replace(&mut self.turbo_wanted, wanted) {
+            if wanted && !turbo {
+                actions::set_turbo(app, true, true);
+            } else if !wanted && turbo_auto {
+                actions::set_turbo(app, false, true);
+            }
         }
         self.fullscreen = fullscreen;
+        self.immersed = immersed;
     }
 
     /// Notices new monitors, a restarted Explorer and a taskbar that came back on its own.
@@ -372,13 +436,25 @@ impl Desktop {
             windows::reconcile(app);
             crate::dock::layout(app);
         }
+        if monitors_changed {
+            // A page only hears of changes to its own monitor.
+            let _ = app.emit("monitors", ());
+        }
         if settings.dock.hide_taskbar
             && enabled(settings, ModuleId::Dock)
-            && self.ticks.is_multiple_of(20)
+            && (monitors_changed || self.taskbar_checked.is_none_or(|at| at.elapsed() > Duration::from_secs(2)))
             && !crate::quick::is_peeking()
-            && noble_win::taskbar::is_visible()
         {
-            worker::queue(app, sync::apply_taskbar);
+            self.taskbar_checked = Some(Instant::now());
+            if monitors_changed || noble_win::taskbar::is_visible() {
+                worker::queue(app, |app| {
+                    // Without auto-hide an empty strip stays where the hidden taskbar is. Explorer may take
+                    // a while to answer that, so it is asked here.
+                    if noble_win::taskbar::is_visible() || !noble_win::taskbar::autohide() {
+                        sync::apply_taskbar(app);
+                    }
+                });
+            }
         }
         // Explorer builds its desktop anew now and then, not only when it restarts.
         if sync::hides_icons(app, settings) && noble_win::desktop::icons_visible() {
@@ -405,8 +481,9 @@ pub fn say(app: &AppHandle, text: String) {
 fn speak(app: &AppHandle) {
     let texts = {
         let state = app.state::<AppState>();
+        let can_speak = companion::can_speak(app);
         let mut runtime = lock(&state.runtime);
-        if !runtime.can_speak {
+        if !can_speak {
             // Nobody wants to read a long list once the companion comes back.
             let old = runtime.speech.len().saturating_sub(5);
             runtime.speech.drain(..old);
@@ -415,7 +492,7 @@ fn speak(app: &AppHandle) {
         std::mem::take(&mut runtime.speech)
     };
     for text in texts {
-        let _ = app.emit_to("overlay-0", "say", Say { text, ms: 6000 });
+        companion::tell(app, "say", Say { text, ms: 6000 });
     }
 }
 
@@ -497,10 +574,10 @@ fn guard(app: &AppHandle, settings: &Settings) {
     match step {
         GuardStep::None => {}
         GuardStep::Warn(warning) => {
-            let _ = app.emit_to("overlay-0", "guard:warn", warning);
+            companion::tell(app, "guard:warn", warning);
         }
         GuardStep::Clear => {
-            let _ = app.emit_to("overlay-0", "guard:clear", ());
+            companion::tell_all(app, "guard:clear", ());
         }
         GuardStep::Act { hwnd, action, title } => {
             let result = match action {
@@ -511,7 +588,7 @@ fn guard(app: &AppHandle, settings: &Settings) {
             if let Err(error) = result {
                 log!("guard: {error}");
             }
-            let _ = app.emit_to("overlay-0", "guard:clear", ());
+            companion::tell_all(app, "guard:clear", ());
         }
     }
 }
@@ -622,9 +699,8 @@ fn reminders(app: &AppHandle) -> Result<()> {
             id: reminder.id,
             text: reminder.text,
         };
-        for window in ["overlay-0", ISLAND] {
-            let _ = app.emit_to(window, "reminder:due", &due);
-        }
+        let _ = app.emit_to(ISLAND, "reminder:due", &due);
+        companion::tell(app, "reminder:due", due);
     }
     Ok(())
 }
