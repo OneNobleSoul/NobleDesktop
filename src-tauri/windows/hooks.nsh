@@ -14,7 +14,7 @@
   ${EndIf}
 !macroend
 
-; Puts mouse pointer, power plan, taskbar, startup entry and hosts file back
+; Puts mouse pointer, power plan, taskbar, desktop icons, startup entry and hosts file back
 ; before the files are removed. Also ends the running app. Notes and other data
 ; stay unless the user ticks the box of the uninstaller.
 !macro NSIS_HOOK_PREUNINSTALL

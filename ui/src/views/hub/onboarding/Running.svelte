@@ -2,7 +2,11 @@
   import Field from '$lib/components/Field.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
   import { app, patch } from '$lib/state/app.svelte';
-  import { translator } from '$lib/state/i18n.svelte';
+  import { local, translator } from '$lib/state/i18n.svelte';
+  import { hideIconsHint, hideIconsName } from '../names';
+
+  interface Props { hideIcons: boolean }
+  let { hideIcons = $bindable() }: Props = $props();
 
   const t = translator({
     dock: ['Dock', 'Dock'], dockHint: ['Deine Programme am Bildschirmrand, zusätzlich zur Taskleiste.', 'Your programs at the edge of the screen, in addition to the taskbar.'],
@@ -16,4 +20,5 @@
 <Field label={t('dock')} hint={t('dockHint')}><Toggle checked={m.dock} label={t('dock')} onchange={(dock) => patch({ modules: { dock } })} /></Field>
 <Field label={t('companion')} hint={t('companionHint')}><Toggle checked={m.companion} label={t('companion')} onchange={(companion) => patch({ modules: { companion } })} /></Field>
 <Field label={t('cursor')} hint={t('cursorHint')}><Toggle checked={m.cursor} label={t('cursor')} onchange={(cursor) => patch({ modules: { cursor } })} /></Field>
+<Field label={local(hideIconsName)} hint={local(hideIconsHint(m.dock))}><Toggle checked={hideIcons} label={local(hideIconsName)} onchange={(on) => (hideIcons = on)} /></Field>
 <Field label={t('autostart')} hint={t('autostartHint')}><Toggle checked={app.settings.startup.autostart} label={t('autostart')} onchange={(autostart) => patch({ startup: { autostart } })} /></Field>

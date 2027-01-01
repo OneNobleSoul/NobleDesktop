@@ -41,6 +41,8 @@ const places: Entry[] = [
   e('dock', 'place', 'Dock: Seite und Größe', 'Dock: side and size', 'unten links rechts Vergrößerung Lupe', 'bottom left right magnify'),
   e('dock', 'pinned', 'Programme im Dock', 'Programs in the dock', 'anheften Reihenfolge Symbole', 'pin order icons'),
   e('dock', 'behavior', 'Taskleiste ausblenden', 'Hide the taskbar', 'Dock automatisch verstecken Windows', 'dock autohide windows'),
+  e('dock', 'behavior', 'Dock bei maximierten Fenstern', 'Dock with maximised windows', 'schweben darüber Vollbild Rand ausblenden', 'float above maximized fullscreen edge hide'),
+  e('dock', 'desktop', 'Desktop-Symbole ausblenden', 'Hide desktop icons', 'aufräumen verstecken Dateien Papierkorb Ordner', 'tidy clean up files recycle bin folders'),
   e('focus', 'timer/', 'Fokuszeit starten', 'Start a focus session', 'Pomodoro Sprint ADHS Timer Pause Aufgaben', 'pomodoro sprint adhd timer break tasks'),
   e('focus', 'guard/guard', 'Wächter gegen Ablenkung', 'Guard against distraction', 'Ablenkung schließen', 'distraction close'),
   e('focus', 'guard/keywords', 'Stichwörter des Wächters', 'Keywords of the guard', 'YouTube Reddit Titel', 'youtube reddit title'),

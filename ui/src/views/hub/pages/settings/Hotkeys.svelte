@@ -23,7 +23,7 @@
     nextLook: ['Nächster Look', 'Next look'], nextLookHint: ['Durch deine Looks blättern', 'Flip through your looks'],
     quick: ['Schnelleinstellungen', 'Quick settings'], quickHint: ['WLAN, Helligkeit, Ton und Ausschalten', 'Wi-Fi, brightness, sound and power'],
     board: ['Pinnwand', 'Board'], boardHint: ['Bilder sammeln und zeichnen', 'Collect pictures and draw'],
-    hideAll: ['Alles ausblenden', 'Hide everything'], hideAllHint: ['Nimmt NobleDesktop vom Bildschirm und bringt die Taskleiste zurück. Nochmal drücken holt es wieder.', 'Takes NobleDesktop off the screen and brings the taskbar back. Press again to restore it.'],
+    hideAll: ['Alles ausblenden', 'Hide everything'], hideAllHint: ['Nimmt NobleDesktop vom Bildschirm und bringt Taskleiste und Desktop-Symbole zurück. Nochmal drücken holt es wieder.', 'Takes NobleDesktop off the screen and brings the taskbar and desktop icons back. Press again to restore it.'],
     record: ['Tasten drücken', 'Press keys'], unset: ['Nicht belegt', 'Not set'], change: ['{name}: Kürzel ändern', '{name}: change hotkey'], clear: ['{name}: Kürzel entfernen', '{name}: remove hotkey'],
     modifier: ['Nimm Strg oder Alt dazu, sonst fehlt dir die Taste beim Schreiben.', 'Add Ctrl or Alt, otherwise you lose the key for typing.'],
     windows: ['Das braucht Windows oder fast jedes Programm selbst.', 'Windows or almost every program needs this one.'],

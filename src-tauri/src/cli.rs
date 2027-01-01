@@ -25,7 +25,7 @@ pub enum Request {
     Version,
 }
 
-pub const FLYOUTS: [&str; 5] = ["clipboard", "shelf", "mixer", "palette", "quick"];
+pub const FLYOUTS: [&str; 6] = ["clipboard", "shelf", "mixer", "palette", "quick", "desktop"];
 
 pub const HELP: &str = "NobleDesktop
 
@@ -34,7 +34,7 @@ pub const HELP: &str = "NobleDesktop
   nobledesktop --next-look           apply the next look
   nobledesktop --focus [pomodoro|sprint|deep]
   nobledesktop --turbo <on|off>
-  nobledesktop --flyout <clipboard|shelf|mixer|palette|quick>
+  nobledesktop --flyout <clipboard|shelf|mixer|palette|quick|desktop>
   nobledesktop --quit                end the running app
   nobledesktop --restore             put back everything changed in Windows
   nobledesktop --version";
@@ -76,7 +76,7 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Result<Request, String> {
             _ => Err("--turbo takes on or off".into()),
         },
         "--flyout" => {
-            let id = one("clipboard, shelf, mixer or palette")?;
+            let id = one("clipboard, shelf, mixer, palette, quick or desktop")?;
             FLYOUTS
                 .into_iter()
                 .find(|f| *f == id)
@@ -108,6 +108,7 @@ mod tests {
         assert_eq!(parse(&["--focus", "sprint"]), Ok(Request::Focus(FocusMode::Sprint)));
         assert_eq!(parse(&["--turbo", "off"]), Ok(Request::Turbo(false)));
         assert_eq!(parse(&["--flyout", "shelf"]), Ok(Request::Flyout("shelf")));
+        assert_eq!(parse(&["--flyout", "desktop"]), Ok(Request::Flyout("desktop")));
     }
 
     #[test]

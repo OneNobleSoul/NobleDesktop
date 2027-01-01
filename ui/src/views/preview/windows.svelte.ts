@@ -1,5 +1,5 @@
 // State of the simulated windows. The backend decides which exist, this page where they are.
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { attempt } from '$lib/components/toast.svelte';
 import { call } from '$lib/ipc';
 import { live } from '$lib/tools/live';
@@ -10,6 +10,7 @@ export interface Frame {
   id: number;
   title: string;
   rect: Rect;
+  maximized: boolean;
   focused: boolean;
   z: number;
   /** Missing for the hub. */
@@ -23,8 +24,10 @@ export class Windows {
   hubOpen = $state(false);
   hubFront = $state(false);
   private readonly places = new SvelteMap<number, Rect>();
+  private readonly maximized = new SvelteSet<number>();
 
-  constructor(private readonly area: () => Rect) {}
+  /** `whole` is the room of maximized windows, which may reach below the dock. */
+  constructor(private readonly area: () => Rect, private readonly whole: () => Rect) {}
 
   watch(): () => void {
     return live('windows', () => call('windows_list'), (list) => this.accept(list));
@@ -39,8 +42,9 @@ export class Windows {
   /** What is on the screen right now. The order of the list is stable, `z` says what is in front. */
   frames(programs: boolean): Frame[] {
     const frame = (id: number, title: string, focused: boolean, window?: AppWindow): Frame[] => {
-      const rect = this.places.get(id);
-      return rect ? [{ id, title, rect, focused, z: this.order.indexOf(id) + 1, window }] : [];
+      const maximized = this.maximized.has(id);
+      const rect = maximized ? this.whole() : this.places.get(id);
+      return rect ? [{ id, title, rect, maximized, focused, z: this.order.indexOf(id) + 1, window }] : [];
     };
     const open = programs ? this.list.filter((w) => !w.minimized).sort((a, b) => a.hwnd - b.hwnd) : [];
     return [...open.flatMap((w) => frame(w.hwnd, w.title, w.focused && !this.hubFront, w)), ...(this.hubOpen ? frame(HUB, 'NobleDesktop', this.hubFront) : [])];
@@ -48,7 +52,10 @@ export class Windows {
 
   move(id: number, x: number, y: number): void {
     const place = this.places.get(id);
-    if (place) this.places.set(id, reachable({ ...place, x, y }, this.area()));
+    if (place && !this.maximized.has(id)) this.places.set(id, reachable({ ...place, x, y }, this.area()));
+  }
+  maximize(id: number): void {
+    if (!this.maximized.delete(id)) this.maximized.add(id);
   }
   focus(id: number): void {
     if (id !== HUB) return void attempt(() => call('window_activate', { hwnd: id }));

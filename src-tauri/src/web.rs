@@ -71,9 +71,8 @@ fn create(app: &AppHandle, url: Url) -> Result<()> {
     let button = json!({ "add": texts.add, "busy": texts.busy, "refused": texts.refused, "large": texts.failed });
     let same = app.clone();
     let downloads = Mutex::new(Downloads::default());
-    let window = remote_window(app, WEB, url, state.paths.data.join(WEB))
+    let window = remote_window(app, WEB, url, state.paths.data.join(WEB), (1120.0, 780.0))
         .title("NobleDesktop")
-        .inner_size(1120.0, 780.0)
         .initialization_script(SCRIPT.replace("(TEXTS)", &format!("({button})")))
         .on_navigation(may_show)
         .on_new_window(move |target, _| {

@@ -197,7 +197,7 @@ export function createMock(): Backend {
     },
     reset_settings: () => saveSettings({ ...defaultSettings(), onboarded: true }),
     get_env: () => {
-      // The dock reserves its edge, like a real app bar.
+      // The strip of the dock stays free for our own views, also below a dock that floats.
       const { edge, iconSize } = settings.appearance.dock;
       const strip = settings.modules.dock && !settings.dock.autohide ? iconSize + 28 : 0;
       const across = edge === 'left' || edge === 'right';

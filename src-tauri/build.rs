@@ -34,6 +34,8 @@ const COMMANDS: &[&str] = &[
     "apps_list",
     "app_launch",
     "app_icon",
+    "desktop_items",
+    "recycle_bin_open",
     "audio_state",
     "audio_set_master",
     "audio_set_session",

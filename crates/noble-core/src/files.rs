@@ -174,7 +174,7 @@ fn seconds(info: &Metadata) -> u32 {
 
 /// What Explorer does not show either. A folder with its own icon can carry the system attribute.
 #[cfg(windows)]
-fn is_hidden(_name: &str, info: &Metadata) -> bool {
+pub fn is_hidden(_name: &str, info: &Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     const HIDDEN: u32 = 0x2;
     const SYSTEM: u32 = 0x4;
@@ -183,7 +183,7 @@ fn is_hidden(_name: &str, info: &Metadata) -> bool {
 }
 
 #[cfg(not(windows))]
-fn is_hidden(name: &str, _info: &Metadata) -> bool {
+pub fn is_hidden(name: &str, _info: &Metadata) -> bool {
     name.starts_with('.')
 }
 

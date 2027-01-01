@@ -96,6 +96,10 @@ pub fn open_file(path: &str) -> Result<()> {
     }
 }
 
+pub fn open_recycle_bin() -> Result<()> {
+    imp::open("shell:RecycleBinFolder", None)
+}
+
 /// Opens a web page in the default browser.
 pub fn open_url(url: &str) -> Result<()> {
     imp::open(checked_url(url)?, None)
@@ -181,6 +185,11 @@ fn checked_url(url: &str) -> Result<&str> {
     }
 }
 
+/// What [`launch`] accepts, by the ending of the name.
+pub(crate) fn is_program(name: &str) -> bool {
+    PROGRAMS.contains(&extension(name).as_str())
+}
+
 fn extension(path: &str) -> String {
     let name = path.rsplit('\\').next().unwrap_or_default();
     name.rsplit_once('.')
@@ -210,6 +219,9 @@ fn to_straight_rgba(pixels: &mut [u8]) {
         *pixel = [straight(red), straight(green), straight(blue), alpha];
     }
 }
+
+#[cfg(windows)]
+pub(crate) use imp::{shown_name, Com};
 
 #[cfg(not(windows))]
 mod imp {
@@ -258,10 +270,10 @@ mod imp {
 
     /// COM for the current thread. Does nothing when the thread already uses another mode,
     /// because the shell interfaces work there as well.
-    struct Com(HRESULT);
+    pub(crate) struct Com(HRESULT);
 
     impl Com {
-        fn init() -> Self {
+        pub(crate) fn init() -> Self {
             // SAFETY: every successful call is balanced in `drop`.
             Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) })
         }
@@ -300,6 +312,13 @@ mod imp {
             target: format!("{APPS_FOLDER}{id}"),
             id,
         })
+    }
+
+    /// Name of a file or folder as Explorer shows it. COM has to be initialised.
+    pub(crate) fn shown_name(path: &str) -> Option<String> {
+        // SAFETY: the string is NUL terminated and outlives the call.
+        let item: IShellItem = unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None) }.ok()?;
+        display_name(&item, SIGDN_NORMALDISPLAY)
     }
 
     fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {

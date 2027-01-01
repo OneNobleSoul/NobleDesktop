@@ -850,6 +850,14 @@ mod tests {
     }
 
     #[test]
+    fn older_settings_get_a_floating_dock_and_keep_their_icons() {
+        let (dir, _path) = settings_file(br#"{"dock": {"autohide": false, "hideTaskbar": true}}"#);
+        let store = SettingsStore::open(dir.path()).unwrap();
+        let settings = store.get();
+        assert!(settings.dock.hide_taskbar && !settings.dock.reserve && !settings.desktop.hide_icons);
+    }
+
+    #[test]
     fn null_resets_a_value() {
         let dir = tempdir().unwrap();
         let mut store = SettingsStore::open(dir.path()).unwrap();

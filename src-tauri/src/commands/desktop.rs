@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use noble_win::apps::StartApp;
 use noble_win::appwindows::AppWindow;
+use noble_win::desktop_items::DesktopItem;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use super::{blocking, data_url};
@@ -52,6 +53,16 @@ pub async fn app_icon(target: String) -> Result<String> {
             .unwrap_or_default())
     })
     .await
+}
+
+#[tauri::command]
+pub async fn desktop_items() -> Result<Vec<DesktopItem>> {
+    blocking(|| Ok(noble_win::desktop_items::list()?)).await
+}
+
+#[tauri::command]
+pub async fn recycle_bin_open() -> Result<()> {
+    blocking(|| Ok(noble_win::apps::open_recycle_bin()?)).await
 }
 
 #[tauri::command]

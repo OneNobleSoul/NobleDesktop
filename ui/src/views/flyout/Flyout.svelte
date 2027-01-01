@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One window for clipboard, shelf, mixer, palette and quick settings. While it is hidden nothing is mounted.
+  // One window for clipboard, shelf, mixer, palette, quick settings and the desktop icons. While it is hidden nothing is mounted.
   // The preview page uses the same component above its simulated desktop.
   import { untrack, type Component } from 'svelte';
   import Toaster from '$lib/components/Toaster.svelte';
@@ -21,6 +21,7 @@
     mixer: ['Lautstärke', 'Volume'],
     palette: ['Suchen und starten', 'Search and launch'],
     quick: ['Schnelleinstellungen', 'Quick settings'],
+    desktop: ['Desktop', 'Desktop'],
     failed: ['Dieser Bereich lässt sich gerade nicht laden.', 'This panel cannot be loaded right now.'],
   });
   const panels: Record<FlyoutId, () => Promise<{ default: Component<PanelProps> }>> = {
@@ -29,6 +30,7 @@
     mixer: () => import('./mixer/MixerPanel.svelte'),
     palette: () => import('./palette/PalettePanel.svelte'),
     quick: () => import('./quick/QuickPanel.svelte'),
+    desktop: () => import('./desktop/DesktopPanel.svelte'),
   };
   const isPanel = (id: string | null): id is FlyoutId => id !== null && Object.hasOwn(panels, id);
 
@@ -120,6 +122,7 @@
   .shelf { width: 440px; height: 440px; }
   .mixer { width: 400px; }
   .palette { width: 660px; }
+  .desktop { width: 660px; height: 560px; }
   .box > :global(.panel) { display: flex; flex-direction: column; width: 100%; min-height: 0; }
   /* Lists need a calmer ground than widgets. Opaque materials have an opacity of 1 and stay as they are. */
   .box > :global(.panel)::before {

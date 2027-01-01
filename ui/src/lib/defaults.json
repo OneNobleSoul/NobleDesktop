@@ -95,7 +95,11 @@
     "pinned": [],
     "hideTaskbar": false,
     "autohide": false,
+    "reserve": false,
     "showRunning": true
+  },
+  "desktop": {
+    "hideIcons": false
   },
   "clipboard": {
     "maxEntries": 500,

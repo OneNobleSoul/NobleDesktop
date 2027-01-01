@@ -2,6 +2,7 @@
 
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
@@ -10,7 +11,8 @@ use crate::state::lock;
 
 type Job = Box<dyn FnOnce(&AppHandle) + Send>;
 
-pub struct Worker(Mutex<Sender<Job>>);
+/// Empty once the app ends.
+pub struct Worker(Mutex<Option<Sender<Job>>>);
 
 impl Worker {
     pub fn start(app: AppHandle) -> Self {
@@ -26,20 +28,36 @@ impl Worker {
                 }
             })
             .expect("the system refuses to start a thread");
-        Self(Mutex::new(sender))
+        Self(Mutex::new(Some(sender)))
     }
 }
 
 /// Queues work behind everything already waiting.
 pub fn queue(app: &AppHandle, job: impl FnOnce(&AppHandle) + Send + 'static) {
-    let _ = lock(&app.state::<Worker>().0).send(Box::new(job));
+    if let Some(jobs) = &*lock(&app.state::<Worker>().0) {
+        let _ = jobs.send(Box::new(job));
+    }
 }
 
 /// Waits until everything queued so far is done, at most `limit`.
-pub fn drain(app: &AppHandle, limit: std::time::Duration) {
+pub fn drain(app: &AppHandle, limit: Duration) {
+    let jobs = lock(&app.state::<Worker>().0).clone();
+    wait(jobs, limit);
+}
+
+/// Like `drain`, but for good. The watching threads run until the process ends, and a change they
+/// ask for now would take away again what the app gives back.
+pub fn finish(app: &AppHandle, limit: Duration) {
+    let jobs = lock(&app.state::<Worker>().0).take();
+    wait(jobs, limit);
+}
+
+fn wait(jobs: Option<Sender<Job>>, limit: Duration) {
     let (done, wait) = channel();
-    queue(app, move |_| {
-        let _ = done.send(());
-    });
-    let _ = wait.recv_timeout(limit);
+    if let Some(jobs) = jobs {
+        let _ = jobs.send(Box::new(move |_| {
+            let _ = done.send(());
+        }));
+        let _ = wait.recv_timeout(limit);
+    }
 }

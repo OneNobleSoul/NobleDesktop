@@ -103,6 +103,17 @@ pub fn set_click_through(hwnd: isize, on: bool) -> Result<()> {
     imp::set_click_through(hwnd, on)
 }
 
+/// Whether the icons of Windows are on the desktop. False while Explorer is not running.
+pub fn icons_visible() -> bool {
+    imp::icons_visible()
+}
+
+/// Hides or shows the icons of Windows until Explorer builds its desktop anew. The switch in the
+/// menu of the desktop stays as it is: icons the user has switched off there are not shown.
+pub fn set_icons_visible(on: bool) -> Result<()> {
+    imp::set_icons_visible(on)
+}
+
 /// Explorer sends this message to all top-level windows after it (re)started. 0 outside of
 /// Windows.
 pub fn taskbar_created_message() -> u32 {
@@ -170,6 +181,14 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn icons_visible() -> bool {
+        false
+    }
+
+    pub fn set_icons_visible(_: bool) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
     pub fn taskbar_created_message() -> u32 {
         0
     }
@@ -196,12 +215,14 @@ mod imp {
         SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE,
         WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
         WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
-        WS_THICKFRAME,
+        WS_THICKFRAME, WS_VISIBLE,
     };
 
     const PROGMAN: PCWSTR = w!("Progman");
     const WORKER: PCWSTR = w!("WorkerW");
     const ICONS: PCWSTR = w!("SHELLDLL_DefView");
+    /// Inside of `ICONS`. Without it the empty desktop still takes clicks and shows its menu.
+    const ICON_LIST: PCWSTR = w!("SysListView32");
     const SPLIT_DESKTOP: u32 = 0x052C;
     const SHOW_IN_PLACE: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_SHOWWINDOW.0 | SWP_FRAMECHANGED.0);
     /// Only layered windows pass clicks on to other processes. Such a window gets no opacity,
@@ -331,6 +352,35 @@ mod imp {
             window(hwnd)?,
             |style| if on { style | CLICK_THROUGH } else { style & !CLICK_THROUGH },
         )
+    }
+
+    pub fn icons_visible() -> bool {
+        icon_list().is_some_and(|list| style(list).contains(WS_VISIBLE))
+    }
+
+    pub fn set_icons_visible(on: bool) -> Result<()> {
+        if on && icons_switched_off() {
+            return Ok(());
+        }
+        match icon_list() {
+            Some(list) => set_visible(list.0 as isize, on),
+            // A new desktop of Explorer comes with its icons.
+            None if on => Ok(()),
+            None => Err(no_desktop()),
+        }
+    }
+
+    /// The user has switched the icons off in the menu of the desktop.
+    fn icons_switched_off() -> bool {
+        windows_registry::CURRENT_USER
+            .open(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")
+            .and_then(|key| key.get_u32("HideIcons"))
+            .is_ok_and(|hidden| hidden != 0)
+    }
+
+    fn icon_list() -> Option<HWND> {
+        let progman = progman()?;
+        child(child(icon_host(progman)?, ICONS)?, ICON_LIST)
     }
 
     pub fn taskbar_created_message() -> u32 {
@@ -544,7 +594,7 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::appwindows::testing::{describe, desktop_lock, pump, TestWindow};
+        use crate::appwindows::testing::{describe, desktop_lock, pump, wait_until, TestWindow};
         use std::cell::Cell;
         use windows::Win32::Foundation::LRESULT;
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -570,6 +620,7 @@ mod imp {
             fn new(style: WINDOW_EX_STYLE, split: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT) -> Self {
                 let progman = TestWindow::create("Progman", "", Self::AREA, WS_POPUP | WS_CLIPCHILDREN, style, None);
                 let icons = child_of(progman.0, "SHELLDLL_DefView");
+                child_of(icons, "SysListView32");
                 // SAFETY: replaces the window procedure with a function of the right type.
                 let original = unsafe { SetWindowLongPtrW(progman.0, GWLP_WNDPROC, split as usize as isize) };
                 // SAFETY: Windows returned the previous window procedure.
@@ -754,6 +805,53 @@ mod imp {
                 assert!(style(window.0).contains(WS_POPUP) && !style(window.0).contains(WS_CHILD));
                 assert_ne!(parent_of(window.0), explorer.progman.0);
             }
+        }
+
+        #[test]
+        fn icons_are_hidden_in_both_layouts_and_nothing_else_is() {
+            let _desktop = desktop_lock();
+            for explorer in [FakeExplorer::classic(), FakeExplorer::raised()] {
+                let desktop = split(explorer.progman.0).unwrap();
+                let window = wallpaper();
+                place_behind_icons(window.0, desktop, &MONITOR).unwrap();
+                assert!(icons_visible());
+                for _ in 0..2 {
+                    set_icons_visible(false).unwrap();
+                    pump();
+                    assert!(!icons_visible());
+                    assert!(visible(explorer.icons), "it shows the menu of the empty desktop");
+                    assert!(is_behind_icons(window.0, desktop));
+                }
+                set_icons_visible(true).unwrap();
+                pump();
+                assert!(icons_visible());
+                if let Desktop::Split { icon_host, worker } = desktop {
+                    for window in [icon_host, worker] {
+                        // SAFETY: the windows belong to this thread.
+                        unsafe { DestroyWindow(window) }.unwrap();
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn without_explorer_there_are_no_icons_to_hide() {
+            let _desktop = desktop_lock();
+            let _lonely = TestWindow::new("Progman", "", FakeExplorer::AREA, WS_POPUP);
+            assert!(!icons_visible());
+            assert!(set_icons_visible(false).is_err());
+            set_icons_visible(true).unwrap();
+        }
+
+        #[test]
+        #[ignore = "hides the real desktop icons for a moment"]
+        fn reads_the_real_desktop_icons() {
+            let _desktop = desktop_lock();
+            assert!(!icons_switched_off() && icons_visible());
+            set_icons_visible(false).unwrap();
+            let hidden = wait_until(|| !icons_visible());
+            set_icons_visible(true).unwrap();
+            assert!(hidden && wait_until(icons_visible));
         }
 
         #[test]

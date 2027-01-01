@@ -105,7 +105,10 @@ export interface Settings {
   appearance: Appearance;
   autoLook: { enabled: boolean; rules: AutoLookRule[] };
   performance: { wallpaperFps: number; renderScale: number; pauseOnFullscreen: boolean; pauseOnBattery: boolean; pauseWhenCovered: boolean };
-  dock: { pinned: PinnedApp[]; hideTaskbar: boolean; autohide: boolean; showRunning: boolean };
+  /** `reserve` keeps maximized windows off the strip of the dock. Without meaning while the dock hides itself. */
+  dock: { pinned: PinnedApp[]; hideTaskbar: boolean; autohide: boolean; reserve: boolean; showRunning: boolean };
+  /** The icons of Windows. The files stay where they are. */
+  desktop: { hideIcons: boolean };
   clipboard: { maxEntries: number; retentionDays: number; excludedApps: string[]; skipSecrets: boolean; captureImages: boolean };
   focus: { workMin: number; breakMin: number; longBreakMin: number; rounds: number; sprintMin: number; sprintBreakMin: number; deepMin: number; sound: boolean };
   guard: { keywords: string[]; processes: string[]; action: GuardAction; graceSec: number; onlyDuringFocus: boolean };
@@ -173,6 +176,7 @@ export type CollectionName = keyof Collections;
 
 // Runtime state, not persisted ----------------------------------------------
 
+/** The work area is what is left for our own views: a dock that floats above other programs is taken off as well. */
 export interface MonitorInfo { index: number; name: string; x: number; y: number; width: number; height: number; scale: number; primary: boolean; workX: number; workY: number; workWidth: number; workHeight: number }
 export interface Env {
   platform: 'windows' | 'linux' | 'macos' | 'browser';
@@ -208,6 +212,8 @@ export interface CleanupResult { freedBytes: number; removed: number; skipped: n
 export interface DiskNode { name: string; path: string; bytes: number; files: number; isDir: boolean; children: DiskNode[] }
 export interface DiskProgress { job: string; files: number; bytes: number; current: string; done: boolean; error: string }
 export interface InstalledApp { id: string; name: string; publisher: string; version: string; bytes: number; installedAt: string; exe: string; system: boolean }
+/** Something on the desktop of the user. The name is the one Explorer shows. */
+export interface DesktopItem { path: string; name: string; kind: 'program' | 'folder' | 'file' }
 export interface BlockerState { active: string[]; needsApply: boolean }
 export interface TurboState { on: boolean; plan: string }
 export interface RestoreEntry { id: string; label: LocalText; detail: string; changedAt: number }
@@ -261,5 +267,5 @@ export interface Download {
   path: string; /** Code from `problems.ts` or a message of yt-dlp. */ error: string; startedAt: number;
 }
 
-export type FlyoutId = 'clipboard' | 'shelf' | 'mixer' | 'palette' | 'quick';
+export type FlyoutId = 'clipboard' | 'shelf' | 'mixer' | 'palette' | 'quick' | 'desktop';
 export type HubPage = 'looks' | 'wallpaper' | 'surface' | 'widgets' | 'companion' | 'dock' | 'focus' | 'notes' | 'board' | 'downloads' | 'capture' | 'cleanup' | 'disk' | 'apps' | 'blocker' | 'settings' | 'about';

@@ -1,5 +1,7 @@
 // Everything the palette can do besides starting programs.
 import ClipboardList from '@lucide/svelte/icons/clipboard-list';
+import Eye from '@lucide/svelte/icons/eye';
+import EyeOff from '@lucide/svelte/icons/eye-off';
 import Inbox from '@lucide/svelte/icons/inbox';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import MessageCircle from '@lucide/svelte/icons/message-circle';
@@ -46,6 +48,9 @@ const t = translator({
   shelf: ['Ablage öffnen', 'Open shelf'],
   mixer: ['Lautstärke regeln', 'Adjust volume'],
   quick: ['Schnelleinstellungen öffnen', 'Open quick settings'],
+  desktop: ['Desktop öffnen', 'Open desktop'],
+  iconsHide: ['Desktop-Symbole ausblenden', 'Hide desktop icons'],
+  iconsShow: ['Desktop-Symbole zeigen', 'Show desktop icons'],
   media: ['Musik anhalten oder fortsetzen', 'Pause or resume music'],
   mediaNext: ['Nächster Titel', 'Next track'],
   message: ['{name} öffnen', 'Open {name}'],
@@ -83,10 +88,11 @@ export function nextLook(looks: Look[], active: string | null): Look | undefined
 export function actions({ focus, turbo, looks }: ActionState): PaletteItem[] {
   const { settings } = app;
   const night = settings.nightLight.enabled;
-  const panel = (id: FlyoutId, glyph: Component, keywords: string) => action(id, t(id as 'clipboard' | 'shelf' | 'mixer' | 'quick'), glyph, () => {
+  const { hideIcons } = settings.desktop;
+  const panel = (id: FlyoutId, glyph: Component, keywords: string) => action(id, t(id as Exclude<FlyoutId, 'palette'>), glyph, () => {
     void call('flyout_toggle', { id });
     return 'stay';
-  }, { keywords, hotkey: settings.hotkeys[id] });
+  }, { keywords, hotkey: id === 'desktop' ? undefined : settings.hotkeys[id] });
   const next = nextLook(looks, settings.activeLook);
   return [
     ...(enabled('focus') ? focusActions(focus) : []),
@@ -94,6 +100,8 @@ export function actions({ focus, turbo, looks }: ActionState): PaletteItem[] {
     action('undo-look', t('undoLook'), Undo, () => call('undo_look'), { keywords: 'zurück rückgängig back', changesLook: true }),
     action('turbo', t(turbo?.on ? 'turboOff' : 'turboOn'), Zap, () => call('turbo_set', { on: !turbo?.on }), { detail: t('turboDetail'), keywords: 'game mode spielmodus leistung performance' }),
     action('night-light', t(night ? 'nightOff' : 'nightOn'), Moon, () => patch({ nightLight: { enabled: !night } }), { keywords: 'nachtlicht blaufilter night light blue filter' }),
+    ...(hideIcons ? [panel('desktop', LayoutGrid, 'symbole icons dateien files papierkorb recycle bin')] : []),
+    action('desktop-icons', t(hideIcons ? 'iconsShow' : 'iconsHide'), hideIcons ? Eye : EyeOff, () => patch({ desktop: { hideIcons: !hideIcons } }), { keywords: 'aufräumen verstecken tidy' }),
     ...(enabled('recorder') ? [action('record', t('record'), Video, () => call('open_recorder'), { keywords: 'aufnahme video screen capture recorder' })] : []),
     ...(enabled('widgets') ? [action('edit', t('edit'), LayoutGrid, () => call('set_edit_mode', { on: true }), { keywords: 'verschieben move add hinzufügen' })] : []),
     ...(enabled('clipboard') ? [panel('clipboard', ClipboardList, 'verlauf history einfügen paste')] : []),

@@ -63,6 +63,9 @@ pub fn apply(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
     if changed(&|o| hides_taskbar(o) != hides_taskbar(new)) {
         worker::queue(app, apply_taskbar);
     }
+    if changed(&|o| o.desktop.hide_icons != new.desktop.hide_icons) {
+        worker::queue(app, apply_icons);
+    }
     if changed(&|o| o.startup.autostart != new.startup.autostart) {
         worker::queue(app, apply_autostart);
     }
@@ -151,6 +154,27 @@ pub fn apply_taskbar(app: &AppHandle) {
     };
     report("taskbar", result);
     crate::dock::layout(app);
+}
+
+/// They come back while everything of ours is hidden.
+pub fn hides_icons(app: &AppHandle, settings: &Settings) -> bool {
+    settings.desktop.hide_icons && !lock(&app.state::<AppState>().runtime).hidden
+}
+
+pub fn apply_icons(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if !hides_icons(app, &state.settings()) {
+        return report("desktop icons", restore::undo(&state.journal, Change::DesktopIcons));
+    }
+    // Icons the user has switched off in Windows are hidden already and must not come back.
+    if noble_win::desktop::icons_visible() {
+        let result = restore::remember(&state.journal, Change::DesktopIcons, "", json!(true))
+            .and_then(|()| Ok(noble_win::desktop::set_icons_visible(false)?));
+        report("desktop icons", result);
+    }
+    if restore::is_changed(&state.journal, Change::DesktopIcons) {
+        crate::watchdog::start();
+    }
 }
 
 /// The user may have switched the app off in the Task Manager. Then our own switch follows.

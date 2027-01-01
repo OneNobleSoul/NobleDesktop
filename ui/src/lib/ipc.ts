@@ -4,7 +4,7 @@
 
 import type {
   AppearancePart, AppWindow, AudioState, BlockerState, BoardDoc, BoardImage, BoardInfo, CallState,
-  CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, DiskNode, DiskProgress,
+  CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, DesktopItem, DiskNode, DiskProgress,
   Download, DownloadInfo, DownloadQuality, DownloadTools, Env, FileHit, FileIndexState, FileKind,
   FlyoutId, FocusMode, FocusState, GuardWarning, HubPage, InstalledApp, Look, MediaState,
   NotificationState, Platform, PowerAction, QuickState, RadioKind, Rect, RestoreEntry, Settings,
@@ -68,6 +68,9 @@ export interface Commands {
   app_launch: [{ target: string }, void];
   /** Icon of an exe, lnk or shell target as PNG data URL. Empty string when there is none. */
   app_icon: [{ target: string }, string];
+  /** What lies on the desktop: folders, programs, files, each by name. At most 500. */
+  desktop_items: [None, DesktopItem[]];
+  recycle_bin_open: [None, void];
 
   // Audio and media
   audio_state: [None, AudioState];

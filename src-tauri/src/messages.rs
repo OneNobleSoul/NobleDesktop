@@ -15,7 +15,7 @@ use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::state::{lock, AppState, Unread};
 use crate::web::WEB;
-use crate::windows::enabled;
+use crate::windows::{enabled, opening};
 use crate::worker;
 
 const PREFIX: &str = "message-";
@@ -29,10 +29,20 @@ pub fn is_remote_window(label: &str) -> bool {
 }
 
 /// Base of a window with a remote page.
-pub fn remote_window<'a>(app: &'a AppHandle, label: &str, url: Url, profile: PathBuf) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+pub fn remote_window<'a>(
+    app: &'a AppHandle,
+    label: &str,
+    url: Url,
+    profile: PathBuf,
+    (width, height): (f64, f64),
+) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    /// The size is the one of the page, without the title bar of Windows.
+    const TITLE_BAR: f64 = 32.0;
+    let ((width, height), (x, y)) = opening(app, width, height + TITLE_BAR);
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .inner_size(width, height - TITLE_BAR)
         .min_inner_size(420.0, 480.0)
-        .center()
+        .position(x, y)
         .additional_browser_args(BROWSER_ARGS)
         .data_directory(profile)
         // The page brings its own drop area for files.
@@ -169,9 +179,8 @@ fn create(app: &AppHandle, service: &MessageService, visible: bool) -> Result<()
     let home = url.clone();
     let id = service.id.clone();
     let profile = app.state::<AppState>().paths.message_profile(&service.id);
-    let window = remote_window(app, &label(&service.id), url, profile)
+    let window = remote_window(app, &label(&service.id), url, profile, (1000.0, 720.0))
         .title(&service.name)
-        .inner_size(1000.0, 720.0)
         .visible(visible)
         .focused(visible)
         // Otherwise a new message could not make a sound.
