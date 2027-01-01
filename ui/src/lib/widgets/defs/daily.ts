@@ -116,7 +116,7 @@ export const dailyWidgets: WidgetDef[] = [
     size: { w: 192, h: 272 }, min: { w: 96, h: 96 }, max: { w: 560, h: 560 },
     config: [
       choice('style', { de: 'Form', en: 'Shape' }, [['glass', 'Glas', 'Glass'], ['drop', 'Tropfen', 'Drop']]),
-      choice('cup', { de: 'Größe deines Glases', en: 'Size of your glass' }, [['250', '250 ml', '250 ml'], ['200', '200 ml', '200 ml'], ['300', '300 ml', '300 ml'], ['500', '500 ml', '500 ml']]),
+      choice('cup', { de: 'Größe deines Glases', en: 'Size of your glass' }, [['250', '250 ml', '250 ml'], ['200', '200 ml', '200 ml'], ['300', '300 ml', '300 ml'], ['500', '500 ml', '500 ml'], ['1000', '1 Liter', '1 litre']]),
       toggle('litres', 'Menge in Litern', 'Amount in litres', true),
       surface,
     ],

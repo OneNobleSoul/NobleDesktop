@@ -6,6 +6,8 @@ import { addDays, isoDay, parseDay } from './calendar';
 /** Id of the habit behind the water widget. */
 export const WATER = 'water';
 export const WATER_GOAL = 8;
+/** Glasses a day to start with. They come to about two litres, however large the glass is. */
+export const glassesADay = (ml: number): number => Math.max(1, Math.round((WATER_GOAL * 250) / ml));
 /** Blue in every look, until the user picks another colour. */
 export const WATER_COLOR = '#6ba6f0';
 export const MAX_GOAL = 100;

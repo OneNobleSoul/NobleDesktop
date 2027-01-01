@@ -61,6 +61,22 @@ it('starts a new day at midnight without being touched', async () => {
   expect(document.querySelectorAll('li')[0]!.querySelectorAll('button:disabled')).toHaveLength(6);
 });
 
+it('starts with about two litres a day, also with a large glass', async () => {
+  backend.habits = [];
+  await show(Water, 'water', { cup: '1000' });
+  expect(text()).toContain('0 of 2 litres');
+  close?.();
+  await show(Water, 'water');
+  expect(text()).toContain('0 of 8');
+  expect(text()).toContain('0 of 2 litres');
+});
+
+it('counts litres in a goal of your own', async () => {
+  backend.habits = [habit({ id: 'water', title: 'Wasser', goal: 3, log: { '2026-12-31': 2 } })];
+  await show(Water, 'water', { cup: '1000' });
+  expect(text()).toContain('2 of 3 litres');
+});
+
 it('leaves water out of the habits when asked to', async () => {
   backend.habits = [habit({ id: 'water', title: 'Wasser' }), habit({ id: 'read', title: 'Lesen' })];
   await show(Habits, 'habits', { water: false });
