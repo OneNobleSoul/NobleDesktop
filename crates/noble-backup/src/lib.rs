@@ -9,16 +9,22 @@
 
 mod filter;
 mod finish;
+mod merge;
 mod model;
+mod names;
 mod read;
+mod swap;
+#[cfg(test)]
+mod testing;
 mod write;
 
-pub use finish::{drop_undo, finish, plan_undo, tidy, undo_info};
+pub use finish::{drop_undo, finish, forget, plan_undo, tidy, undo_info, Finished};
 pub use model::{
     BackupCreated, BackupNote, BackupPart, BackupPartInfo, BackupPreview, BackupProgress, BackupResult, BackupStage, BackupState,
     BackupUndo, Here, ImportMode, Job, NoteId, Source,
 };
 pub use read::Opened;
+pub use swap::rename;
 pub use write::{parts, write};
 
 /// Version of the file format. A higher number is refused.
@@ -27,6 +33,10 @@ pub const EXTENSION: &str = "zip";
 /// Fits on a stick with FAT32.
 pub const MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024 - 16 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 20_000;
+/// Of everything but pictures, videos and widgets.
+const MAX_TEXT_BYTES: u64 = 512 * 1024 * 1024;
+/// Entries of one list.
+const MAX_LIST: usize = 100_000;
 /// Days the state before an import is kept.
 pub const UNDO_DAYS: u64 = 30;
 

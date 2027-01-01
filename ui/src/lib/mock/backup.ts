@@ -20,18 +20,32 @@ const preview: BackupPreview = {
   parts: parts.map((p) => (p.id === 'notes' ? { ...p, items: 38, bytes: 96_000 } : p)),
   leftOut: [note('calendars', 2), note('mediaMissing', 1)],
   remarks: [
-    note('services', 1, 'Matrix (matrix.example.org)'), note('modulesOn', 2, 'messages', 'notifications'), note('turboApps', 2, 'discord.exe', 'steam.exe'),
-    note('guardCloses', 1), note('widgets', 2, 'Sanduhr 1.2', 'Gezeiten 0.4'), note('workspaces', 3, 'Coden', 'Schreiben', 'Pentest'), note('damaged', 1),
+    note('services', 1, 'Matrix (matrix.example.org)'), note('modulesOn', 2, 'messages', 'notifications'), note('weatherOn', 1), note('turboApps', 2, 'discord.exe', 'steam.exe'),
+    note('guardCloses', 1), note('secretsRecorded', 1), note('taskbarHidden', 1), note('widgets', 2, 'Sanduhr 1.2 (Mira)', 'Gezeiten 0.4'), note('workspaces', 3, 'Coden', 'Schreiben', 'Pentest'), note('damaged', 1),
   ],
 };
-const imported: BackupResult = { ok: true, undone: false, parts: preview.parts, notes: [note('paths', 4), note('kept', 3), note('monitors', 2), note('hotkeys', 1)] };
+/** As much as a backup can say, with names that are one long word. */
+const full: BackupPreview = {
+  ...preview,
+  parts: parts.map((p) => ({ ...p, items: p.id === 'settings' ? 1 : p.items * 1234, bytes: p.bytes * 9 })),
+  remarks: [
+    note('services', 31, ...Array.from({ length: 20 }, (_, i) => `Dienst${i + 1} (${'sehr-lang-'.repeat(4)}${i}.example.org)`)),
+    ...preview.remarks.slice(1), note('unknownParts', 2, 'recipes', 'timelines'),
+  ],
+};
+const imported: BackupResult = { ok: true, undone: false, pending: false, parts: preview.parts, notes: [note('paths', 4), note('kept', 3), note('monitors', 2), note('hotkeys', 1)] };
+const nothing: BackupResult = { ok: false, undone: false, pending: false, parts: [], notes: [] };
 const results: Record<string, BackupResult> = {
   result: imported,
-  failed: { ok: false, undone: false, parts: [], notes: [] },
-  undone: { ok: true, undone: true, parts: [], notes: [] },
+  failed: nothing,
+  pending: { ...nothing, pending: true },
+  undone: { ...imported, undone: true, notes: [] },
 };
 
-/** `?backup=result`, `failed` and `undone` are the state after the restart, with `damaged` no file can be opened. */
+/**
+ * `?backup=result`, `failed`, `pending` and `undone` are the state after the restart. With `damaged` no file
+ * can be opened, `full` shows a lot, `unsaved` refuses the restart and `offline` has no answer for the page.
+ */
 export function backupMock(
   emit: Emit,
   empty: boolean,
@@ -39,9 +53,10 @@ export function backupMock(
   | 'backup_state' | 'backup_create' | 'backup_open' | 'backup_import' | 'backup_close' | 'backup_cancel' | 'backup_undo' | 'backup_undo_delete'
 > {
   const mode = param('backup');
-  const undo = { importedAt: Date.now() - 60_000, bytes: 262 * MB };
+  const undo = { importedAt: Date.now() - 60_000, undone: mode === 'undone', bytes: 262 * MB };
   const state: BackupState = {
-    parts: empty ? parts.slice(0, 1) : parts, lastAt: empty ? 0 : Date.now() - 19 * 864e5, undo: mode === 'result' ? undo : null, result: results[mode] ?? null,
+    parts: empty ? parts.slice(0, 1) : mode === 'full' ? full.parts : parts, lastAt: empty ? 0 : Date.now() - 19 * 864e5,
+    undo: ['result', 'undone'].includes(mode) ? undo : null, result: results[mode] ?? null,
   };
   let isCancelled = false;
   let isOpen = false;
@@ -58,7 +73,10 @@ export function backupMock(
   const sum = (list: BackupPartInfo[]) => list.reduce((bytes, p) => bytes + p.bytes, 0);
 
   return {
-    backup_state: () => structuredClone(state),
+    backup_state: () => {
+      if (mode === 'offline') throw new Error('access denied');
+      return structuredClone(state);
+    },
     backup_create: async ({ parts: wanted }) => {
       if (!wanted.length) throw new Error('choose at least one part');
       const bytes = sum(state.parts.filter((p) => wanted.includes(p.id)));
@@ -70,20 +88,25 @@ export function backupMock(
       await work(['check'], sum(preview.parts));
       if (mode === 'damaged') throw new Error('the backup is damaged');
       isOpen = true;
-      return structuredClone(preview);
+      return structuredClone(mode === 'full' ? full : preview);
     },
     // The real app restarts here and shows the result afterwards.
     backup_import: async ({ parts: wanted }) => {
       if (!isOpen) throw new Error('no backup is open');
       const taken = preview.parts.filter((p) => wanted.includes(p.id));
       await work(['unpack'], sum(taken));
-      Object.assign(state, { undo: { ...undo, importedAt: Date.now() }, result: { ...imported, parts: taken } });
+      if (mode === 'unsaved') throw new Error('the hub has unsaved work');
+      Object.assign(state, { undo: { ...undo, importedAt: Date.now(), undone: false }, result: { ...imported, parts: taken } });
     },
-    backup_close: () => void (isOpen = false),
+    backup_close: () => {
+      isOpen = false;
+      if (state.result?.pending) state.result = null;
+    },
     backup_cancel: () => void (isCancelled = true),
     backup_undo: () => {
       if (!state.undo) throw new Error('there is nothing to undo');
-      Object.assign(state, { undo: null, result: results.undone });
+      const undone = !state.undo.undone;
+      Object.assign(state, { undo: { ...state.undo, importedAt: Date.now(), undone }, result: { ...imported, undone, notes: [] } });
     },
     backup_undo_delete: () => void (state.undo = null),
   };

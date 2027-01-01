@@ -98,12 +98,15 @@ pub struct BackupNote {
 }
 
 /// What an import or its undo has done.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupResult {
     /// False when nothing was changed.
     pub ok: bool,
+    /// An import was taken back.
     pub undone: bool,
+    /// The next start tries again, because a file was in use.
+    pub pending: bool,
     pub parts: Vec<BackupPartInfo>,
     pub notes: Vec<BackupNote>,
 }
@@ -113,6 +116,8 @@ pub struct BackupResult {
 #[serde(rename_all = "camelCase")]
 pub struct BackupUndo {
     pub imported_at: i64,
+    /// That import was taken back at that time, so this is the state from before that.
+    pub undone: bool,
     pub bytes: u64,
 }
 

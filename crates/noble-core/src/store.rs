@@ -203,21 +203,16 @@ impl SettingsStore {
     /// Reads `settings.json` in `dir`. Without a usable file the defaults apply.
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
         let path = dir.as_ref().join("settings.json");
-        let stored = read_json::<Map<String, Value>>(&path)?;
-        let mut settings = match &stored {
+        let settings = match read_json::<Map<String, Value>>(&path)? {
             None => Settings::default(),
-            Some(stored) => match serde_json::from_value(Value::Object(stored.clone())) {
-                Ok(settings) => settings,
-                Err(_) => {
+            Some(stored) => {
+                let (settings, complete) = settings_from(&stored, |_| {});
+                if !complete {
                     keep_original(&path)?;
-                    salvage(stored)
                 }
-            },
+                settings
+            }
         };
-        sanitize_settings(&mut settings);
-        if let Some(Value::Object(chosen)) = stored.as_ref().and_then(|stored| stored.get("hotkeys")) {
-            free_chosen_hotkeys(&mut settings.hotkeys, chosen);
-        }
         Ok(Self { path, settings })
     }
 
@@ -258,6 +253,20 @@ impl SettingsStore {
             ..Settings::default()
         })
     }
+}
+
+/// Settings from the fields of a file, and whether all of them could be used. `adjust` comes before the
+/// ranges are checked, which removes every path that is not a full one.
+pub fn settings_from(stored: &Map<String, Value>, adjust: impl FnOnce(&mut Settings)) -> (Settings, bool) {
+    let whole = serde_json::from_value(Value::Object(stored.clone())).ok();
+    let complete = whole.is_some();
+    let mut settings = whole.unwrap_or_else(|| salvage(stored));
+    adjust(&mut settings);
+    sanitize_settings(&mut settings);
+    if let Some(Value::Object(chosen)) = stored.get("hotkeys") {
+        free_chosen_hotkeys(&mut settings.hotkeys, chosen);
+    }
+    (settings, complete)
 }
 
 fn settings_value(settings: &Settings) -> Result<Value> {
@@ -969,6 +978,29 @@ mod tests {
         assert_eq!(s.appearance.widgets.len(), 1);
         assert_eq!((s.focus.work_min, s.focus.break_min, s.focus.rounds), (50, 5, 4));
         assert_eq!(read(&with_suffix(&path, "corrupt")), content.to_string(), "the original is kept");
+    }
+
+    #[test]
+    fn settings_can_be_adjusted_before_they_are_checked() {
+        let stored = json!({
+            "appearance": { "wallpaper": { "kind": "image", "path": "backup:media/a.png" } },
+            "hotkeys": { "mixer": "Ctrl+Alt+Space" },
+            "language": "xx",
+        });
+        let adjust = |settings: &mut Settings| {
+            assert_eq!(settings.appearance.wallpaper.path, "backup:media/a.png");
+            settings.appearance.wallpaper.path = r"C:\media\a.png".into();
+        };
+        let (settings, complete) = settings_from(stored.as_object().unwrap(), adjust);
+        assert!(!complete);
+        assert_eq!(settings.appearance.wallpaper.path, r"C:\media\a.png");
+        // The palette has the same combination by default, and the chosen one counts.
+        assert_eq!(
+            (settings.hotkeys["mixer"].as_str(), settings.hotkeys["palette"].as_str()),
+            ("Ctrl+Alt+Space", "")
+        );
+        let (settings, _) = settings_from(stored.as_object().unwrap(), |_| {});
+        assert_eq!(settings.appearance.wallpaper.path, "");
     }
 
     #[test]
