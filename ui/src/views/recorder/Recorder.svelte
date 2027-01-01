@@ -19,6 +19,7 @@
   import { call, isTauri } from '$lib/ipc';
   import { app, patch } from '$lib/state/app.svelte';
   import { translator } from '$lib/state/i18n.svelte';
+  import { live } from '$lib/tools/live';
   import { clockText } from './formats';
   import { RecorderSession } from './session.svelte';
 
@@ -51,6 +52,7 @@
     write: ['Die Datei ließ sich nicht schreiben. Prüfe den Speicherplatz.', 'The file could not be written. Check the free disk space.'],
     slow: ['Der Datenträger ist zu langsam für diese Aufnahme.', 'The disk is too slow for this recording.'],
     partial: ['Der Anfang ist gespeichert.', 'The beginning is saved.'],
+    discreet: ['Diskret ist an. Fenster von NobleDesktop fehlen in der Aufnahme.', 'Discreet mode is on. NobleDesktop windows are missing in the recording.'],
   });
 
   const session = new RecorderSession();
@@ -58,11 +60,13 @@
   const rates = $derived([...new Set([30, 60, options.fps])].sort((a, b) => a - b));
   const file = $derived(session.path.split(/[\\/]/).pop() ?? '');
   let asking = $state(false);
+  let isDiscreet = $state(false);
   let box = $state<HTMLElement>();
   let size = $state({ width: 0, height: 0 });
   let area = $state({ width: 0, height: 0 });
 
   $effect(() => () => session.destroy());
+  $effect(() => live('discreet', () => call('discreet_state'), ({ status }) => (isDiscreet = status === 'on' || status === 'partly')));
   $effect(() => {
     if (!box || !size.width || !area.width) return;
     const { left, top } = box.getBoundingClientRect();
@@ -139,6 +143,7 @@
           {@render closeButton()}
         {/if}
       </div>
+      {#if isDiscreet && ['idle', 'choosing', 'countdown'].includes(session.phase)}<small class="discreet">{t('discreet')}</small>{/if}
     </Glass>
   </div>
   <Toaster />
@@ -159,6 +164,7 @@
   .time { flex: 1; display: flex; align-items: baseline; gap: 10px; padding: 0 14px 0 6px; white-space: nowrap; }
   .time b { font: 650 24px/1 var(--font-display); font-variant-numeric: tabular-nums; pointer-events: none; }
   small { color: var(--muted); font-size: 13px; }
+  .discreet { display: block; width: 0; min-width: 100%; padding: 0 18px 12px; text-wrap: pretty; }
   .count { width: 44px; text-align: center; font: 700 34px/1 var(--font-display); color: var(--accent); animation: pop 0.5s var(--ease); }
   .file { display: grid; max-width: 230px; line-height: 1.3; }
   .file small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

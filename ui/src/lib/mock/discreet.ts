@@ -11,21 +11,26 @@ const screen = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.
 <rect y="676" width="1280" height="44" fill="#101426"/></svg>`)}`;
 
 /**
- * `?discreet=on`, `partly` and `unsupported` choose the status. With `call` an automatic call has
- * switched it on, `unproven` is an older version of Windows.
+ * `?discreet=on`, `partly`, `unsupported` and `remote` choose the status. With `call` an automatic call has
+ * switched it on, `unproven` is an older version of Windows, `loading` never answers and `error` fails.
  */
 export function discreetMock(emit: Emit, _empty: boolean): Handlers<'discreet_state' | 'discreet_set' | 'discreet_preview'> {
   const mode = param('discreet');
-  const status = ({ on: 'on', call: 'on', partly: 'partly', unsupported: 'unsupported' } as Record<string, DiscreetStatus>)[mode] ?? 'off';
+  const isRemote = mode === 'remote';
+  const status = ({ on: 'on', call: 'on', partly: 'partly', unsupported: 'unsupported', remote: 'unsupported' } as Record<string, DiscreetStatus>)[mode] ?? 'off';
   const isOn = status === 'on' || status === 'partly';
   let state: DiscreetState = {
-    status, reason: mode === 'call' ? 'call' : isOn ? 'manual' : null, app: mode === 'call' ? 'Discord' : '', hidden: status === 'partly' ? ['island'] : [],
+    status, reason: mode === 'call' ? 'call' : isOn ? 'manual' : null, app: mode === 'call' ? 'Discord' : '', hidden: status === 'partly' ? ['island', 'desk-1', 'desk-2'] : [],
     proven: mode !== 'unproven' && mode !== 'unsupported',
   };
   return {
-    discreet_state: () => structuredClone(state),
+    discreet_state: () => {
+      if (mode === 'loading') return new Promise<DiscreetState>(() => {});
+      if (mode === 'error') throw new Error('access denied');
+      return structuredClone(state);
+    },
     discreet_set: ({ on }) => {
-      if (on && state.status === 'unsupported') throw new Error('discreet mode needs Windows 10 version 2004');
+      if (on && state.status === 'unsupported') throw new Error(isRemote ? 'discreet mode does not work over Remote Desktop' : 'discreet mode needs Windows 10 version 2004');
       state = { ...state, status: on ? 'on' : 'off', reason: on ? 'manual' : null, app: '', hidden: [] };
       emit('discreet', state);
       return structuredClone(state);

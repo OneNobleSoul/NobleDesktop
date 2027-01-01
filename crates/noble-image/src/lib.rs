@@ -1,9 +1,10 @@
-//! Pictures of the mood boards: what a file is, cutting out the subject and enlarging it.
-//! Everything happens on this PC.
+//! Pictures of the mood boards: what a file is, cutting out the subject and enlarging it. And pictures of
+//! the screen in the size that is needed. Everything happens on this PC.
 
 mod cutout;
 mod enlarge;
 mod grid;
+mod screen;
 
 use std::io::Cursor;
 
@@ -12,6 +13,8 @@ use image::codecs::png::PngEncoder;
 use image::imageops::{self, FilterType};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Rgba, RgbaImage};
+
+pub use screen::{scale_for_reading, small_png};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ImageError {

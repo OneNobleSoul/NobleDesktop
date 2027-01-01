@@ -98,7 +98,8 @@ pub fn client_area(hwnd: isize) -> Option<(Rect, f64)> {
     imp::client_area(hwnd)
 }
 
-/// Decides whether the mouse reaches the window or what is behind it.
+/// Decides whether the mouse reaches the window or what is behind it. A window that is left out of captures
+/// stays that way.
 pub fn set_click_through(hwnd: isize, on: bool) -> Result<()> {
     imp::set_click_through(hwnd, on)
 }
@@ -176,10 +177,13 @@ mod imp {
 }
 
 #[cfg(windows)]
+pub(crate) use imp::{change_ex_style, make_opaque_layer};
+
+#[cfg(windows)]
 mod imp {
     use super::{Rect, Result};
     use crate::appwindows::{bring_to_front, ex_style, process_id, window};
-    use crate::WinError;
+    use crate::{screen, WinError};
     use std::iter::successors;
     use std::thread::sleep;
     use std::time::Duration;
@@ -327,10 +331,13 @@ mod imp {
     }
 
     pub fn set_click_through(hwnd: isize, on: bool) -> Result<()> {
-        change_ex_style(
-            window(hwnd)?,
-            |style| if on { style | CLICK_THROUGH } else { style & !CLICK_THROUGH },
-        )
+        // Where Windows only leaves out layered windows, the window has to stay one.
+        let keeps_layer = !on && !screen::is_hiding_proven() && screen::is_hidden_from_capture(hwnd);
+        change_ex_style(window(hwnd)?, |style| match on {
+            true => style | CLICK_THROUGH,
+            false if keeps_layer => style & !WS_EX_TRANSPARENT,
+            false => style & !CLICK_THROUGH,
+        })
     }
 
     pub fn taskbar_created_message() -> u32 {
@@ -489,7 +496,7 @@ mod imp {
 
     /// A layered child stays invisible until it has an opacity, so both belong together.
     /// Windows gives no error when asked for an opacity that was never set, so it is always set.
-    fn make_opaque_layer(window: HWND) -> Result<()> {
+    pub(crate) fn make_opaque_layer(window: HWND) -> Result<()> {
         change_ex_style(window, |style| style | WS_EX_LAYERED)?;
         // SAFETY: the function accepts any handle.
         unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA) }.map_err(WinError::api("SetLayeredWindowAttributes"))
@@ -504,7 +511,7 @@ mod imp {
         set_long(window, GWL_STYLE, change(style(window)).0 as isize)
     }
 
-    fn change_ex_style(window: HWND, change: impl FnOnce(WINDOW_EX_STYLE) -> WINDOW_EX_STYLE) -> Result<()> {
+    pub(crate) fn change_ex_style(window: HWND, change: impl FnOnce(WINDOW_EX_STYLE) -> WINDOW_EX_STYLE) -> Result<()> {
         set_long(window, GWL_EXSTYLE, change(ex_style(window)).0 as isize)
     }
 
