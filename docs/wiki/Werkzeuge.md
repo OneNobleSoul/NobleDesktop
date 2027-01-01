@@ -34,7 +34,8 @@ als **Zeilen**, **Tabelle** oder **Eine Zeile** kopieren. Das geht zehn Minuten 
   Einstellungen von Windows. Füge dort bei den Optionen der Sprache die Zeichenerkennung hinzu.
 - Mischst du Sprachen, hilft eine feste **Sprache** statt **Automatisch**. Die Wahl steht unter
   **Aufnahme und Ablage > Text vom Bildschirm**.
-- Die Erkennung macht Fehler, vor allem bei kleiner Schrift und in Tabellen. Lies Zahlen nach.
+- Die Erkennung macht Fehler, vor allem bei kleiner Schrift und in Tabellen. Eine kurze Zahl am Ende einer
+  Zeile kann ganz fehlen. Lies Zahlen nach.
 - Manche Programme verbergen ihre Fenster vor Bildschirmfotos. Aus ihnen geht es nicht.
 
 ## Zwischenablage

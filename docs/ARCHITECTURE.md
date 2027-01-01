@@ -60,7 +60,8 @@ Rules for the backend that are easy to break:
 - Never hold a lock of `AppState` across a call that touches one of our own windows. Windows asks
   the main thread, and the main thread may be waiting for that lock.
 - Explorer can restart at any time and takes its child windows along. `Desktop::health()` in
-  `services.rs` puts them back.
+  `services.rs` puts them back. Windows does not tell the window library about it, so `gone.rs` has to
+  free the name of the dead window first.
 - `windows::monitors()` is the area for our own windows, without the strip of a floating dock.
   Whatever other programs do is judged by `windows::system_monitors()`.
 - `windows::monitors()` reads the settings, so it panics before `AppState` exists. Code that runs earlier,
