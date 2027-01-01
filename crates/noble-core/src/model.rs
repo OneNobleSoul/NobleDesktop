@@ -178,7 +178,11 @@ str_enum!(
         /// Notifications of Windows in quick settings and island.
         Notifications,
         /// Downloads with yt-dlp.
-        Downloads
+        Downloads,
+        /// Appointments from calendars the user has added.
+        Calendar,
+        /// Programs and their windows, started together.
+        Workspaces
     }
 );
 
@@ -350,7 +354,7 @@ impl Default for DockStyle {
 #[serde(rename_all = "camelCase", default)]
 pub struct WidgetInstance {
     pub id: String,
-    /// Widget type from `ui/src/lib/widgets/registry.ts`.
+    /// Widget type from `ui/src/lib/widgets/registry.ts`, or `guest-<id>` for an installed one.
     pub kind: String,
     /// Index into the monitor list, primary is 0.
     pub monitor: u32,
@@ -455,7 +459,7 @@ impl Default for Performance {
 pub struct PinnedApp {
     pub id: String,
     pub name: String,
-    /// `.exe`, `.lnk` or `shell:AppsFolder\...`
+    /// `.exe`, `.lnk`, `shell:AppsFolder\...` or `workspace:<id>`
     pub target: String,
 }
 
@@ -465,6 +469,9 @@ pub struct DockSettings {
     pub pinned: Vec<PinnedApp>,
     pub hide_taskbar: bool,
     pub autohide: bool,
+    /// Maximized windows end at the dock. Otherwise it floats above them. Without meaning while
+    /// the dock hides itself.
+    pub reserve: bool,
     pub show_running: bool,
 }
 impl Default for DockSettings {
@@ -473,9 +480,17 @@ impl Default for DockSettings {
             pinned: vec![],
             hide_taskbar: false,
             autohide: false,
+            reserve: false,
             show_running: true,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DesktopSettings {
+    /// Hides the icons of Windows. The files stay where they are.
+    pub hide_icons: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -660,6 +675,8 @@ impl Default for RecorderSettings {
 pub struct StartupSettings {
     pub autostart: bool,
     pub start_hidden: bool,
+    /// Off by default: asks GitHub once a day for a new version.
+    pub check_updates: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -708,6 +725,77 @@ impl Default for DownloadSettings {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiscreetSettings {
+    /// Own windows are left out of screenshots and shared screens.
+    pub enabled: bool,
+    /// Turns on by itself while another program uses the microphone.
+    pub auto: bool,
+}
+
+/// What the discreet mode does right now. Not stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscreetState {
+    pub status: DiscreetStatus,
+    /// `Manual` wins over `Call`.
+    pub reason: Option<DiscreetReason>,
+    /// Program of the call, otherwise empty.
+    pub app: String,
+    /// Labels of the windows that stay hidden, because Windows would show them to others.
+    pub hidden: Vec<String>,
+    /// False before build 22621, where a window is left out only most of the time.
+    pub proven: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum DiscreetStatus {
+    #[default]
+    Off,
+    /// Every visible window of ours was read back as left out.
+    On,
+    Partly,
+    /// Windows before version 2004.
+    Unsupported,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DiscreetReason {
+    Manual,
+    Call,
+}
+
+/// PNG as data URL with its size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScreenPicture {
+    pub image: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScreenTextSettings {
+    /// Language tag such as `de-DE`. Empty takes the languages of Windows.
+    pub language: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CalendarSettings {
+    /// Minutes before an appointment, 0..=120. 0 reminds of none.
+    pub remind_min: u32,
+}
+
+impl Default for CalendarSettings {
+    fn default() -> Self {
+        Self { remind_min: 10 }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -721,6 +809,7 @@ pub struct Settings {
     pub auto_look: AutoLook,
     pub performance: Performance,
     pub dock: DockSettings,
+    pub desktop: DesktopSettings,
     pub clipboard: ClipboardSettings,
     pub focus: FocusSettings,
     pub guard: GuardSettings,
@@ -736,10 +825,13 @@ pub struct Settings {
     pub island: IslandSettings,
     pub files: FileSearchSettings,
     pub downloads: DownloadSettings,
+    pub discreet: DiscreetSettings,
+    pub screen_text: ScreenTextSettings,
+    pub calendar: CalendarSettings,
 }
 
 /// `Ctrl+Alt` is `AltGr`. Letters that write a character on a German keyboard (Q, E, M) stay free.
-pub const HOTKEY_ACTIONS: [(&str, &str); 9] = [
+pub const HOTKEY_ACTIONS: [(&str, &str); 11] = [
     ("palette", "Ctrl+Alt+Space"),
     ("clipboard", "Ctrl+Alt+V"),
     ("shelf", "Ctrl+Alt+S"),
@@ -749,6 +841,8 @@ pub const HOTKEY_ACTIONS: [(&str, &str); 9] = [
     ("focus", "Ctrl+Alt+F"),
     ("nextLook", "Ctrl+Alt+L"),
     ("hideAll", "Ctrl+Alt+H"),
+    ("discreet", "Ctrl+Alt+G"),
+    ("screenText", "Ctrl+Alt+X"),
 ];
 
 impl Default for Settings {
@@ -780,6 +874,8 @@ impl Default for Settings {
             Lyrics,
             Notifications,
             Downloads,
+            Calendar,
+            Workspaces,
         ]
         .into_iter()
         .map(|m| (m, !matches!(m, Guard | Messages | Lyrics | Notifications)))
@@ -800,6 +896,7 @@ impl Default for Settings {
             auto_look: AutoLook::default(),
             performance: Performance::default(),
             dock: DockSettings::default(),
+            desktop: DesktopSettings::default(),
             clipboard: ClipboardSettings::default(),
             focus: FocusSettings::default(),
             guard: GuardSettings::default(),
@@ -817,6 +914,9 @@ impl Default for Settings {
             island: IslandSettings::default(),
             files: FileSearchSettings::default(),
             downloads: DownloadSettings::default(),
+            discreet: DiscreetSettings::default(),
+            screen_text: ScreenTextSettings::default(),
+            calendar: CalendarSettings::default(),
         }
     }
 }

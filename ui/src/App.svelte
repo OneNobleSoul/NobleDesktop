@@ -1,6 +1,7 @@
 <script lang="ts">
   // One bundle serves every window. The window decides through `?view=`.
   import type { Component } from 'svelte';
+  import { logError } from '$lib/errors';
   import { isTauri } from '$lib/ipc';
   import { app, initApp } from '$lib/state/app.svelte';
   import { applyTheme } from '$lib/theme';
@@ -25,6 +26,8 @@
 
   const refuse = isTauri ? refuseDrop : undefined;
   const ready = Promise.all([loader(), initApp()]).then(([module]) => module.default);
+  // Shown below as well, so the browser does not count it as uncaught.
+  ready.catch(logError);
 
   $effect(() => {
     if (app.ready) applyTheme(app.settings.appearance);

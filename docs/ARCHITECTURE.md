@@ -7,11 +7,14 @@ NobleDesktop is a Tauri 2 app: a Rust backend and one Svelte 5 bundle that serve
 
 ```
 crates/noble-core   platform independent logic, tested on any system
+crates/noble-backup backups: writing, checking, putting in place at the next start, undoing
+crates/noble-hosts  small program with administrator rights that writes the block list
 crates/noble-image  pictures: format check, cutting out, enlarging
 crates/noble-win    Win32/WinRT calls, plus stubs so everything compiles elsewhere
 src-tauri           app shell: windows, commands, tray, hotkeys, command line
 ui                  Svelte UI. `?view=` selects the window
 looks               built-in looks as JSON, embedded at build time
+examples/widgets    a custom widget to start from
 ```
 
 ## Rules
@@ -24,10 +27,15 @@ looks               built-in looks as JSON, embedded at build time
 4. Before NobleDesktop changes something in Windows it records the old value in the
    restore journal. `restore_all` and the uninstaller put it back.
 5. Nothing leaves the PC except: weather requests to Open-Meteo and song data to lrclib.net (both
-   off by default), message services and web pages the user opens, downloads the user starts, and
-   links the user clicks. No telemetry, no account.
+   off by default), the question for a new version to api.github.com (the setup asks the user),
+   requests for the calendar links the user enters, message services and web pages the user opens,
+   downloads the user starts, and links the user clicks. No telemetry, no account.
 6. No third-party artwork. Wallpapers are shaders, companions and cursors are drawn in code.
 7. Colours come from the CSS variables in `theme.ts`, texts from `translator()` in German and English.
+8. Errors cross the contract as short English texts. `toast.svelte.ts` has the translations, and a new
+   error that users can see needs an entry there.
+9. The log and the problem report contain no titles, paths, addresses or texts of the user. `log!`
+   removes what looks like one, but callers leave it out themselves.
 
 ## Windows
 
@@ -37,9 +45,9 @@ looks               built-in looks as JSON, embedded at build time
 | `wallpaper-N` | wallpaper | child of the desktop, behind the icons, one per monitor |
 | `desk-N` | desk | bottom of the z-order, widgets, click-through outside of widgets |
 | `overlay-N` | overlay | topmost, effects and companion, click-through outside of the companion |
-| `dock` | dock | topmost, reserves a screen edge as app bar unless it hides itself |
+| `dock` | dock | topmost, floats above maximized windows. Reserves its edge as app bar only with `dock.reserve` |
 | `island` | island | topmost at the top centre of the main monitor, click-through outside of the capsule or panel |
-| `flyout` | flyout | clipboard, shelf, mixer, palette and quick settings, hides when it loses focus |
+| `flyout` | flyout | clipboard, shelf, mixer, palette, quick settings, copied text and the files of the desktop, hides when it loses focus |
 | `recorder` | recorder | small topmost bar while recording |
 | `message-ID` | remote page | WhatsApp, Telegram and so on. No access to any command |
 | `web` | remote page | pictures for the boards. Own profile, no access to any command |
@@ -47,11 +55,29 @@ looks               built-in looks as JSON, embedded at build time
 Rules for the backend that are easy to break:
 
 - `show()` and `hide()` of the window library write all styles anew. The layers would lose their
-  place in the desktop and appear in Alt+Tab. Use `windows::set_visible()` for them.
+  place in the desktop and appear in Alt+Tab. Use `windows::set_visible()`, for every window: it also
+  asks discreet mode first.
 - Never hold a lock of `AppState` across a call that touches one of our own windows. Windows asks
   the main thread, and the main thread may be waiting for that lock.
 - Explorer can restart at any time and takes its child windows along. `Desktop::health()` in
-  `services.rs` puts them back.
+  `services.rs` puts them back. Windows does not tell the window library about it, so `gone.rs` has to
+  free the name of the dead window first.
+- `windows::monitors()` is the area for our own windows, without the strip of a floating dock.
+  Whatever other programs do is judged by `windows::system_monitors()`.
+- `windows::monitors()` reads the settings, so it panics before `AppState` exists. Code that runs earlier,
+  such as the end of an import, may only use `windows::system_monitors()`.
+
+## Discreet mode
+
+Windows leaves our windows out of screenshots and shared screens (`discreet.rs`, `noble_win::screen`).
+`discreet::guard()` runs before a window appears, and a window that Windows refuses to leave out stays
+hidden. Twice a second `discreet::check()` looks for windows that came in another way.
+
+Tooltips, select lists and menus are windows that Windows draws for the page, so they would stay
+visible. `quiet.js` replaces them in our pages. Notifications go through `notify_private()`, which
+says nothing about the content while the mode is on. Lists in message services and custom widgets
+stay visible, and the settings say so. People next to the screen see everything, so the texts never
+call the mode protected or secure.
 
 ## Remote pages
 
@@ -60,6 +86,50 @@ windows are in no capability, get no events and no files from the scheme `media`
 
 The window `web` runs `src-tauri/src/web.js`, which offers a button on pictures and starts a normal
 download. `web.rs` checks the finished file (content, size, rate) before `boards::receive()` takes it.
+
+## Requests of the backend
+
+`noble_win::http` is the only place in the backend that talks to the network, for calendars and new
+versions. It uses WinHTTP with the certificates and the proxy of Windows, sends no cookies, follows
+redirects itself and never puts an address into an error, because a calendar link is like a password.
+
+- Calendars (`calendar.rs`): links and loaded appointments are encrypted with the account of the user
+  (`noble_win::secret`). Without a network the last state stays, with a note how old it is.
+  `noble-core/src/calendar` reads iCalendar files, including time zones and repeated appointments.
+- New versions (`update.rs`): a question to GitHub once a day if the user wants it, or on a click.
+  Nothing installs by itself. The setup needs a minisign signature for the key in
+  `src-tauri/update-key.pub` and stays locked between the check and the start. While that file is
+  empty the app only shows the page of the release. `app::ready_to_restart()` refuses while a recording
+  or a backup runs or something is not saved.
+
+## Custom widgets
+
+A widget of somebody else is a zip file with `widget.json` and a page. `noble-core/src/guests` checks
+and stores it, `guests/scheme.rs` serves it from `http://widget.w<slot>.localhost/<id>/`. The desk
+shows it in a frame:
+
+- Every slot is an origin of its own. For Tauri it is a foreign page, so it can call no command.
+- `sandbox`, a strict policy and the header `Connection-Allowlist` keep it off the network. Only
+  WebView2 152 and later knows the header, so custom widgets do not run on older versions.
+- It talks to the desk through `noble-1.js` and messages with checked sizes and names.
+- `flood.rs` stops a widget that asks for files without an end.
+
+`tools/guest-probe` is a widget that tries to get out. A test on Windows runs it with and without the
+header. The app may only claim that widgets reach nothing while that test passes.
+
+## Workspaces
+
+A workspace is a list of programs, folders and web pages with a place for each window
+(`noble-core/src/workspaces`, `workspaces/run.rs`). One that comes from a file goes through
+`from_outside()`: it has no hotkey and starts nothing until the user has seen every command line.
+
+## Backups
+
+A backup is one zip file, not encrypted, without calendar links, clipboard and sign-ins. Importing has
+two steps: the running app checks the file and unpacks it next to the data, and the next start calls
+`noble_backup::finish()` before `AppState::open()` reads anything. If the start is interrupted, the
+next one goes on or puts the old state back. The old state stays in `undo` for 30 days. Everything in a
+backup passes the same checks as a single file from somebody else.
 
 ## Helpers from outside
 
@@ -85,7 +155,13 @@ back to it when the file is damaged. Whoever deletes user data also renews the c
 | --- | --- |
 | `nobledesktop` | the app, one per user session |
 | `nobledesktop --watch <pid>` | runs while something in Windows is changed and restores it if the app dies |
-| `nobledesktop --write-hosts` | short elevated copy that only writes the block list |
+| `nobledesktop-hosts.exe` | short program with administrator rights that only writes the block list |
+
+`src-tauri/build.rs` builds the helper `nobledesktop-hosts.exe` and compiles its checksum into the app.
+The first time, the helper next to the app compares itself with the checksum and copies itself to
+`C:\Program Files\NobleDesktop`. From then on that copy runs, which no program of the user can exchange.
+Windows asks for every change. The helper treats its command line as hostile and only touches its own
+block in the hosts file.
 
 `--quit` and the installer end the app through a named event (`noble-win/src/instance.rs`) and wait
 until it has put everything back.

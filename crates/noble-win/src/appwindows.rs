@@ -3,10 +3,9 @@
 //! Window handles travel as `isize`, because the UI stores them as plain numbers. Every
 //! function checks a handle before it is used, since the window can be gone by then.
 
-use crate::monitors::Monitor;
-#[cfg(any(windows, test))]
-use crate::monitors::Rect;
+use crate::monitors::{Monitor, Rect};
 use crate::{Result, WinError};
+use noble_core::workspaces::WindowState;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -49,6 +48,21 @@ pub struct Foreground {
     pub pid: u32,
 }
 
+/// Where a window is and how it is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    pub state: WindowState,
+    /// The visible frame without its shadow. For a maximized or minimized window the place it goes back to.
+    pub rect: Rect,
+    /// Where it is on the screen now. Only differs from `rect` while it is maximized.
+    pub shown: Rect,
+    /// False without a border to drag.
+    pub resizable: bool,
+    /// Neither border nor title bar, such as a splash screen.
+    pub bare: bool,
+    pub pid: u32,
+}
+
 /// The windows Alt+Tab would show, front to back, without our own.
 pub fn list() -> Vec<AppWindow> {
     imp::list()
@@ -69,7 +83,7 @@ pub fn close(hwnd: isize) -> Result<()> {
     imp::close(hwnd)
 }
 
-/// The visible top edges of all app windows on a monitor, front to back.
+/// The visible top edges of all app windows inside of the work area, front to back.
 pub fn platforms(monitor: &Monitor) -> Vec<PlatformRect> {
     imp::platforms(monitor)
 }
@@ -117,6 +131,31 @@ pub fn paste_into(hwnd: isize) -> Result<()> {
     imp::paste_into(hwnd)
 }
 
+/// Where a window is now.
+pub fn placement(hwnd: isize) -> Result<Placement> {
+    imp::placement(hwnd)
+}
+
+/// Brings a window to the front and closer to where it belongs: first its visible frame to `rect`, and with the
+/// next call into `state`. Does not wait for the program, so look at [`placement`] a moment later and repeat it.
+/// On a monitor with another scale many programs change their size once more anyway. The window is not activated,
+/// unless Windows does it while maximizing. [`WinError::Denied`] for a window of an administrator.
+pub fn place(hwnd: isize, state: WindowState, rect: Rect) -> Result<()> {
+    imp::place(hwnd, state, rect)
+}
+
+/// Windows of Explorer with the folder each one shows, one line for each tab. Only folders on a drive.
+/// Asks Explorer, so it takes as long as Explorer does.
+pub fn shown_folders() -> Result<Vec<(isize, String)>> {
+    imp::shown_folders()
+}
+
+/// File name of the program whose window is in front at a place of the screen. `None` above the
+/// desktop, and for windows that let clicks through.
+pub fn program_at(x: i32, y: i32) -> Option<String> {
+    imp::program_at(x, y)
+}
+
 /// File name of a running program, for example `notepad.exe`.
 pub fn process_name(pid: u32) -> Option<String> {
     Some(process_exe(pid)?.file_name()?.to_string_lossy().into_owned())
@@ -125,6 +164,45 @@ pub fn process_name(pid: u32) -> Option<String> {
 /// Full path of a running program.
 pub fn process_exe(pid: u32) -> Option<PathBuf> {
     imp::process_exe(pid)
+}
+
+/// False for network folders and for places without a path, which Explorer names `::{20D04FE0-…}`.
+#[cfg(any(windows, test))]
+fn is_on_drive(folder: &str) -> bool {
+    folder.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) && folder.get(1..3) == Some(r":\")
+}
+
+/// Distance of the visible frame from the edges of the window, which also has an invisible border for
+/// the mouse.
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Margin {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[cfg(any(windows, test))]
+impl Margin {
+    fn between(window: Rect, frame: Rect) -> Self {
+        Self {
+            left: frame.x - window.x,
+            top: frame.y - window.y,
+            right: window.right() - frame.right(),
+            bottom: window.bottom() - frame.bottom(),
+        }
+    }
+
+    fn add_to(self, frame: Rect) -> Rect {
+        let (w, h) = (frame.w + self.left + self.right, frame.h + self.top + self.bottom);
+        Rect::new(frame.x - self.left, frame.y - self.top, w, h)
+    }
+
+    fn remove_from(self, window: Rect) -> Rect {
+        let (w, h) = (window.w - self.left - self.right, window.h - self.top - self.bottom);
+        Rect::new(window.x + self.left, window.y + self.top, w.max(0), h.max(0))
+    }
 }
 
 /// What the geometry below needs to know about a visible top-level window.
@@ -153,15 +231,15 @@ const GAP: i32 = 2;
 /// `surfaces` is ordered front to back.
 #[cfg(any(windows, test))]
 fn visible_top_edges(surfaces: &[Surface], monitor: &Monitor) -> Vec<PlatformRect> {
-    let screen = monitor.bounds();
+    let (screen, free) = (monitor.bounds(), monitor.work_area());
     let mut platforms = Vec::new();
     for (i, window) in surfaces.iter().enumerate() {
         let y = window.rect.y;
-        // At the very top of the monitor there is no room to stand.
-        if !window.app || y <= screen.y || y >= screen.bottom() {
+        // At the very top there is no room to stand.
+        if !window.app || y <= free.y || y >= free.bottom() {
             continue;
         }
-        let mut pieces = vec![(window.rect.x.max(screen.x), window.rect.right().min(screen.right()))];
+        let mut pieces = vec![(window.rect.x.max(free.x), window.rect.right().min(free.right()))];
         for front in surfaces[..i].iter().map(|s| s.rect).filter(|r| r.y <= y && y < r.bottom()) {
             pieces = pieces
                 .into_iter()
@@ -280,6 +358,8 @@ fn ctrl_chord(key: u16, held: &[u16]) -> Vec<(u16, bool)> {
     keys
 }
 
+#[cfg(all(windows, test))]
+pub(crate) use imp::explorer_windows;
 #[cfg(windows)]
 pub(crate) use imp::{bring_to_front, class_name, ex_style, focus_tray, process_id, window};
 
@@ -339,6 +419,22 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn placement(_: isize) -> Result<Placement> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn place(_: isize, _: WindowState, _: Rect) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn shown_folders() -> Result<Vec<(isize, String)>> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn program_at(_: i32, _: i32) -> Option<String> {
+        None
+    }
+
     pub fn process_exe(_: u32) -> Option<PathBuf> {
         None
     }
@@ -351,23 +447,32 @@ mod imp {
     use std::os::windows::ffi::OsStringExt;
     use std::thread::sleep;
     use std::time::{Duration, Instant};
-    use windows::core::{Owned, BOOL, PWSTR};
-    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
+    use windows::core::{Interface, Owned, BOOL, HSTRING, PWSTR};
+    use windows::Win32::Foundation::{COLORREF, ERROR_ACCESS_DENIED, HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER};
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
+    use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
         KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_B, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RMENU, VK_RSHIFT,
         VK_RWIN,
     };
+    use windows::Win32::UI::Shell::{Folder2, IShellFolderViewDual, IShellWindows, IWebBrowser2, PathCreateFromUrlW, ShellWindows};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, FindWindowExW, GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetLayeredWindowAttributes,
-        GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-        IsZoomed, PostMessageW, SetForegroundWindow, ShowWindowAsync, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, GW_OWNER,
-        LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, SW_MINIMIZE, SW_RESTORE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-        WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_THICKFRAME,
+        GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+        IsWindowVisible, IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindowAsync, WindowFromPoint, GA_ROOT,
+        GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HWND_NOTOPMOST, HWND_TOPMOST, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA,
+        LWA_COLORKEY, SET_WINDOW_POS_FLAGS, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, WINDOWPLACEMENT, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WM_CLOSE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT, WS_THICKFRAME,
     };
 
     /// Everything but Ctrl that changes the meaning of a key press.
@@ -505,6 +610,209 @@ mod imp {
         press_ctrl(vk::V)
     }
 
+    pub fn placement(hwnd: isize) -> Result<Placement> {
+        let window = app_window(hwnd)?;
+        let gone = || WinError::Invalid("the window no longer exists".into());
+        let state = state(window);
+        let shown = extended_frame(window).ok_or_else(gone)?;
+        let rect = match state {
+            WindowState::Normal => shown,
+            _ => normal_frame(window).ok_or_else(gone)?,
+        };
+        let style = style(window);
+        Ok(Placement {
+            state,
+            rect,
+            // A minimized window lies far away from every monitor.
+            shown: if state == WindowState::Minimized { rect } else { shown },
+            resizable: style.contains(WS_THICKFRAME),
+            bare: !style.contains(WS_THICKFRAME) && !style.contains(WS_CAPTION),
+            pid: process_id(window),
+        })
+    }
+
+    pub fn place(hwnd: isize, wanted: WindowState, rect: Rect) -> Result<()> {
+        let window = app_window(hwnd)?;
+        let now = state(window);
+        let is_there = match wanted {
+            WindowState::Normal => false,
+            WindowState::Maximized => now == wanted && monitor_of(window) == monitor_at(rect),
+            WindowState::Minimized => now == wanted,
+        };
+        if is_there {
+        } else if now == WindowState::Normal && wanted != now && is_at(window, rect) {
+            let how = if wanted == WindowState::Maximized {
+                SW_MAXIMIZE
+            } else {
+                SW_SHOWMINNOACTIVE
+            };
+            show_async(window, how)?;
+        } else {
+            // A maximized window would keep its size, and a minimized one its monitor.
+            if now != WindowState::Normal {
+                show_async(window, SW_SHOWNOACTIVATE)?;
+            }
+            set_pos(window, None, margin(window).add_to(rect), SWP_NOZORDER)?;
+        }
+        // Windows reserves the top for the program in front, but not when the window was topmost before.
+        if wanted != WindowState::Minimized && !ex_style(window).contains(WS_EX_TOPMOST) {
+            for order in [HWND_TOPMOST, HWND_NOTOPMOST] {
+                set_pos(window, Some(order), Rect::default(), SWP_NOMOVE | SWP_NOSIZE)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Only the corner counts, many programs have a smallest size.
+    fn is_at(window: HWND, rect: Rect) -> bool {
+        extended_frame(window).is_some_and(|now| now.x.abs_diff(rect.x) <= 2 && now.y.abs_diff(rect.y) <= 2)
+    }
+
+    /// Does not wait for the window, and does not activate it.
+    fn set_pos(window: HWND, order: Option<HWND>, rect: Rect, flags: SET_WINDOW_POS_FLAGS) -> Result<()> {
+        let flags = flags | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        // SAFETY: takes any handle and plain numbers.
+        unsafe { SetWindowPos(window, order, rect.x, rect.y, rect.w, rect.h, flags) }.map_err(refused("SetWindowPos"))
+    }
+
+    /// Tells a window of an administrator from other failures.
+    fn refused(what: &'static str) -> impl FnOnce(windows::core::Error) -> WinError {
+        move |error| {
+            if error.code() == ERROR_ACCESS_DENIED.to_hresult() {
+                WinError::Denied
+            } else {
+                WinError::api(what)(error)
+            }
+        }
+    }
+
+    fn state(window: HWND) -> WindowState {
+        // SAFETY: the function accepts any handle.
+        if is_minimized(window) {
+            WindowState::Minimized
+        } else if unsafe { IsZoomed(window) }.as_bool() {
+            WindowState::Maximized
+        } else {
+            WindowState::Normal
+        }
+    }
+
+    fn monitor_of(window: HWND) -> HMONITOR {
+        // SAFETY: the function accepts any handle. For a minimized window it takes the place it goes back to.
+        unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) }
+    }
+
+    fn monitor_at(rect: Rect) -> HMONITOR {
+        // SAFETY: the pointer is valid for the duration of the call.
+        unsafe { MonitorFromRect(&rect.into(), MONITOR_DEFAULTTONEAREST) }
+    }
+
+    /// The visible frame a maximized or minimized window goes back to.
+    fn normal_frame(window: HWND) -> Option<Rect> {
+        let mut info = WINDOWPLACEMENT {
+            length: size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the pointer is valid and `length` announces the size of the structure.
+        unsafe { GetWindowPlacement(window, &mut info) }.ok()?;
+        let mut monitor = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: as above.
+        unsafe { GetMonitorInfoW(monitor_of(window), &mut monitor) }.ok().ok()?;
+        // Windows counts these from the corner of the work area instead of the monitor.
+        let (work, screen) = (monitor.rcWork, monitor.rcMonitor);
+        let mut rect = Rect::from(info.rcNormalPosition);
+        rect.x = rect.x.saturating_add(work.left - screen.left);
+        rect.y = rect.y.saturating_add(work.top - screen.top);
+        Some(margin(window).remove_from(rect))
+    }
+
+    /// Measured for a normal window. The others have no border to measure, so theirs is calculated.
+    fn margin(window: HWND) -> Margin {
+        let mut rect = RECT::default();
+        // SAFETY: the pointer is valid for the duration of the call.
+        let outer = unsafe { GetWindowRect(window, &mut rect) };
+        if let (WindowState::Normal, Ok(()), Some(frame)) = (state(window), outer, extended_frame(window)) {
+            return Margin::between(rect.into(), frame);
+        }
+        if !style(window).contains(WS_THICKFRAME) {
+            return Margin::default();
+        }
+        // SAFETY: both functions take a handle or plain numbers.
+        let border = unsafe {
+            let dpi = GetDpiForWindow(window);
+            GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
+        };
+        // One pixel of it is the line that can be seen.
+        let side = (border - 1).max(0);
+        Margin {
+            left: side,
+            top: 0,
+            right: side,
+            bottom: side,
+        }
+    }
+
+    /// Every window Explorer knows, with the folder it shows. An error for one that was closed in the
+    /// meantime or has not opened its folder yet.
+    pub(crate) fn explorer_windows() -> Result<Vec<windows::core::Result<(isize, String)>>> {
+        let _com = crate::apps::Com::init();
+        // SAFETY: COM is initialised, the id is a static value.
+        let windows: IShellWindows =
+            unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER) }.map_err(WinError::api("ShellWindows"))?;
+        // SAFETY: as above.
+        let count = unsafe { windows.Count() }.map_err(WinError::api("IShellWindows"))?;
+        let describe = |index: i32| {
+            // SAFETY: the interfaces are valid, and their texts are freed by `BSTR`.
+            unsafe {
+                let window: IWebBrowser2 = windows.Item(&index.into())?.cast()?;
+                let view: IShellFolderViewDual = window.Document()?.cast()?;
+                let folder: Folder2 = view.Folder()?.cast()?;
+                let path = folder.Self_()?.Path()?.to_string();
+                // Special folders such as OneDrive may only have an address.
+                let path = if is_on_drive(&path) {
+                    path
+                } else {
+                    folder_from(&window.LocationURL()?.to_string())
+                };
+                Ok((window.HWND()?.0, path))
+            }
+        };
+        Ok((0..count).map(describe).collect())
+    }
+
+    /// The folder in an address such as `file:///C:/My%20Work`, empty for everything else.
+    pub(super) fn folder_from(address: &str) -> String {
+        let mut path = [0u16; 2_084];
+        let mut len = path.len() as u32;
+        // SAFETY: the address outlives the call, and `len` is the size of the buffer.
+        let result = unsafe { PathCreateFromUrlW(&HSTRING::from(address), PWSTR(path.as_mut_ptr()), &mut len, 0) };
+        result.map_or_else(|_| String::new(), |()| String::from_utf16_lossy(&path[..len as usize]))
+    }
+
+    pub fn shown_folders() -> Result<Vec<(isize, String)>> {
+        let windows = explorer_windows()?.into_iter().flatten();
+        Ok(windows.filter(|(_, folder)| is_on_drive(folder)).collect())
+    }
+
+    pub fn program_at(x: i32, y: i32) -> Option<String> {
+        let point = Rect::new(x, y, 1, 1);
+        // `WindowFromPoint` alone would skip a program that is blocked by its own dialog.
+        let window = top_level_windows()
+            .into_iter()
+            .find(|window| surface(*window).is_some_and(|s| s.rect.contains(&point)) && !is_hole(*window, x, y))?;
+        super::process_name(app_process(window))
+    }
+
+    /// True where a window with an opacity of its own for every pixel is see-through and lets clicks pass.
+    fn is_hole(window: HWND, x: i32, y: i32) -> bool {
+        // SAFETY: takes plain numbers, and `GetAncestor` accepts any handle.
+        let hit = || unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
+        alpha(window, ex_style(window)).is_none() && hit() != window
+    }
+
     pub fn process_exe(pid: u32) -> Option<PathBuf> {
         // SAFETY: opens a handle with the least possible rights, `Owned` closes it.
         let process = unsafe { Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?) };
@@ -600,10 +908,15 @@ mod imp {
     }
 
     fn is_maximized_with_frame(window: HWND) -> bool {
-        // SAFETY: both functions accept any handle.
-        let (zoomed, style) = unsafe { (IsZoomed(window).as_bool(), GetWindowLongPtrW(window, GWL_STYLE)) };
-        let style = WINDOW_STYLE(style as u32);
+        // SAFETY: the function accepts any handle.
+        let zoomed = unsafe { IsZoomed(window) }.as_bool();
+        let style = style(window);
         zoomed && (style.contains(WS_CAPTION) || style.contains(WS_THICKFRAME))
+    }
+
+    fn style(window: HWND) -> WINDOW_STYLE {
+        // SAFETY: the function accepts any handle.
+        WINDOW_STYLE(unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32)
     }
 
     /// Cloaked windows count as visible, but are not on the screen: suspended store apps and
@@ -699,9 +1012,7 @@ mod imp {
     /// Does not wait for the window, so a hung app cannot block us.
     fn show_async(window: HWND, how: windows::Win32::UI::WindowsAndMessaging::SHOW_WINDOW_CMD) -> Result<()> {
         // SAFETY: the function accepts any handle.
-        unsafe { ShowWindowAsync(window, how) }
-            .ok()
-            .map_err(WinError::api("ShowWindowAsync"))
+        unsafe { ShowWindowAsync(window, how) }.ok().map_err(refused("ShowWindowAsync"))
     }
 
     fn focused_window() -> HWND {
@@ -789,8 +1100,10 @@ mod imp {
         use super::*;
         use crate::monitors;
         use std::process::{Child, Command};
+        use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
         use windows::Win32::UI::WindowsAndMessaging::{
-            SetLayeredWindowAttributes, SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+            SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE,
+            SW_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
         };
 
         /// Another copy of the test program that only shows a window, see [`foreign_window`].
@@ -900,6 +1213,111 @@ mod imp {
             assert!(wait_until(|| app.title() == "Ctrl+V"), "{}", app.title());
         }
 
+        fn is_near(a: Rect, b: Rect) -> bool {
+            [(a.x, b.x), (a.y, b.y), (a.w, b.w), (a.h, b.h)]
+                .iter()
+                .all(|(a, b)| a.abs_diff(*b) <= 2)
+        }
+
+        /// Places the window the way the workspaces do, and returns where it is then.
+        fn bring(app: &OtherApp, wanted: WindowState, rect: Rect) -> Placement {
+            let arrived =
+                || placement(app.hwnd).is_ok_and(|now| now.state == wanted && (wanted != WindowState::Normal || is_near(now.rect, rect)));
+            let is_right = (0..4).any(|_| {
+                place(app.hwnd, wanted, rect).unwrap();
+                wait_until_or(Duration::from_millis(800), arrived)
+            });
+            let now = placement(app.hwnd).unwrap();
+            assert!(is_right, "{wanted:?} {rect:?}: {now:?}");
+            now
+        }
+
+        #[test]
+        fn a_window_goes_to_its_place() {
+            let _desktop = desktop_lock();
+            let app = OtherApp::start("Noble place");
+            let work = monitors::list()[0].work_area();
+            let half = bring(&app, WindowState::Normal, Rect::new(work.x, work.y, work.w / 2, work.h));
+            assert!(half.resizable && !half.bare);
+            assert_eq!((half.pid, half.shown), (app.process.id(), half.rect));
+
+            let corner = Rect::new(work.x + 40, work.y + 30, 400, 300);
+            for state in [WindowState::Maximized, WindowState::Minimized, WindowState::Maximized] {
+                let now = bring(&app, state, corner);
+                assert_eq!(now.shown.contains(&work), state == WindowState::Maximized, "{now:?}");
+            }
+            bring(&app, WindowState::Normal, corner);
+        }
+
+        #[test]
+        #[ignore = "Wine forgets the place behind a maximized window"]
+        fn the_place_behind_a_window_is_kept_on_real_windows() {
+            let _desktop = desktop_lock();
+            let app = OtherApp::start("Noble behind");
+            let work = monitors::list()[0].work_area();
+            let corner = Rect::new(work.x + 40, work.y + 30, 400, 300);
+            for state in [WindowState::Maximized, WindowState::Minimized] {
+                let now = bring(&app, state, corner);
+                assert!(is_near(now.rect, corner), "{state:?}: {now:?}");
+            }
+        }
+
+        #[test]
+        fn a_placed_window_comes_to_the_front() {
+            let _desktop = desktop_lock();
+            let app = OtherApp::start("Noble raise");
+            let area = Rect::new(80, 80, 420, 320);
+            let cover = TestWindow::new("NobleCover", "Cover", Rect::new(0, 0, 700, 600), WS_OVERLAPPEDWINDOW);
+            assert!(bring_to_front(cover.0));
+            place(app.hwnd, WindowState::Normal, area).unwrap();
+            let is_in_front = || {
+                pump();
+                let order = top_level_windows();
+                let position = |hwnd: isize| order.iter().position(|window| window.0 as isize == hwnd);
+                position(app.hwnd) < position(cover.id())
+            };
+            assert!(wait_until(is_in_front));
+            assert_eq!(focused_window(), cover.0, "the focus stays where it is");
+            assert!(wait_until(|| !ex_style(HWND(app.hwnd as *mut _)).contains(WS_EX_TOPMOST)));
+        }
+
+        #[test]
+        fn finds_the_program_at_a_place() {
+            let _desktop = desktop_lock();
+            let screen = monitors::list().remove(0);
+            let (x, y) = (screen.x + 200, screen.y + 200);
+            let own = process_name(std::process::id());
+            let raise = |window: &TestWindow| {
+                // SAFETY: the window exists.
+                unsafe { SetWindowPos(window.0, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) }.unwrap();
+            };
+            let window = TestWindow::new("NobleAt", "At", Rect::new(x - 50, y - 50, 100, 100), WS_POPUP);
+            raise(&window);
+            assert_eq!(program_at(x, y), own);
+            assert_eq!(program_at(screen.x - 30_000, y), None);
+
+            // A dialog blocks its window, which is then skipped by Windows, but not by us.
+            // SAFETY: the window exists.
+            let _ = unsafe { EnableWindow(window.0, false) };
+            assert_eq!(program_at(x, y), own);
+            // SAFETY: as above.
+            let _ = unsafe { ShowWindow(window.0, SW_HIDE) };
+            let below = program_at(x, y);
+            let through = TestWindow::create(
+                "NobleAt",
+                "Through",
+                screen.bounds(),
+                WS_POPUP,
+                WS_EX_LAYERED | WS_EX_TRANSPARENT,
+                None,
+            );
+            // SAFETY: as above.
+            unsafe { SetLayeredWindowAttributes(through.0, COLORREF(0), 255, LWA_ALPHA) }.unwrap();
+            through.show();
+            raise(&through);
+            assert_eq!(program_at(x, y), below, "clicks go through this one");
+        }
+
         #[test]
         fn alt_tab_rules() {
             let _desktop = desktop_lock();
@@ -938,6 +1356,8 @@ mod imp {
                 assert!(close(hwnd).is_err());
                 assert!(paste_into(hwnd).is_err());
                 assert!(send_ctrl_w(hwnd, "").is_err());
+                assert!(placement(hwnd).is_err());
+                assert!(place(hwnd, WindowState::Normal, Rect::new(0, 0, 300, 200)).is_err());
             }
         }
 
@@ -990,6 +1410,15 @@ mod imp {
             pump();
             assert!(is_covered(&screen));
             assert!(!is_fullscreen(&screen));
+
+            // Players take the frame away. Then the same size is fullscreen.
+            // SAFETY: the window belongs to this thread.
+            unsafe {
+                let style = GetWindowLongPtrW(window.0, GWL_STYLE);
+                SetWindowLongPtrW(window.0, GWL_STYLE, style & !((WS_CAPTION | WS_THICKFRAME).0 as isize));
+                assert!(IsZoomed(window.0).as_bool());
+            }
+            assert!(!is_maximized_with_frame(window.0));
         }
 
         #[test]
@@ -1191,6 +1620,38 @@ mod tests {
     }
 
     #[test]
+    fn only_folders_on_a_drive_count() {
+        for folder in [r"C:\", r"d:\Übung 100%\a#b"] {
+            assert!(is_on_drive(folder), "{folder}");
+        }
+        for other in ["", "C", "C:", r"Ü:\", r"\\server\share", "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"] {
+            assert!(!is_on_drive(other), "{other}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_can_come_from_its_address() {
+        for (address, folder) in [
+            ("file:///C:/My%20Work/a%23b", r"C:\My Work\a#b"),
+            ("file:///D:/%DCbung%20100%25", r"D:\Übung 100%"),
+            ("", ""),
+        ] {
+            assert_eq!(imp::folder_from(address), folder, "{address}");
+        }
+    }
+
+    #[test]
+    fn the_invisible_border_is_added_and_removed() {
+        // Measured on Windows with 100 %.
+        let (window, frame) = (Rect::new(93, 100, 814, 607), Rect::new(100, 100, 800, 600));
+        let margin = Margin::between(window, frame);
+        assert_eq!((margin.add_to(frame), margin.remove_from(window)), (window, frame));
+        assert_eq!(Margin::default().add_to(frame), frame);
+        assert_eq!(margin.remove_from(Rect::new(0, 0, 3, 3)).w, 0);
+    }
+
+    #[test]
     fn a_free_window_is_one_platform() {
         let platforms = visible_top_edges(&[surface(1, Rect::new(100, 200, 800, 300))], &screen());
         assert_eq!(
@@ -1239,6 +1700,27 @@ mod tests {
         };
         let behind = surface(2, Rect::new(100, 1050, 800, 300));
         assert!(visible_top_edges(&[taskbar, behind], &screen()).is_empty());
+    }
+
+    #[test]
+    fn nothing_stands_on_the_edge_of_the_dock() {
+        let left = Monitor {
+            work_x: 76,
+            work_width: 1844,
+            ..screen()
+        };
+        assert_eq!(
+            spans(&visible_top_edges(&[surface(1, Rect::new(0, 200, 500, 300))], &left), 1),
+            [(76.0, 424.0)]
+        );
+        let top = Monitor {
+            work_y: 76,
+            work_height: 1004,
+            ..screen()
+        };
+        for y in [40, 76] {
+            assert!(visible_top_edges(&[surface(1, Rect::new(100, y, 500, 300))], &top).is_empty());
+        }
     }
 
     #[test]

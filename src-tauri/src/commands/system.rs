@@ -3,13 +3,12 @@ use noble_core::model::FocusMode;
 use noble_win::audio::AudioState;
 use noble_win::media::MediaState;
 use noble_win::stats::{Sampler, SystemStats};
-use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use super::blocking;
 use crate::actions::{self, TurboState};
+use crate::blocker::{self, BlockerState};
 use crate::error::Result;
-use crate::restore::{self, Change};
 use crate::services;
 use crate::state::{lock, now_ms, AppState};
 
@@ -81,61 +80,14 @@ pub async fn guard_dismiss(app: AppHandle, state: State<'_, AppState>, minutes: 
     Ok(())
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BlockerState {
-    active: Vec<String>,
-    needs_apply: bool,
-}
-
-fn blocker(state: &AppState) -> Result<BlockerState> {
-    let active = noble_win::elevated::blocked_domains()?;
-    let mut wanted: Vec<String> = state
-        .settings()
-        .blocker
-        .domains
-        .iter()
-        .filter_map(|d| noble_core::hosts::validate_domain(d).ok())
-        .collect();
-    let mut current = active.clone();
-    wanted.sort_unstable();
-    wanted.dedup();
-    current.sort_unstable();
-    Ok(BlockerState {
-        active,
-        needs_apply: wanted != current,
-    })
-}
-
 #[tauri::command]
-pub async fn blocker_state(state: State<'_, AppState>) -> Result<BlockerState> {
-    blocker(&state)
+pub async fn blocker_state(app: AppHandle) -> Result<BlockerState> {
+    blocking(move || blocker::state(&app)).await
 }
 
 #[tauri::command]
 pub async fn blocker_apply(app: AppHandle, domains: Vec<String>) -> Result<BlockerState> {
-    blocking(move || {
-        use tauri::Manager;
-        let state = app.state::<AppState>();
-        if domains.is_empty() {
-            restore::undo(&state.journal, Change::Hosts)?;
-            // Entries from an older installation are not in the journal.
-            if !noble_win::elevated::blocked_domains()?.is_empty() {
-                noble_win::elevated::apply_hosts(&[])?;
-            }
-        } else {
-            let first = !restore::is_changed(&state.journal, Change::Hosts);
-            restore::remember(&state.journal, Change::Hosts, "", serde_json::Value::Null)?;
-            if let Err(error) = noble_win::elevated::apply_hosts(&domains) {
-                if first {
-                    lock(&state.journal).forget(Change::Hosts.id())?;
-                }
-                return Err(error.into());
-            }
-        }
-        blocker(&state)
-    })
-    .await
+    blocking(move || blocker::apply(&app, &domains)).await
 }
 
 #[tauri::command]

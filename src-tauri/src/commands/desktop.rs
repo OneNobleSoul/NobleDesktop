@@ -1,14 +1,16 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use noble_core::workspaces;
 use noble_win::apps::StartApp;
 use noble_win::appwindows::AppWindow;
+use noble_win::desktop_items::DesktopItem;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use super::{blocking, data_url};
 use crate::error::Result;
 use crate::state::{lock, AppState, HitRect};
-use crate::{dock, island, tray, windows};
+use crate::{actions, dock, island, tray, windows};
 
 #[tauri::command]
 pub async fn windows_list() -> Result<Vec<AppWindow>> {
@@ -36,14 +38,20 @@ pub async fn apps_list() -> Result<Vec<StartApp>> {
 }
 
 #[tauri::command]
-pub async fn app_launch(target: String) -> Result<()> {
+pub async fn app_launch(app: AppHandle, target: String) -> Result<()> {
+    if let Some(id) = workspaces::id_of(&target) {
+        // The dock cannot show errors.
+        actions::start_workspace(&app, id);
+        return Ok(());
+    }
     blocking(move || Ok(noble_win::apps::launch(&target)?)).await
 }
 
-/// The dock draws icons at up to 80 px and grows them, so 128 px stays sharp.
+/// The dock draws icons at up to 80 px and grows them, so 128 px stays sharp. The UI has an own
+/// picture for workspaces.
 #[tauri::command]
 pub async fn app_icon(target: String) -> Result<String> {
-    if target.is_empty() || (!target.starts_with("shell:") && !Path::new(&target).exists()) {
+    if target.is_empty() || workspaces::id_of(&target).is_some() || (!target.starts_with("shell:") && !Path::new(&target).exists()) {
         return Ok(String::new());
     }
     blocking(move || {
@@ -52,6 +60,16 @@ pub async fn app_icon(target: String) -> Result<String> {
             .unwrap_or_default())
     })
     .await
+}
+
+#[tauri::command]
+pub async fn desktop_items() -> Result<Vec<DesktopItem>> {
+    blocking(|| Ok(noble_win::desktop_items::list()?)).await
+}
+
+#[tauri::command]
+pub async fn recycle_bin_open() -> Result<()> {
+    blocking(|| Ok(noble_win::apps::open_recycle_bin()?)).await
 }
 
 #[tauri::command]

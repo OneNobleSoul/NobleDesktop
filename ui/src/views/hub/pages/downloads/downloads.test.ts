@@ -205,7 +205,7 @@ it('offers what was interrupted once more', async () => {
   const row = mount(Row, { target: document.body, props: { item: download('1', 'failed', 'interrupted') } });
   const { textContent } = document.querySelector('li')!;
   expect(textContent).toContain('Unterbrochen');
-  expect(textContent).toContain('Nochmal versuchen');
+  expect(textContent).toContain('Noch einmal');
   expect(textContent).not.toContain('yt-dlp meldet');
   await unmount(row);
 });

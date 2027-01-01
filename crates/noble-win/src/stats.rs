@@ -519,7 +519,8 @@ mod tests {
             assert!(address.ip.parse::<std::net::IpAddr>().is_ok_and(|ip| !ip.is_loopback()));
         }
 
-        // Too soon for new rates, so the old ones stay.
+        // Too soon for new rates, so the old ones stay. Reading the disks may have taken longer than that.
+        sampler.last_rates = Instant::now();
         assert_eq!(sampler.sample().cpu, stats.cpu);
     }
 }

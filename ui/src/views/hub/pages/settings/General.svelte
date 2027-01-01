@@ -12,6 +12,8 @@
     startup: ['Start', 'Startup'],
     autostart: ['Mit Windows starten', 'Start with Windows'], autostartHint: ['Nur dann sind dein Look und deine Tastenkürzel nach dem Anmelden sofort da.', 'Only then are your look and hotkeys ready right after signing in.'],
     hidden: ['Dieses Fenster beim Start nicht zeigen', 'Do not show this window at startup'], hiddenHint: ['Du findest es im Infobereich neben der Uhr.', 'You find it in the notification area next to the clock.'],
+    updates: ['Nach Updates suchen', 'Check for updates'],
+    updatesHint: ['Fragt einmal am Tag bei GitHub nach, ob es eine neue Version gibt, und installiert nichts von allein.', 'Asks GitHub once a day whether there is a new version, and installs nothing by itself.'],
     weather: ['Ort und Wetter', 'Place and weather'], weatherHint: ['Der Ort bestimmt das Wetter und wann das Nachtlicht bei Sonnenuntergang angeht.', 'The place decides the weather and when the night light switches on at sunset.'],
     load: ['Wetter laden', 'Load weather'], loadHint: ['Schickt den Ort auf etwa einen Kilometer gerundet an Open-Meteo. Ohne Wetter bleibt alles auf deinem PC.', 'Sends the place, rounded to about one kilometre, to Open-Meteo. Without weather everything stays on your PC.'],
     unit: ['Einheit', 'Unit'],
@@ -29,6 +31,7 @@
   <div>
     <Field label={t('autostart')} hint={t('autostartHint')}><Toggle checked={s.startup.autostart} label={t('autostart')} onchange={(autostart) => patch({ startup: { autostart } })} /></Field>
     <Field label={t('hidden')} hint={t('hiddenHint')}><Toggle checked={s.startup.startHidden} label={t('hidden')} onchange={(startHidden) => patch({ startup: { startHidden } })} /></Field>
+    <Field label={t('updates')} hint={t('updatesHint')}><Toggle checked={s.startup.checkUpdates} label={t('updates')} onchange={(checkUpdates) => patch({ startup: { checkUpdates } })} /></Field>
   </div>
 </Section>
 

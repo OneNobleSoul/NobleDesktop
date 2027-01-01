@@ -7,16 +7,16 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use noble_core::model::{MessageService, ModuleId};
-use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
+use noble_core::model::{MessageService, ModuleId, Settings};
+use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindow, WindowEvent};
 
 use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::state::{lock, AppState, Unread};
 use crate::web::WEB;
-use crate::windows::enabled;
-use crate::worker;
+use crate::windows::{bring_to_front, enabled, opening};
+use crate::{crashes, discreet, worker};
 
 const PREFIX: &str = "message-";
 
@@ -28,21 +28,36 @@ pub fn is_remote_window(label: &str) -> bool {
     label.starts_with(PREFIX) || label == WEB
 }
 
-/// Base of a window with a remote page.
-pub fn remote_window<'a>(app: &'a AppHandle, label: &str, url: Url, profile: PathBuf) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+/// Base of a window with a remote page. It starts hidden, [`bring_to_front`] shows it.
+pub fn remote_window<'a>(
+    app: &'a AppHandle,
+    label: &str,
+    url: Url,
+    profile: PathBuf,
+    (width, height): (f64, f64),
+) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    /// The size is the one of the page, without the title bar of Windows.
+    const TITLE_BAR: f64 = 32.0;
+    let ((width, height), (x, y)) = opening(app, width, height + TITLE_BAR);
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .inner_size(width, height - TITLE_BAR)
         .min_inner_size(420.0, 480.0)
-        .center()
+        .position(x, y)
         .additional_browser_args(BROWSER_ARGS)
         .data_directory(profile)
+        .visible(false)
+        .focused(false)
         // The page brings its own drop area for files.
         .disable_drag_drop_handler()
 }
 
-pub fn bring_to_front(window: &WebviewWindow) -> tauri::Result<()> {
-    window.show()?;
-    window.unminimize()?;
-    window.set_focus()
+/// What the log calls a service. The names and ids of own ones are nobody's business.
+fn log_name(id: &str) -> String {
+    if Settings::default().messages.iter().any(|service| service.id == id) {
+        id.to_owned()
+    } else {
+        "own service".into()
+    }
 }
 
 /// Closes windows of removed services and opens known ones in the background, so that
@@ -77,8 +92,8 @@ pub fn reconcile(app: &AppHandle) {
         for service in &services {
             let known = state.paths.message_profile(&service.id).exists();
             if known && app.get_webview_window(&label(&service.id)).is_none() {
-                if let Err(error) = create(app, service, false) {
-                    log!("{}: {error}", service.name);
+                if let Err(error) = create(app, service) {
+                    log!("messages, {}: {error}", log_name(&service.id));
                 }
             }
         }
@@ -94,9 +109,13 @@ const REMOVED: &str = "removed";
 pub fn forget(app: &AppHandle, ids: Vec<String>) {
     worker::queue(app, move |app| {
         let paths = &app.state::<AppState>().paths;
-        for profile in ids.iter().map(|id| paths.message_profile(id)).filter(|p| p.exists()) {
+        for id in &ids {
+            let profile = paths.message_profile(id);
+            if !profile.exists() {
+                continue;
+            }
             if let Err(error) = std::fs::write(profile.with_extension(REMOVED), []) {
-                log!("{}: {error}", profile.display());
+                log!("messages, {}: the profile stays: {error}", log_name(id));
             }
         }
         delete_marked(app);
@@ -147,18 +166,18 @@ pub fn open(app: &AppHandle, id: &str) -> Result<()> {
         .find(|s| s.id == id && s.enabled)
         .ok_or_else(|| AppError::msg("unknown message service"))?;
     worker::queue(app, move |app| {
-        let result = match app.get_webview_window(&label(&service.id)) {
-            Some(window) => bring_to_front(&window).map_err(AppError::from),
-            None => create(app, &service, true),
+        let window = match app.get_webview_window(&label(&service.id)) {
+            Some(window) => Ok(window),
+            None => create(app, &service),
         };
-        if let Err(error) = result {
-            log!("{}: {error}", service.name);
+        if let Err(error) = window.and_then(|window| bring_to_front(&window)) {
+            log!("messages, {}: {error}", log_name(&service.id));
         }
     });
     Ok(())
 }
 
-fn create(app: &AppHandle, service: &MessageService, visible: bool) -> Result<()> {
+fn create(app: &AppHandle, service: &MessageService) -> Result<WebviewWindow> {
     let url: Url = service
         .url
         .parse()
@@ -167,13 +186,10 @@ fn create(app: &AppHandle, service: &MessageService, visible: bool) -> Result<()
         return Err(AppError::msg("message services need https"));
     }
     let home = url.clone();
-    let id = service.id.clone();
+    let (id, name) = (service.id.clone(), service.name.clone());
     let profile = app.state::<AppState>().paths.message_profile(&service.id);
-    let window = remote_window(app, &label(&service.id), url, profile)
+    let window = remote_window(app, &label(&service.id), url, profile, (1000.0, 720.0))
         .title(&service.name)
-        .inner_size(1000.0, 720.0)
-        .visible(visible)
-        .focused(visible)
         // Otherwise a new message could not make a sound.
         .additional_browser_args(&format!("{BROWSER_ARGS} --autoplay-policy=no-user-gesture-required"))
         .on_navigation(move |target| {
@@ -187,11 +203,18 @@ fn create(app: &AppHandle, service: &MessageService, visible: bool) -> Result<()
             open_outside(&target);
             NewWindowResponse::Deny
         })
+        .on_page_load(|window, page| {
+            if page.event() == PageLoadEvent::Finished {
+                discreet::page_loaded(&window);
+            }
+        })
         .on_document_title_changed(move |window, title| {
-            let _ = window.set_title(&title);
+            // May hold the name of a chat.
+            discreet::set_title(&window, &title, &name);
             count_unread(window.app_handle(), &id, unread_in_title(&title));
         })
         .build()?;
+    crashes::watch(&window);
     let hide = window.clone();
     window.on_window_event(move |event| {
         // Closing only hides, otherwise no new messages could be counted.
@@ -200,7 +223,7 @@ fn create(app: &AppHandle, service: &MessageService, visible: bool) -> Result<()
             let _ = hide.hide();
         }
     });
-    Ok(())
+    Ok(window)
 }
 
 /// Links in chats belong into the normal browser.
@@ -303,6 +326,13 @@ mod tests {
         assert_eq!(unread_in_title("WhatsApp"), 0);
         assert_eq!(unread_in_title("(new) x"), 0);
         assert_eq!(unread_in_title("(3"), 0);
+    }
+
+    #[test]
+    fn the_log_knows_no_own_services() {
+        assert_eq!(log_name("whatsapp"), "whatsapp");
+        assert_eq!(log_name("chat-with-somebody"), "own service");
+        assert_eq!(log_name(""), "own service");
     }
 
     #[test]

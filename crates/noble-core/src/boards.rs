@@ -23,13 +23,13 @@ use crate::{CoreError, Result};
 
 /// Enough for a photo of a good camera.
 pub const MAX_PICTURE_BYTES: usize = 40 * 1024 * 1024;
-const MAX_PICTURES: usize = 10_000;
-const MAX_BOARDS: usize = 200;
+pub const MAX_PICTURES: usize = 10_000;
+pub const MAX_BOARDS: usize = 200;
 const MAX_ITEMS: usize = 5_000;
-const MAX_BOARD_BYTES: usize = 24 * 1024 * 1024;
+pub const MAX_BOARD_BYTES: usize = 24 * 1024 * 1024;
 const MAX_NAME: usize = 80;
 const MAX_PREVIEW: usize = 200 * 1024;
-const MAX_INBOX: usize = 200;
+pub const MAX_INBOX: usize = 200;
 /// Room for everything that waits. Pages can fill the inbox without a click.
 const MAX_INBOX_BYTES: u64 = 1024 * 1024 * 1024;
 const ZOOM: std::ops::RangeInclusive<f64> = 0.05..=8.0;
@@ -81,6 +81,25 @@ pub struct BoardDoc {
     pub view: BoardView,
     /// Back to front. The UI owns their meaning, see `BoardItem` in `types.ts`.
     pub items: Vec<Value>,
+}
+
+impl BoardDoc {
+    /// What [`BoardStore::save`] accepts, with name, preview and view in order. Also for boards from
+    /// other people.
+    pub fn checked(mut self) -> Result<Self> {
+        check_items(&self.items)?;
+        self.info.name = clean_name(&self.info.name);
+        if !is_preview(&self.info.preview) {
+            self.info.preview.clear();
+        }
+        tidy_view(&mut self.view);
+        Ok(self)
+    }
+
+    /// Files of the pictures on the board.
+    pub fn pictures(&self) -> impl Iterator<Item = &str> {
+        self.items.iter().filter_map(picture_of)
+    }
 }
 
 /// A picture in the folder of the boards. `file` is only a name, never a path.
@@ -137,12 +156,7 @@ impl BoardStore {
             doc.info.id = new_id();
         }
         let path = self.checked_board_file(&doc.info.id)?;
-        check_items(&doc.items)?;
-        doc.info.name = clean_name(&doc.info.name);
-        if !is_preview(&doc.info.preview) {
-            doc.info.preview.clear();
-        }
-        tidy_view(&mut doc.view);
+        let mut doc = doc.checked()?;
         let previous = match self.load(&doc.info.id) {
             Ok(previous) => Some(previous),
             Err(CoreError::NotFound(_)) => None,
@@ -266,7 +280,7 @@ impl BoardStore {
             let copy = parse::<BoardDoc>(&with_ending(&path, ".bak"));
             let copy = if current.is_some() { copy.unwrap_or_default() } else { copy? };
             for doc in current.iter().chain(&copy) {
-                used.extend(doc.items.iter().filter_map(picture_of).map(str::to_owned));
+                used.extend(doc.pictures().map(str::to_owned));
             }
         }
         let mut removed = 0;
@@ -290,7 +304,8 @@ impl BoardStore {
         self.dir.join("inbox.json")
     }
 
-    fn inbox(&self) -> Result<Vec<BoardImage>> {
+    /// Pictures that wait for a board, without taking them.
+    pub fn inbox(&self) -> Result<Vec<BoardImage>> {
         Ok(read_json(&self.inbox_file())?.unwrap_or_default())
     }
 
@@ -306,7 +321,7 @@ impl BoardStore {
     }
 
     /// Also finds a board of which only the copy is left, see [`write_atomic`].
-    fn ids(&self) -> Result<BTreeSet<String>> {
+    pub fn ids(&self) -> Result<BTreeSet<String>> {
         let id = |name: String| {
             let id = name.strip_suffix(".bak").unwrap_or(&name).strip_suffix(".json")?;
             is_generated(id).then(|| id.to_owned())
@@ -316,11 +331,11 @@ impl BoardStore {
 }
 
 /// What [`new_id`] returns. Ids and names of pictures become part of a path.
-fn is_generated(text: &str) -> bool {
+pub fn is_generated(text: &str) -> bool {
     text.len() == 16 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn is_picture_name(file: &str) -> bool {
+pub fn is_picture_name(file: &str) -> bool {
     file.split_once('.')
         .is_some_and(|(id, extension)| is_generated(id) && EXTENSIONS.contains(&extension))
 }
@@ -524,6 +539,25 @@ mod tests {
         }
         assert!(store.save(board("A", vec![json!({ "type": "text" }); MAX_ITEMS + 1]), 1).is_err());
         assert_eq!(store.list().unwrap(), []);
+    }
+
+    #[test]
+    fn a_board_from_outside_is_checked_like_a_saved_one() {
+        let mut doc = board(" A\u{7} ", vec![json!({ "type": "image", "file": "0123456789abcdef.png" })]);
+        doc.info.preview = "https://example.org/a.png".into();
+        doc.view.zoom = f64::NAN;
+        let checked = doc.checked().unwrap();
+        assert_eq!(
+            (checked.info.name.as_str(), checked.info.preview.as_str(), checked.view.zoom),
+            ("A", "", 1.0)
+        );
+        assert_eq!(checked.pictures().collect::<Vec<_>>(), ["0123456789abcdef.png"]);
+        for file in ["../settings.json", "\\\\host\\share\\a.png", "0123456789abcdef.svg"] {
+            assert!(
+                board("A", vec![json!({ "type": "image", "file": file })]).checked().is_err(),
+                "{file}"
+            );
+        }
     }
 
     #[test]

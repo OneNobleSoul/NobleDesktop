@@ -2,10 +2,10 @@ import { flushSync, mount, unmount, type Component } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toasts } from '$lib/components/toast.svelte';
 import { defaultSettings } from '$lib/defaults';
-import { app } from '$lib/state/app.svelte';
+import { app, flushSettings } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
 import type { Env, InstalledApp, Look, Reminder, Settings, Task } from '$lib/types';
-import Running from './onboarding/Running.svelte';
+import Onboarding from './onboarding/Onboarding.svelte';
 import Apps from './pages/apps/Apps.svelte';
 import Messages from './pages/capture/Messages.svelte';
 import Reminders from './pages/focus/Reminders.svelte';
@@ -146,10 +146,56 @@ it('undo brings a widget back without moving the others', async () => {
   expect(app.settings.appearance.widgets.map((w) => [w.id, w.x])).toEqual([['c', 0.1], ['m', 0.3]]);
 });
 
-it('lets the user keep the pointer of Windows in the welcome', async () => {
-  await show(Running);
-  await press('Mauszeiger');
-  expect(app.settings.modules.cursor).toBe(false);
+describe('the welcome', () => {
+  const stored = () => called('patch_settings').map((args) => (args as { patch: Partial<Settings> }).patch);
+  beforeEach(async () => {
+    backend.answers.list_looks = () => [];
+    await show(Onboarding);
+    await press('Weiter');
+    await press('Weiter');
+  });
+
+  it('lets the user keep the pointer of Windows', async () => {
+    await press('Mauszeiger');
+    expect(app.settings.modules.cursor).toBe(false);
+  });
+
+  it('proposes to hide the desktop icons and stores it only at the end', async () => {
+    expect(button('Desktop-Symbole ausblenden').ariaChecked).toBe('true');
+    await flushSettings();
+    expect(app.settings.desktop.hideIcons).toBe(false);
+    expect(stored().some((patch) => patch.desktop)).toBe(false);
+    await press('Desktop einrichten');
+    await vi.waitFor(() => expect(stored().at(-1)).toEqual({ onboarded: true, startup: { checkUpdates: true }, desktop: { hideIcons: true } }));
+  });
+
+  it('leaves the icons alone when the user says so', async () => {
+    await press('Desktop-Symbole ausblenden');
+    await press('Zurück');
+    await press('Weiter');
+    await press('Desktop einrichten');
+    await vi.waitFor(() => expect(stored().at(-1)).toEqual({ onboarded: true, startup: { checkUpdates: true }, desktop: { hideIcons: false } }));
+  });
+});
+
+it('asks for updates only after the end of the welcome, as the switch shows it', async () => {
+  // Changes of the tests before are still waiting.
+  await flushSettings();
+  backend.calls.length = 0;
+  app.settings = { ...german(), onboarded: false };
+  backend.answers.list_looks = () => [];
+  await show(Onboarding);
+  await press('Weiter');
+  await press('Weiter');
+  expect(button('Nach Updates suchen').getAttribute('aria-checked')).toBe('true');
+  // The list above it scrolls in a small window, and what is out of sight is no question.
+  expect(button('Nach Updates suchen').closest('.body')).toBeNull();
+  await press('Nach Updates suchen');
+  await press('Nach Updates suchen');
+  expect(called('patch_settings')).toEqual([]);
+  await press('Desktop einrichten');
+  await settle();
+  expect(called('patch_settings')).toEqual([{ patch: { onboarded: true, startup: { checkUpdates: true }, desktop: { hideIcons: true } } }]);
 });
 
 describe('deleting', () => {

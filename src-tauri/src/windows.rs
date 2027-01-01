@@ -10,13 +10,14 @@ use std::time::{Duration, Instant};
 use noble_core::model::{DockEdge, ModuleId, Settings};
 use noble_win::monitors::{Monitor, Rect};
 use serde_json::json;
-use tauri::webview::{Color, WebviewWindowBuilder};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow};
+use tauri::webview::{Color, PageLoadEvent, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindow};
 
 use crate::error::{AppError, Result};
 use crate::log::log;
+use crate::messages::is_remote_window;
 use crate::state::{lock, AppState};
-use crate::worker;
+use crate::{crashes, discreet, gone, worker};
 
 pub const HUB: &str = "hub";
 pub const DOCK: &str = "dock";
@@ -47,15 +48,45 @@ pub fn handle(window: &WebviewWindow) -> isize {
     }
 }
 
-/// Shows or hides a borderless window. The toolkit would write its own window styles each time,
-/// and the layers would lose their place on the desktop and let no more clicks through.
+/// True when Windows has destroyed the window but the toolkit still keeps it.
+pub fn is_dead(window: &WebviewWindow) -> bool {
+    let hwnd = handle(window);
+    hwnd != 0 && !noble_win::desktop::exists(hwnd)
+}
+
+/// Shows or hides a window. For a borderless one the toolkit would write its own window styles each time,
+/// and the layers would lose their place on the desktop and let no more clicks through. For one with a
+/// frame it has to know whether the window is visible.
+///
+/// A window that others could see during discreet mode is hidden instead, and the error says why.
 pub fn set_visible(window: &WebviewWindow, on: bool) -> Result<()> {
+    if on {
+        allow(window)?;
+    }
     match handle(window) {
-        0 if on => window.show()?,
-        0 => window.hide()?,
-        hwnd => noble_win::desktop::set_visible(hwnd, on)?,
+        hwnd if hwnd != 0 && !has_frame(window.label()) => noble_win::desktop::set_visible(hwnd, on)?,
+        _ if on => window.show()?,
+        _ => window.hide()?,
     }
     Ok(())
+}
+
+/// Everything that shows a window asks here first.
+fn allow(window: &WebviewWindow) -> Result<()> {
+    discreet::guard(window).inspect_err(|_| {
+        let _ = set_visible(window, false);
+    })
+}
+
+fn has_frame(label: &str) -> bool {
+    label == HUB || is_remote_window(label)
+}
+
+/// Shows a window with a frame and gives it the focus.
+pub fn bring_to_front(window: &WebviewWindow) -> Result<()> {
+    set_visible(window, true)?;
+    window.unminimize()?;
+    Ok(window.set_focus()?)
 }
 
 /// Gives the keyboard focus to a borderless window. The toolkit takes them for hidden.
@@ -164,7 +195,17 @@ pub fn reconcile(app: &AppHandle) {
         let monitors = monitors(app);
         let wanted = wanted(&settings, monitors.len(), hidden);
         for (label, window) in app.webview_windows() {
-            if is_layer(&label) && !wanted.contains(&label) {
+            if !is_layer(&label) {
+                continue;
+            }
+            if is_dead(&window) {
+                // Makes room for the new one below.
+                match gone::forget(app, &label) {
+                    Ok(()) => log!("window {label} was taken along by Windows"),
+                    Err(error) => log!("window {label}: {error}"),
+                }
+                lock(&state.hits).remove(&label);
+            } else if !wanted.contains(&label) {
                 if label == DOCK {
                     noble_win::taskbar::appbar_unregister(handle(&window));
                 }
@@ -196,8 +237,20 @@ pub fn uncover(label: &str, window: &WebviewWindow) {
     }
 }
 
-/// Monitors from Windows, or from the toolkit where `noble_win` has no answer.
+/// Monitors as our own windows use them: the work area ends at the dock, also when it floats above
+/// the other programs.
 pub fn monitors(app: &AppHandle) -> Vec<Monitor> {
+    let mut list = system_monitors(app);
+    if let Some(first) = list.first_mut() {
+        let free = crate::dock::free_area(&app.state::<AppState>().settings(), first);
+        (first.work_x, first.work_y, first.work_width, first.work_height) = (free.x, free.y, free.w, free.h);
+    }
+    list
+}
+
+/// Monitors as other programs use them. Comes from Windows, or from the toolkit where `noble_win`
+/// has no answer.
+pub fn system_monitors(app: &AppHandle) -> Vec<Monitor> {
     let list = noble_win::monitors::list();
     if !list.is_empty() {
         return list;
@@ -232,6 +285,24 @@ fn builder<'a>(app: &'a AppHandle, label: &str, query: &str) -> WebviewWindowBui
         .title("NobleDesktop")
         .additional_browser_args(BROWSER_ARGS)
         .visible(false)
+        .on_navigation(|target| is_own_page(target, tauri::is_dev()))
+        .on_page_load(|window, page| {
+            if page.event() == PageLoadEvent::Finished {
+                discreet::page_loaded(&window);
+            }
+        })
+}
+
+/// Our windows can call every command, so they never leave our own pages. `is_dev` means that the pages
+/// come from the server of Vite. With a port the name leads to whatever program listens there.
+fn is_own_page(target: &Url, is_dev: bool) -> bool {
+    match (target.scheme(), target.host_str()) {
+        ("tauri", _) => true,
+        ("http" | "https", Some("tauri.localhost")) => target.port().is_none(),
+        ("http", Some("localhost")) => is_dev,
+        ("about", _) => target.path() == "blank",
+        _ => false,
+    }
 }
 
 /// Borderless window without taskbar entry, the base of everything except the hub.
@@ -259,16 +330,53 @@ fn create_layer(app: &AppHandle, label: &str, monitor: &Monitor) -> Result<()> {
         "overlay" => bare(app, label, &query).focusable(false).always_on_top(true).build()?,
         _ => bare(app, label, &query).always_on_top(true).inner_size(400.0, 80.0).build()?,
     };
+    crashes::watch(&window);
+    if view == "desk" {
+        mute(&window);
+    }
     place(&window, monitor)?;
     set_visible(&window, true)
 }
 
+/// The widgets on the desk make no sound of their own, and those from other people must not start any.
+/// One that needs sound would have to play it in another window.
+#[cfg(windows)]
+fn mute(window: &WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows::core::Interface;
+
+    let label = window.label().to_owned();
+    let result = window.with_webview(move |webview| {
+        // SAFETY: called on the thread of the window with interfaces it owns.
+        let muted = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|webview| webview.cast::<ICoreWebView2_8>()?.SetIsMuted(true))
+        };
+        if let Err(error) = muted {
+            log!("sound of {label}: {error}");
+        }
+    });
+    if let Err(error) = result {
+        log!("sound of the desk: {error}");
+    }
+}
+
+#[cfg(not(windows))]
+fn mute(_window: &WebviewWindow) {}
+
 /// Moves a layer window to its monitor and into its layer.
 fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
+    // Windows also shows most layers when they get their place.
+    allow(window)?;
     let label = window.label();
     let hwnd = handle(window);
+    if hwnd == 0 && cfg!(windows) {
+        return Err(AppError::msg("the window does not answer"));
+    }
     if hwnd == 0 {
-        // Not on Windows: good enough for development.
+        // Good enough for development.
         let area = if label.starts_with("desk-") {
             monitor.work_area()
         } else if label == ISLAND {
@@ -326,8 +434,8 @@ pub fn dock_rect(edge: DockEdge, width: f64, height: f64, monitor: &Monitor, are
 /// Size of the island window in CSS pixels: the open panel with room for its shadow and messages.
 const ISLAND_SIZE: (f64, f64) = (600.0, 440.0);
 
-/// Space above the island in CSS pixels. A dock that stays visible has reserved its edge and is
-/// no part of the work area. One that hides itself has not, so the island leaves it the room.
+/// Space above the island in CSS pixels. The strip of a dock that stays visible is no part of the
+/// work area here. For one that hides itself the island leaves the room.
 pub fn island_offset(settings: &Settings) -> f64 {
     /// Padding of the dock and its gap to the edge.
     const DOCK_FRAME: f64 = 32.0;
@@ -356,6 +464,26 @@ pub fn set_rect(window: &WebviewWindow, rect: Rect) -> Result<()> {
     Ok(())
 }
 
+/// Size and place of a new window in CSS pixels, in the middle of what the dock leaves free. The
+/// toolkit would take the whole work area, which reaches below a floating dock.
+pub fn opening(app: &AppHandle, width: f64, height: f64) -> ((f64, f64), (f64, f64)) {
+    match monitors(app).first() {
+        Some(monitor) => centred(monitor, width, height),
+        None => ((width, height), (0.0, 0.0)),
+    }
+}
+
+fn centred(monitor: &Monitor, width: f64, height: f64) -> ((f64, f64), (f64, f64)) {
+    let area = monitor.work_area();
+    let css = |px: i32| f64::from(px) / monitor.scale;
+    let (width, height) = (width.min(css(area.w)), height.min(css(area.h)));
+    let place = (
+        css(area.x) + (css(area.w) - width) / 2.0,
+        css(area.y) + (css(area.h) - height) / 2.0,
+    );
+    ((width, height), place)
+}
+
 /// Shows the main window, creating it when needed.
 ///
 /// Page and tab become part of an address. Only known names get this far, see `commands::shell::open_hub`.
@@ -370,28 +498,28 @@ pub fn open_hub(app: &AppHandle, page: Option<String>, tab: Option<String>) {
                 for (name, value) in [("page", page), ("tab", tab)] {
                     query.extend(value.map(|value| format!("&{name}={value}")));
                 }
+                let ((width, height), (x, y)) = opening(app, 1180.0, 760.0);
                 builder(app, HUB, &query)
                     // For the button that pastes a link.
                     .enable_clipboard_access()
-                    .inner_size(1180.0, 760.0)
+                    .inner_size(width, height)
                     .min_inner_size(960.0, 640.0)
-                    .center()
-                    .prevent_overflow()
+                    .position(x, y)
                     .decorations(false)
                     .shadow(true)
                     .background_color(NIGHT)
                     .build()
+                    .inspect(crashes::watch)
             }
         };
-        match result.and_then(|window| window.show().and_then(|()| window.unminimize()).and_then(|()| window.set_focus())) {
-            Ok(()) => {}
-            Err(error) => log!("hub: {error}"),
+        if let Err(error) = result.map_err(AppError::from).and_then(|window| bring_to_front(&window)) {
+            log!("hub: {error}");
         }
     });
 }
 
 /// Size of the flyout window in CSS pixels. The panel inside is smaller, the rest is transparent.
-const FLYOUT_SIZE: (f64, f64) = (700.0, 620.0);
+const FLYOUT_SIZE: (f64, f64) = (700.0, 660.0);
 
 /// Panel that was hidden last. A click on its dock button takes the focus away and hides it,
 /// so the click itself must not open it again.
@@ -435,7 +563,8 @@ fn show_flyout(app: &AppHandle, id: &'static str) -> Result<()> {
         None => bare(app, FLYOUT, &format!("view=flyout&panel={id}"))
             .always_on_top(true)
             .focused(true)
-            .build()?,
+            .build()
+            .inspect(crashes::watch)?,
     };
     // The title is never visible. It remembers which panel is open.
     window.set_title(id)?;
@@ -484,6 +613,7 @@ pub fn open_recorder(app: &AppHandle) {
                     // The bar does not belong into the recording.
                     .content_protected(true)
                     .build()
+                    .inspect(crashes::watch)
                     .map_err(AppError::from)
                     .and_then(|window| {
                         let rect = Rect::new(area.x + (area.w - w) / 2, area.bottom() - h - px(96.0), w, h);
@@ -583,9 +713,56 @@ mod tests {
     }
 
     #[test]
+    fn own_windows_stay_on_own_pages() {
+        let is_own = |address: &str, is_dev| is_own_page(&address.parse().unwrap(), is_dev);
+        for own in [
+            "http://tauri.localhost/index.html?view=hub",
+            "https://tauri.localhost/",
+            "tauri://localhost/index.html",
+            "about:blank",
+        ] {
+            assert!(is_own(own, false), "{own}");
+        }
+        for foreign in [
+            "https://example.org/",
+            "http://tauri.localhost.example.org/",
+            "http://tauri.localhost@example.org/",
+            "http://tauri.localhost:8080/",
+            "http://widget.w0.localhost/x/index.html",
+            "http://media.localhost/1",
+            "http://ipc.localhost/",
+            "about:srcdoc",
+            "data:text/html,x",
+            "blob:http://tauri.localhost/1",
+            "javascript:alert(1)",
+            "file:///C:/x.html",
+        ] {
+            assert!(!is_own(foreign, false) && !is_own(foreign, true), "{foreign}");
+        }
+        let vite = "http://localhost:1420/index.html?view=hub";
+        assert!(is_own(vite, true) && !is_own(vite, false));
+    }
+
+    #[test]
+    fn new_windows_open_beside_a_floating_dock() {
+        // 1920 x 1080 at 125 %, as on many laptops.
+        let mut m = monitor(1.25);
+        m.work_height = 1030;
+        assert_eq!(centred(&m, 1180.0, 760.0), ((1180.0, 760.0), (178.0, 32.0)));
+        m.work_height -= 95;
+        let ((width, height), (x, y)) = centred(&m, 1180.0, 760.0);
+        assert_eq!((width, height), (1180.0, 748.0), "as high as the free area");
+        assert_eq!((x, y), (178.0, 0.0));
+        (m.work_x, m.work_width) = (200, 1720);
+        assert_eq!(centred(&m, 1000.0, 600.0).1 .0, 348.0);
+    }
+
+    #[test]
     fn labels_carry_the_monitor() {
         assert_eq!(monitor_index("desk-3"), Some(3));
         assert_eq!(monitor_index("dock"), None);
         assert!(is_layer("overlay-0") && is_layer("dock") && is_layer("island") && !is_layer("hub") && !is_layer("message-whatsapp"));
+        assert!(has_frame("hub") && has_frame("web") && has_frame("message-whatsapp"));
+        assert!(!has_frame("flyout") && !has_frame("recorder") && !has_frame("desk-0"));
     }
 }

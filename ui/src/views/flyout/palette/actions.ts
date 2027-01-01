@@ -1,12 +1,20 @@
 // Everything the palette can do besides starting programs.
+import Archive from '@lucide/svelte/icons/archive';
+import Bug from '@lucide/svelte/icons/bug';
+import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 import ClipboardList from '@lucide/svelte/icons/clipboard-list';
+import Eye from '@lucide/svelte/icons/eye';
+import EyeOff from '@lucide/svelte/icons/eye-off';
 import Inbox from '@lucide/svelte/icons/inbox';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import MessageCircle from '@lucide/svelte/icons/message-circle';
 import Moon from '@lucide/svelte/icons/moon';
 import NotebookPen from '@lucide/svelte/icons/notebook-pen';
+import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
 import Pause from '@lucide/svelte/icons/pause';
 import Play from '@lucide/svelte/icons/play';
+import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+import ScanText from '@lucide/svelte/icons/scan-text';
 import Shuffle from '@lucide/svelte/icons/shuffle';
 import SkipForward from '@lucide/svelte/icons/skip-forward';
 import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
@@ -20,8 +28,8 @@ import Zap from '@lucide/svelte/icons/zap';
 import type { Component } from 'svelte';
 import { call, items } from '$lib/ipc';
 import { app, enabled, patch } from '$lib/state/app.svelte';
-import { translator } from '$lib/state/i18n.svelte';
-import type { FlyoutId, FocusMode, FocusState, Look, TurboState } from '$lib/types';
+import { formatDate, translator } from '$lib/state/i18n.svelte';
+import type { Appointment, DiscreetState, FlyoutId, FocusMode, FocusState, Look, TurboState, Workspace } from '$lib/types';
 import type { PaletteItem } from './items';
 
 const t = translator({
@@ -46,16 +54,36 @@ const t = translator({
   shelf: ['Ablage öffnen', 'Open shelf'],
   mixer: ['Lautstärke regeln', 'Adjust volume'],
   quick: ['Schnelleinstellungen öffnen', 'Open quick settings'],
+  desktop: ['Desktop öffnen', 'Open desktop'],
+  iconsHide: ['Desktop-Symbole ausblenden', 'Hide desktop icons'],
+  iconsShow: ['Desktop-Symbole zeigen', 'Show desktop icons'],
   media: ['Musik anhalten oder fortsetzen', 'Pause or resume music'],
   mediaNext: ['Nächster Titel', 'Next track'],
   message: ['{name} öffnen', 'Open {name}'],
+  discreetOn: ['Diskret-Modus einschalten', 'Switch discreet mode on'],
+  discreetOff: ['Diskret-Modus ausschalten', 'Switch discreet mode off'],
+  screenText: ['Text vom Bildschirm kopieren', 'Copy text from the screen'],
+  workspace: ['{name} starten', 'Start {name}'],
+  workspaceDetail: ['Arbeitsbereich', 'Workspace'],
+  join: ['Dem Treffen beitreten', 'Join the meeting'],
+  update: ['Nach Updates suchen', 'Check for updates'],
+  backup: ['Sicherung erstellen', 'Create a backup'],
+  report: ['Problem melden', 'Report a problem'],
   task: ['Als Aufgabe merken', 'Save as a task'],
   note: ['Als Notiz merken', 'Save as a note'],
 });
 
 export const UNDO_LOOK = 'action:undo-look';
 
-export interface ActionState { focus: FocusState | null; turbo: TurboState | null; looks: Look[] }
+export interface ActionState {
+  focus: FocusState | null;
+  turbo: TurboState | null;
+  looks: Look[];
+  discreet: DiscreetState | null;
+  workspaces: Workspace[];
+  /** Of today and tomorrow. */
+  appointments: Appointment[];
+}
 
 const action = (id: string, name: string, glyph: Component, run: PaletteItem['run'], extra: Partial<PaletteItem> = {}): PaletteItem => ({ id: `action:${id}`, kind: 'action', name, icon: { glyph }, run, ...extra });
 
@@ -80,20 +108,40 @@ export function nextLook(looks: Look[], active: string | null): Look | undefined
   return looks[(looks.findIndex((l) => l.id === active) + 1) % looks.length];
 }
 
-export function actions({ focus, turbo, looks }: ActionState): PaletteItem[] {
+/** The appointment one could join now: from ten minutes before it starts until a quarter of an hour after. */
+export const toJoin = (appointments: Appointment[], now: number): Appointment | undefined =>
+  appointments.find((a) => a.joinName && !a.allDay && now >= a.startAt - 10 * 60_000 && now <= Math.min(a.endAt, a.startAt + 15 * 60_000));
+
+export function actions({ focus, turbo, looks, discreet, workspaces, appointments }: ActionState): PaletteItem[] {
   const { settings } = app;
   const night = settings.nightLight.enabled;
-  const panel = (id: FlyoutId, glyph: Component, keywords: string) => action(id, t(id as 'clipboard' | 'shelf' | 'mixer' | 'quick'), glyph, () => {
+  const { hideIcons } = settings.desktop;
+  const panel = (id: Exclude<FlyoutId, 'palette' | 'text'>, glyph: Component, keywords: string) => action(id, t(id), glyph, () => {
     void call('flyout_toggle', { id });
     return 'stay';
-  }, { keywords, hotkey: settings.hotkeys[id] });
+  }, { keywords, hotkey: id === 'desktop' ? undefined : settings.hotkeys[id] });
   const next = nextLook(looks, settings.activeLook);
+  const meeting = enabled('calendar') ? toJoin(appointments, Date.now()) : undefined;
+  const isDiscreet = discreet?.status === 'on' || discreet?.status === 'partly';
   return [
+    ...(meeting ? [action('join', t('join'), CalendarClock, () => call('appointment_join', { id: meeting.id }), {
+      detail: `${formatDate(meeting.startAt, { hour: '2-digit', minute: '2-digit' })}, ${meeting.title}`, keywords: `termin kalender meeting appointment calendar ${meeting.joinName}`,
+    })] : []),
     ...(enabled('focus') ? focusActions(focus) : []),
     ...(next ? [action('next-look', t('nextLook'), Shuffle, () => call('apply_look', { id: next.id, keep: [] }), { keywords: 'wechseln switch', hotkey: settings.hotkeys.nextLook, changesLook: true })] : []),
     action('undo-look', t('undoLook'), Undo, () => call('undo_look'), { keywords: 'zurück rückgängig back', changesLook: true }),
     action('turbo', t(turbo?.on ? 'turboOff' : 'turboOn'), Zap, () => call('turbo_set', { on: !turbo?.on }), { detail: t('turboDetail'), keywords: 'game mode spielmodus leistung performance' }),
     action('night-light', t(night ? 'nightOff' : 'nightOn'), Moon, () => patch({ nightLight: { enabled: !night } }), { keywords: 'nachtlicht blaufilter night light blue filter' }),
+    ...(discreet && discreet.status !== 'unsupported' ? [action('discreet', t(isDiscreet ? 'discreetOff' : 'discreetOn'), EyeOff, () => call('discreet_set', { on: !isDiscreet }), {
+      keywords: 'bildschirm teilen präsentation anruf share screen presentation call', hotkey: settings.hotkeys.discreet,
+    })] : []),
+    // The palette would be in the picture of the screen.
+    action('screen-text', t('screenText'), ScanText, () => call('flyout_hide').then(() => call('screen_text')), { keywords: 'ocr erkennen bild recognize picture', hotkey: settings.hotkeys.screenText }),
+    ...(enabled('workspaces') ? workspaces.map((w) => action(`workspace-${w.id}`, t('workspace', { name: w.name }), PanelsTopLeft, () => call('workspace_start', { id: w.id }), {
+      detail: t('workspaceDetail'), keywords: 'arbeitsbereich fenster anordnen workspace windows layout', hotkey: w.hotkey,
+    })) : []),
+    ...(hideIcons ? [panel('desktop', LayoutGrid, 'symbole icons dateien files papierkorb recycle bin')] : []),
+    action('desktop-icons', t(hideIcons ? 'iconsShow' : 'iconsHide'), hideIcons ? Eye : EyeOff, () => patch({ desktop: { hideIcons: !hideIcons } }), { keywords: 'aufräumen verstecken tidy' }),
     ...(enabled('recorder') ? [action('record', t('record'), Video, () => call('open_recorder'), { keywords: 'aufnahme video screen capture recorder' })] : []),
     ...(enabled('widgets') ? [action('edit', t('edit'), LayoutGrid, () => call('set_edit_mode', { on: true }), { keywords: 'verschieben move add hinzufügen' })] : []),
     ...(enabled('clipboard') ? [panel('clipboard', ClipboardList, 'verlauf history einfügen paste')] : []),
@@ -105,6 +153,10 @@ export function actions({ focus, turbo, looks }: ActionState): PaletteItem[] {
       action('media-next', t('mediaNext'), SkipForward, () => call('media_control', { action: 'next' }), { keywords: 'song skip lied music musik' }),
     ] : []),
     ...(enabled('messages') ? settings.messages.filter((m) => m.enabled).map((m) => action(`message-${m.id}`, t('message', { name: m.name }), MessageCircle, () => call('messages_open', { id: m.id }), { keywords: 'nachrichten chat messages' })) : []),
+    // The page asks GitHub and shows the report. Only the hub may do either.
+    action('update', t('update'), RefreshCw, () => call('open_hub', { page: 'about', tab: 'check' }), { keywords: 'neue version new aktualisieren upgrade' }),
+    action('backup', t('backup'), Archive, () => call('open_hub', { page: 'settings', tab: 'restore' }), { keywords: 'sichern export import umzug restore' }),
+    action('report', t('report'), Bug, () => call('open_hub', { page: 'about', tab: 'report' }), { keywords: 'fehler absturz bericht bug crash error' }),
   ];
 }
 

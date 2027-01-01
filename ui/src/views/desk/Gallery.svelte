@@ -2,12 +2,12 @@
   // All widgets to choose from, drawn live with sample content.
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
+  import { returnFocus } from '$lib/components/focus.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import { local, translator } from '$lib/state/i18n.svelte';
   import type { WidgetInstance } from '$lib/types';
-  import { widgetDefs, type WidgetDef } from '$lib/widgets/registry';
+  import { allWidgets, type WidgetDef } from '$lib/widgets/registry';
   import WidgetFrame from '$lib/widgets/WidgetFrame.svelte';
-  import { returnFocus } from './returnFocus.svelte';
 
   interface Props { onpick: (kind: string) => void; onclose: () => void }
   let { onpick, onclose }: Props = $props();
@@ -16,13 +16,14 @@
     search: ['Suchen', 'Search'],
     none: ['Kein Widget passt zu „{q}“.', 'No widget matches “{q}”.'],
     close: ['Schließen', 'Close'],
+    own: ['Eigenes Widget', 'Custom widget'],
   });
   returnFocus();
   const STAGE = { w: 204, h: 140 };
   let query = $state('');
   const found = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return widgetDefs.filter((d) => words.every((w) => `${local(d.name)} ${local(d.description)}`.toLowerCase().includes(w)));
+    return allWidgets().filter((d) => words.every((w) => `${local(d.name)} ${local(d.description)}`.toLowerCase().includes(w)));
   });
   const sample = (d: WidgetDef): WidgetInstance => ({ id: `sample-${d.kind}`, kind: d.kind, monitor: 0, x: 0, y: 0, ...d.size, config: {} });
   const scale = (d: WidgetDef): number => Math.min(0.85, STAGE.w / d.size.w, STAGE.h / d.size.h);
@@ -43,6 +44,7 @@
         </span>
         <b>{local(d.name)}</b>
         <small>{local(d.description)}</small>
+        {#if d.guest}<small class="own">{t('own')}</small>{/if}
       </button>
     {:else}
       <p>{t('none', { q: query })}</p>
@@ -67,5 +69,6 @@
   .scaled { display: block; width: 0; height: 0; transform-origin: 0 0; text-align: left; }
   b { font-weight: 650; }
   small { max-width: 26ch; font-size: 13px; line-height: 1.35; color: var(--muted); text-wrap: balance; }
+  .own { color: var(--accent); }
   p { grid-column: 1 / -1; padding: 60px 0; text-align: center; color: var(--muted); }
 </style>

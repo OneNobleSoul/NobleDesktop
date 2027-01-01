@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 pub enum Folder {
     Home,
     Desktop,
+    /// What lies here is on the desktop of every user.
+    PublicDesktop,
     Documents,
     Downloads,
     Pictures,
@@ -101,8 +103,8 @@ mod imp {
     use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
     use windows::Win32::UI::Shell::{
         FOLDERID_CommonStartMenu, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Music,
-        FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_ProgramData, FOLDERID_RoamingAppData, FOLDERID_StartMenu, FOLDERID_Videos,
-        SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY,
+        FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_ProgramData, FOLDERID_PublicDesktop, FOLDERID_RoamingAppData, FOLDERID_StartMenu,
+        FOLDERID_Videos, SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY,
     };
 
     /// Longest path Windows supports, in UTF-16 units.
@@ -112,6 +114,7 @@ mod imp {
         match folder {
             Folder::Home => FOLDERID_Profile,
             Folder::Desktop => FOLDERID_Desktop,
+            Folder::PublicDesktop => FOLDERID_PublicDesktop,
             Folder::Documents => FOLDERID_Documents,
             Folder::Downloads => FOLDERID_Downloads,
             Folder::Pictures => FOLDERID_Pictures,
@@ -233,6 +236,7 @@ mod tests {
         for folder in [
             Home,
             Desktop,
+            PublicDesktop,
             Documents,
             Downloads,
             Pictures,

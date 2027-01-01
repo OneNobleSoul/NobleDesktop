@@ -36,11 +36,14 @@ const places: Entry[] = [
   e('surface', 'pointer/pointer', 'Mauszeiger und Größe', 'Pointer and size', 'Cursor Maus', 'cursor mouse'),
   e('widgets', 'placed', 'Widgets anordnen', 'Arrange widgets', 'verschieben bearbeiten Raster', 'move edit grid'),
   e('widgets', 'add', 'Widget hinzufügen', 'Add a widget', `${widgetNames('de')} Zitat`, widgetNames('en')),
+  e('widgets', 'own-widgets', 'Eigene Widgets', 'Custom widgets', 'selbst gemacht HTML Datei importieren noblewidget', 'own self made HTML file import noblewidget'),
   e('companion', 'animal', 'Tier aussuchen', 'Choose an animal', 'Katze Hund Fuchs Haustier', 'cat dog fox pet'),
   e('companion', 'character', 'Name, Verhalten und Größe des Begleiters', 'Name, behaviour and size of the companion', 'lebhaft ruhig', 'lively calm'),
   e('dock', 'place', 'Dock: Seite und Größe', 'Dock: side and size', 'unten links rechts Vergrößerung Lupe', 'bottom left right magnify'),
   e('dock', 'pinned', 'Programme im Dock', 'Programs in the dock', 'anheften Reihenfolge Symbole', 'pin order icons'),
   e('dock', 'behavior', 'Taskleiste ausblenden', 'Hide the taskbar', 'Dock automatisch verstecken Windows', 'dock autohide windows'),
+  e('dock', 'behavior', 'Dock bei maximierten Fenstern', 'Dock with maximised windows', 'schweben darüber Vollbild Rand ausblenden', 'float above maximized fullscreen edge hide'),
+  e('dock', 'desktop', 'Desktop-Symbole ausblenden', 'Hide desktop icons', 'aufräumen verstecken Dateien Papierkorb Ordner', 'tidy clean up files recycle bin folders'),
   e('focus', 'timer/', 'Fokuszeit starten', 'Start a focus session', 'Pomodoro Sprint ADHS Timer Pause Aufgaben', 'pomodoro sprint adhd timer break tasks'),
   e('focus', 'guard/guard', 'Wächter gegen Ablenkung', 'Guard against distraction', 'Ablenkung schließen', 'distraction close'),
   e('focus', 'guard/keywords', 'Stichwörter des Wächters', 'Keywords of the guard', 'YouTube Reddit Titel', 'youtube reddit title'),
@@ -48,11 +51,16 @@ const places: Entry[] = [
   e('focus', 'habits/habits', 'Gewohnheiten', 'Habits', 'Routine Serie Wasser trinken Ziel täglich', 'routine streak water drink goal daily'),
   e('focus', 'night/nightlight', 'Nachtlicht', 'Night light', 'Blaulicht warm Abend Sonnenuntergang', 'blue light warm evening sunset'),
   e('notes', 'write/', 'Notizen schreiben', 'Write notes', 'Markdown Zettel Checkliste Bild', 'markdown checklist picture'),
-  e('notes', 'week/', 'Woche planen', 'Plan the week', 'Kalender Wochenplan Termin Tag Status', 'calendar planner schedule day stage'),
+  e('notes', 'week/', 'Woche planen', 'Plan the week', 'Kalender Wochenplan Termine Tag Status', 'calendar planner schedule appointments day stage'),
+  e('notes', 'calendar/calendar-links', 'Kalender verbinden', 'Connect a calendar', 'Google Outlook Nextcloud ICS iCal Link Termine', 'Google Outlook Nextcloud ICS iCal link appointments'),
+  e('notes', 'calendar/calendar-reminders', 'Vor Terminen erinnern', 'Remind before appointments', 'Kalender Treffen Meeting Minuten', 'calendar meeting minutes'),
   e('board', '', 'Bilder sammeln und zeichnen', 'Collect pictures and draw', 'Moodboard Pinnwand Ideen Skizze malen', 'moodboard mood board ideas sketch'),
+  e('workspaces', 'workspaces', 'Programme und Fenster mit einem Klick', 'Programs and windows with one click', 'Arbeitsbereich starten Pentest', 'workspace start'),
+  e('workspaces', 'workspace-new', 'Anordnung der Fenster merken', 'Remember the window layout', 'Arbeitsbereich aufnehmen speichern Position', 'workspace capture save position'),
   e('downloads', '', 'Videos und Musik herunterladen', 'Download videos and music', 'YouTube Link Ton speichern', 'YouTube link sound save'),
   e('capture', 'record/recorder', 'Bildschirm aufnehmen', 'Record the screen', 'Video Ton Mikrofon Ordner', 'video sound microphone folder'),
   e('downloads', 'download-settings', 'Ordner für Downloads', 'Folder for downloads', 'yt-dlp ffmpeg Video speichern Update', 'yt-dlp ffmpeg save video update'),
+  e('capture', 'text/screen-text', 'Text vom Bildschirm kopieren', 'Copy text from the screen', 'OCR Texterkennung Bild abschreiben', 'OCR recognise picture'),
   e('capture', 'clipboard/clipboard', 'Verlauf der Zwischenablage', 'Clipboard history', 'kopieren einfügen leeren löschen', 'copy paste clear delete'),
   e('capture', 'clipboard/clipboard-privacy', 'Passwörter nicht merken', 'Do not remember passwords', 'geheim Ausnahme Zwischenablage', 'secret exception clipboard'),
   e('capture', 'shelf/shelf', 'Dateiablage', 'File shelf', 'Dateien ziehen ablegen', 'files drag drop'),
@@ -64,7 +72,7 @@ const places: Entry[] = [
   e('apps', '', 'Programme deinstallieren', 'Uninstall programs', 'entfernen App Software', 'remove app software'),
   e('blocker', 'domains', 'Webseiten sperren', 'Block websites', 'hosts Domain Instagram TikTok', 'hosts domain instagram tiktok'),
   e('settings', 'general/language', 'Sprache', 'Language', 'Deutsch Englisch', 'german english'),
-  e('settings', 'general/startup', 'Mit Windows starten', 'Start with Windows', 'Autostart Anmelden', 'autostart sign in'),
+  e('settings', 'general/startup', 'Mit Windows starten', 'Start with Windows', 'Autostart Anmelden Updates', 'autostart sign in updates'),
   e('settings', 'general/weather', 'Ort und Wetter', 'Place and weather', 'Stadt Celsius Fahrenheit', 'town city celsius fahrenheit'),
   e('settings', 'modules/modules', 'Funktionen ein- und ausschalten', 'Switch features on and off', 'Module deaktivieren', 'modules disable'),
   e('settings', 'keys/hotkeys', 'Tastenkürzel', 'Hotkeys', 'Shortcut Tastatur Strg', 'shortcut keyboard ctrl'),
@@ -74,9 +82,13 @@ const places: Entry[] = [
   e('settings', 'island/lyrics', 'Songtexte', 'Lyrics', 'Karaoke mitlesen Lied Text', 'karaoke words song text'),
   e('settings', 'island/notifications', 'Benachrichtigungen von Windows', 'Windows notifications', 'Meldungen Hinweise', 'messages alerts'),
   e('settings', 'performance/performance', 'Leistung und Akku', 'Performance and battery', 'fps pausieren sparen', 'fps pause save'),
+  e('settings', 'privacy/discreet', 'Diskret-Modus', 'Discreet mode', 'Präsentation Bildschirm teilen Anruf ausblenden', 'presentation share screen call hide'),
   e('settings', 'privacy/privacy', 'Datenschutz', 'Privacy', 'Daten Internet Verbindung Speicherort', 'data internet connection location'),
+  e('settings', 'restore/backup', 'Sicherung erstellen und einspielen', 'Create and import a backup', 'Backup Export Import Umzug neuer PC', 'restore export move new pc'),
   e('settings', 'restore/restore', 'Windows zurücksetzen, wie es war', 'Put Windows back to how it was', 'wiederherstellen rückgängig', 'restore undo'),
+  e('settings', 'restore/report', 'Problem melden', 'Report a problem', 'Bericht Absturz Protokoll Fehler', 'crash log error bug'),
   e('settings', 'restore/reset', 'Einstellungen zurücksetzen', 'Reset settings', 'Werkseinstellung Standard', 'factory default'),
+  e('about', 'updates', 'Nach Updates suchen', 'Check for updates', 'neue Version aktualisieren GitHub', 'new version upgrade github'),
   e('about', 'licence', 'Lizenz und Quellcode', 'Licence and source code', 'MIT GitHub Version', 'mit github version license'),
 ];
 
@@ -89,5 +101,5 @@ export const entries: Entry[] = [
 ];
 
 /** Shown before anything is typed. Things people look for that the navigation does not name. */
-const HANDY = ['auto', 'palette', 'pointer', 'behavior', 'nightlight', 'clipboard', 'weather', 'hotkeys', 'startup'];
+const HANDY = ['auto', 'palette', 'pointer', 'behavior', 'nightlight', 'clipboard', 'weather', 'hotkeys', 'startup', 'calendar-links', 'discreet', 'backup'];
 export const suggestions: Entry[] = HANDY.flatMap((id) => places.find((p) => (p.section ?? p.tab) === id) ?? []);

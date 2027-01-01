@@ -44,13 +44,14 @@ export const timeWidgets: WidgetDef[] = [
   {
     kind: 'calendar',
     name: { de: 'Kalender', en: 'Calendar' },
-    description: { de: 'Der Monat mit heute, Aufgaben und Erinnerungen.', en: 'The month with today, tasks and reminders.' },
+    description: { de: 'Der Monat mit heute, Terminen, Aufgaben und Erinnerungen.', en: 'The month with today, appointments, tasks and reminders.' },
     icon: CalendarDays,
     size: { w: 288, h: 304 }, min: { w: 128, h: 128 }, max: { w: 640, h: 560 },
     config: [
       weekStart,
       toggle('weekNumbers', 'Kalenderwochen', 'Week numbers', false),
-      toggle('marks', 'Fällige Tage markieren', 'Mark days with entries', true),
+      toggle('appointments', 'Termine', 'Appointments', true),
+      toggle('marks', 'Aufgaben und Erinnerungen', 'Tasks and reminders', true),
     ],
     load: () => import('../kinds/Calendar.svelte'),
   },

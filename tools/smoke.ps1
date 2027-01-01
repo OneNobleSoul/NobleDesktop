@@ -1,5 +1,6 @@
 # Installs the setup, drives the real app and removes it again.
-# Runs in CI on Windows. Writes screenshots and a report to -Out.
+# Runs in CI on Windows. Writes screenshots and a report to -Out. The checks of single features are in
+# tools/smoke/<feature>.ps1 and use the functions below.
 #   pwsh tools/smoke.ps1 -Setup target/release/bundle/nsis/NobleDesktop_0.1.0_x64-setup.exe -Out smoke
 param(
   [Parameter(Mandatory)] [string] $Setup,
@@ -7,7 +8,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
+$exe = "$env:LOCALAPPDATA\NobleDesktop\nobledesktop.exe"
+$data = "$env:APPDATA\NobleDesktop"
 $failures = [System.Collections.Generic.List[string]]::new()
+$afterUninstall = [System.Collections.Generic.List[scriptblock]]::new()
 
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @'
@@ -23,16 +27,18 @@ public static class Win {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string c, string t);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, IntPtr extra);
   struct Point { public int X, Y; }
   struct Rect { public int L, T, R, B; }
-  static string Describe(IntPtr h, string where) {
+  public static string Describe(IntPtr h, string where) {
     var title = new StringBuilder(200); GetWindowText(h, title, 200);
     var name = new StringBuilder(200); GetClassName(h, name, 200);
     Rect r; GetWindowRect(h, out r);
@@ -63,7 +69,51 @@ public static class Win {
   }
   public static string Under(int x, int y) { return Describe(WindowFromPoint(new Point { X = x, Y = y }), "under " + x + "," + y); }
   public static void MoveTo(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, IntPtr.Zero); }
+  public static void RightClick() { mouse_event(8, 0, 0, 0, IntPtr.Zero); mouse_event(16, 0, 0, 0, IntPtr.Zero); }
   public static void Click() { mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
+  // Left, top, right and bottom.
+  public static int[] Place(long h) { Rect r; GetWindowRect(new IntPtr(h), out r); return new[] { r.L, r.T, r.R, r.B }; }
+  public static bool Close(long h) { return PostMessage(new IntPtr(h), 0x10, IntPtr.Zero, IntPtr.Zero); }
+  // Message boxes on the screen that are not ours.
+  public static List<long> Dialogs(uint ours) {
+    var list = new List<long>();
+    EnumWindows((h, _) => {
+      var name = new StringBuilder(200); GetClassName(h, name, 200);
+      if (!Owns(h, ours) && IsWindowVisible(h) && name.ToString() == "#32770") list.Add(h.ToInt64());
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
+  // The dock: topmost like the island and the companion, but flat and in the lower half.
+  public static int[] Dock(uint pid) {
+    int[] dock = null;
+    EnumWindows((h, _) => {
+      int[] r = Place(h.ToInt64());
+      if (Owns(h, pid) && IsWindowVisible(h) && (GetWindowLong(h, -20) & 8) != 0 && r[1] > 200 && r[3] - r[1] < 200) dock = r;
+      return true;
+    }, IntPtr.Zero);
+    return dock;
+  }
+  // Shows the menu of the empty desktop. The icons are a list inside of it.
+  static IntPtr IconView() {
+    IntPtr view = IntPtr.Zero;
+    EnumWindows((h, _) => {
+      var name = new StringBuilder(200); GetClassName(h, name, 200);
+      if (name.ToString() != "Progman" && name.ToString() != "WorkerW") return true;
+      view = FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null);
+      return view == IntPtr.Zero;
+    }, IntPtr.Zero);
+    return view;
+  }
+  // The layers of the desktop from front to back.
+  public static List<string> Layers() {
+    IntPtr desktop = FindWindow("Progman", null), layer = IntPtr.Zero;
+    var list = new List<string> { Describe(desktop, "desktop") };
+    while ((layer = FindWindowEx(desktop, layer, null, null)) != IntPtr.Zero) list.Add(Describe(layer, "layer"));
+    return list;
+  }
+  public static bool DesktopVisible() { return IsWindowVisible(IconView()); }
+  public static bool IconsVisible() { return IsWindowVisible(FindWindowEx(IconView(), IntPtr.Zero, "SysListView32", null)); }
   public static bool TaskbarVisible() { return IsWindowVisible(FindWindow("Shell_TrayWnd", null)); }
 }
 '@
@@ -82,18 +132,112 @@ function Shot([string] $name) {
   $graphics.Dispose(); $image.Dispose()
 }
 function App { Get-Process nobledesktop -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1 }
+# Hands a command to the running app, gives it time to act and returns the exit code.
+function Run([string] $arguments, [int] $seconds = 0) {
+  $process = Start-Process $exe $arguments -PassThru
+  # Without the handle the exit code is lost.
+  $null = $process.Handle
+  if ($process.WaitForExit(20000)) { $process.ExitCode } else { Say "  $arguments does not end" }
+  Start-Sleep $seconds
+}
+function StartApp([string] $arguments = '--autostart', [int] $seconds = 12) {
+  Start-Process $exe $arguments
+  Start-Sleep $seconds
+}
+# Waits for the end by itself, only the watching process needs a moment longer.
+function StopApp { Run '--quit' 2 }
+function Settings { Get-Content "$data\settings.json" -Raw | ConvertFrom-Json -AsHashtable }
+# Changes the settings while the app is closed, and starts it: ChangeSettings { param($s) $s.onboarded = $true }
+function ChangeSettings([scriptblock] $change) {
+  $null = StopApp
+  $settings = Settings
+  $null = & $change $settings
+  $settings | ConvertTo-Json -Depth 20 | Set-Content "$data\settings.json"
+  StartApp
+}
+# For checks of a feature that only make sense once the app is gone. They see $exe, $data and the functions,
+# but no variables of the feature.
+function AfterUninstall([scriptblock] $block) { $afterUninstall.Add($block) }
+
+# A window of another program in front of all others: maximized, or without a frame like a video.
+function Open-Other([bool] $video) {
+  $job = Start-Job -ArgumentList $video {
+    Add-Type -AssemblyName System.Windows.Forms
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'Smoke test'
+    if ($args[0]) {
+      $form.FormBorderStyle = 'None'
+      $form.StartPosition = 'Manual'
+      $form.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    } else { $form.WindowState = 'Maximized' }
+    $form.Add_Shown({ $this.TopMost = $true; $this.TopMost = $false; $this.Activate() })
+    $form.Handle.ToInt64()
+    [System.Windows.Forms.Application]::Run($form)
+  }
+  Start-Sleep 8
+  @{ Job = $job; Window = [long](Receive-Job $job | Select-Object -First 1) }
+}
+function Close-Other($other) {
+  $null = [Win]::Close($other.Window)
+  Wait-Job $other.Job -Timeout 20 | Out-Null
+  Remove-Job $other.Job -Force
+  Start-Sleep 3
+}
+# The dock takes clicks only while the pointer is on it.
+function Test-DockOnTop {
+  $app = App
+  $dock = [Win]::Dock($app.Id)
+  if (-not $dock) { return $false }
+  $x = [int](($dock[0] + $dock[2]) / 2); $y = $dock[3] - 40
+  [Win]::MoveTo($x, $y)
+  Start-Sleep 1
+  Say "  $([Win]::Under($x, $y))"
+  [Win]::Above($app.Id, $x, $y)
+}
+
+# The end of every run, whether it got through or not.
+function Close-Report {
+  $log = "$data\nobledesktop.log"
+  if (Test-Path $log) { Say '--- log'; Get-Content $log -Tail 60 | ForEach-Object { Say $_ } }
+  # Annotations stay readable in the check without downloading the artifact.
+  if ($env:GITHUB_ACTIONS) {
+    $report = (Get-Content "$Out/report.txt" -Raw).Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+    Write-Host "::notice title=Smoke test::$report"
+  }
+  if ($failures.Count) { Write-Host "::error title=Smoke test::$($failures -join ', ')"; exit 1 }
+}
+trap {
+  Say "  $($_.ScriptStackTrace)"
+  Check "the smoke test got to its end: $_" $false
+  try { Shot 'stopped' } catch { Say "  $_" }
+  Close-Report
+}
+
+# The runner greets with messages of Windows in the middle of the screen. Some appear only once the one in front of
+# them is closed.
+function CloseDialogs {
+  foreach ($try in 1..5) {
+    $dialogs = [Win]::Dialogs(0)
+    if (-not $dialogs.Count) { break }
+    foreach ($dialog in $dialogs) {
+      Say "  $([Win]::Describe($dialog, 'closed'))"
+      if (-not [Win]::Close($dialog)) { Say '  that is not allowed' }
+    }
+    Start-Sleep 2
+  }
+}
+CloseDialogs
 
 $cursorKey = 'HKCU:\Control Panel\Cursors'
 $cursorBefore = (Get-Item $cursorKey).GetValue('Arrow', '')
+Check 'Windows shows its icons' ([Win]::IconsVisible())
 
 Say "Windows build $([Environment]::OSVersion.Version)"
 Start-Process $Setup '/S' -Wait
-$exe = "$env:LOCALAPPDATA\NobleDesktop\nobledesktop.exe"
 Check 'installed' (Test-Path $exe)
 
 # The first start as Windows does it: only the desktop, no window in front.
-Start-Process $exe '--autostart'
-Start-Sleep 20
+StartApp '--autostart' 20
 $app = App
 Check 'app is running' ($null -ne $app)
 # The runner has a console in front. This also shows whether the desktop survives "show desktop".
@@ -138,14 +282,12 @@ if ($app) {
 $found = "$([Environment]::GetFolderPath('MyDocuments'))\Rauchprobe.txt"
 Set-Content $found 'smoke'
 foreach ($step in @(@('2-look', '--look papierwerk'), @('3-palette', '--flyout palette'), @('4-clipboard', '--flyout clipboard'), @('4-quick', '--flyout quick'), @('5-hub', '--hub'))) {
-  Start-Process $exe $step[1] -Wait
-  Start-Sleep 8
+  $code = Run $step[1] 8
   Shot $step[0]
-  Check "alive after $($step[1])" ($null -ne (App))
+  Check "alive after $($step[1])" ($code -eq 0 -and $null -ne (App))
 }
 # Finds a file by its name, once the index had time to notice it.
-Start-Process $exe '--flyout palette' -Wait
-Start-Sleep 5
+$null = Run '--flyout palette' 5
 [System.Windows.Forms.SendKeys]::SendWait('rauchprobe')
 Start-Sleep 3
 Shot '3-files'
@@ -154,6 +296,7 @@ Remove-Item $found
 # Types into the task widget of this look. Its place belongs to a screen of 1024 x 768.
 $screen = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
 if ($screen.Width -eq 1024 -and $screen.Height -eq 768) {
+  CloseDialogs
   $shell.MinimizeAll()
   Start-Sleep 3
   [Win]::MoveTo(214, 331)
@@ -164,10 +307,9 @@ if ($screen.Width -eq 1024 -and $screen.Height -eq 768) {
   [System.Windows.Forms.SendKeys]::SendWait('Smoke test{ENTER}')
   Start-Sleep 3
   Shot '5-typing'
-  $tasks = Get-Content "$env:APPDATA\NobleDesktop\tasks.json" -Raw -ErrorAction SilentlyContinue
+  $tasks = Get-Content "$data\tasks.json" -Raw -ErrorAction SilentlyContinue
   Check 'a desktop widget takes text' ("$tasks" -like '*Smoke test*')
-  Start-Process $exe '--hub' -Wait
-  Start-Sleep 5
+  $null = Run '--hub' 5
 }
 $app = App
 if ($app) {
@@ -178,46 +320,91 @@ if ($app) {
 $all = Get-Process nobledesktop, msedgewebview2 -ErrorAction SilentlyContinue
 Say ("memory {0:N0} MB in {1} processes" -f (($all | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB), @($all).Count)
 
-# Waits for the end by itself, only the watching process needs a moment longer.
-$quit = Start-Process $exe '--quit' -Wait -PassThru
-Start-Sleep 2
-Check 'ends on --quit' ($quit.ExitCode -eq 0 -and $null -eq (App))
+$code = StopApp
+Check 'ends on --quit' ($code -eq 0 -and $null -eq (App))
 Check 'taskbar is visible' ([Win]::TaskbarVisible())
 
-Start-Process $exe '--autostart'
-Start-Sleep 12
+StartApp
 Start-Process $Setup '/S' -Wait
 Check 'an update ends the running app' ($null -eq (App))
 Check 'an update keeps the taskbar' ([Win]::TaskbarVisible())
 
 # As if the introduction was done, so the pages open.
-$file = "$env:APPDATA\NobleDesktop\settings.json"
-$settings = Get-Content $file -Raw | ConvertFrom-Json -AsHashtable
-$settings.onboarded = $true
-$settings | ConvertTo-Json -Depth 20 | Set-Content $file
-Start-Process $exe '--autostart'
-Start-Sleep 12
+ChangeSettings { param($s) $s.onboarded = $true }
 Check 'starts after the update' ($null -ne (App))
-foreach ($page in 'looks', 'notes', 'board', 'downloads', 'focus', 'cleanup', 'disk', 'apps', 'settings') {
-  Start-Process $exe "--hub $page" -Wait
-  Start-Sleep 7
+foreach ($page in 'looks', 'widgets', 'notes', 'board', 'workspaces', 'downloads', 'focus', 'cleanup', 'disk', 'apps', 'blocker', 'settings', 'about') {
+  $code = Run "--hub $page" 7
   Shot "6-$page"
+  Check "page $page" ($code -eq 0 -and $null -ne (App))
 }
+
+# The blocker comes first: the update and the uninstall are checked with its list.
+foreach ($feature in 'blocker', 'updates', 'report', 'calendar', 'workspaces', 'guests', 'screen', 'backup') {
+  Say "--- $feature"
+  try { & "$PSScriptRoot/smoke/$feature.ps1" } catch { Say "  $($_.ScriptStackTrace)"; Check "${feature}: $_" $false }
+  if ($null -eq (App)) { StartApp }
+}
+
+# Other programs lie below the dock. Without the taskbar a maximized one fills the whole screen.
+ChangeSettings { param($s) $s.dock.hideTaskbar = $true }
+$shell.MinimizeAll()
+Start-Sleep 2
+$other = Open-Other $false
+$place = [Win]::Place($other.Window)
+Say "  maximized $place"
+Shot '7-floating'
+Check 'a maximized window fills the whole screen' ($place[0] -le 0 -and $place[1] -le 0 -and $place[2] -ge $screen.Width -and $place[3] -ge $screen.Height)
+Check 'the dock lies above it' (Test-DockOnTop)
+Close-Other $other
+$video = Open-Other $true
+Shot '7-video'
+Check 'a video gets the screen for itself' ($null -eq [Win]::Dock((App).Id))
+Close-Other $video
+Check 'the dock comes back after it' ($null -ne [Win]::Dock((App).Id))
+
+# The window stays open meanwhile and has to follow.
+$other = Open-Other $false
+ChangeSettings { param($s) $s.dock.reserve = $true; $s.desktop.hideIcons = $true }
+$place = [Win]::Place($other.Window)
+Say "  maximized $place"
+Shot '7-reserved'
+Check 'a maximized window ends at the dock' ($place[3] -gt $screen.Height - 120 -and $place[3] -lt $screen.Height - 50)
+Check 'the dock takes clicks in its own strip' (Test-DockOnTop)
+Close-Other $other
+
+$shell.MinimizeAll()
+Start-Sleep 2
+Check 'the icons are hidden' (-not [Win]::IconsVisible())
+Check 'the desktop itself is not' ([Win]::DesktopVisible())
+Say "  $([Win]::Under(4, 420))"
+Check 'the empty desktop takes clicks' ([Win]::Under(4, 420) -like '*SHELLDLL_DefView*')
+[Win]::MoveTo(4, 420)
+[Win]::RightClick()
+Start-Sleep 3
+Shot '7-menu'
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+$null = Run '--flyout desktop' 5
+Shot '7-icons'
+Check 'the panel with the files of the desktop opens' (@([Win]::Of((App).Id) | Where-Object { $_ -like "*'desktop' visible=True*" }).Count -eq 1)
+$null = StopApp
+Check 'the icons are back after the end' ([Win]::IconsVisible())
+StartApp
+Check 'the icons are hidden again' (-not [Win]::IconsVisible())
+
+Say '--- uninstall'
+Check 'runs until the uninstall' ($null -ne (App))
+$settingsBefore = (Get-FileHash "$data\settings.json").Hash
 Start-Process "$env:LOCALAPPDATA\NobleDesktop\uninstall.exe" '/S' -Wait
 Start-Sleep 12
 Check 'uninstalling ends the running app' ($null -eq (App))
 Check 'program files removed' (-not (Test-Path $exe))
 Check 'taskbar is visible afterwards' ([Win]::TaskbarVisible())
+Check 'icons are visible afterwards' ([Win]::IconsVisible())
 Check 'mouse pointer restored' ((Get-Item $cursorKey).GetValue('Arrow', '') -eq $cursorBefore)
 $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
 Check 'no autostart left' (-not ($run.PSObject.Properties.Name -contains 'NobleDesktop'))
+# A new installation finds everything as it was.
+Check 'the settings stay' ((Get-FileHash "$data\settings.json").Hash -eq $settingsBefore)
+foreach ($block in $afterUninstall) { try { & $block } catch { Check "after the uninstall: $_" $false } }
 
-$log = "$env:APPDATA\NobleDesktop\nobledesktop.log"
-if (Test-Path $log) { Say '--- log'; Get-Content $log -Tail 60 | ForEach-Object { Say $_ } }
-
-# Annotations stay readable in the check without downloading the artifact.
-if ($env:GITHUB_ACTIONS) {
-  $report = (Get-Content "$Out/report.txt" -Raw).Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
-  Write-Host "::notice title=Smoke test::$report"
-}
-if ($failures.Count) { Write-Host "::error title=Smoke test::$($failures -join ', ')"; exit 1 }
+Close-Report

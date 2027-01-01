@@ -25,7 +25,9 @@
     "board": true,
     "lyrics": false,
     "notifications": false,
-    "downloads": true
+    "downloads": true,
+    "calendar": true,
+    "workspaces": true
   },
   "activeLook": null,
   "appearance": {
@@ -95,7 +97,11 @@
     "pinned": [],
     "hideTaskbar": false,
     "autohide": false,
+    "reserve": false,
     "showRunning": true
+  },
+  "desktop": {
+    "hideIcons": false
   },
   "clipboard": {
     "maxEntries": 500,
@@ -176,12 +182,14 @@
   "hotkeys": {
     "board": "Ctrl+Alt+B",
     "clipboard": "Ctrl+Alt+V",
+    "discreet": "Ctrl+Alt+G",
     "focus": "Ctrl+Alt+F",
     "hideAll": "Ctrl+Alt+H",
     "mixer": "Ctrl+Alt+A",
     "nextLook": "Ctrl+Alt+L",
     "palette": "Ctrl+Alt+Space",
     "quick": "Ctrl+Alt+C",
+    "screenText": "Ctrl+Alt+X",
     "shelf": "Ctrl+Alt+S"
   },
   "recorder": {
@@ -192,7 +200,8 @@
   },
   "startup": {
     "autostart": false,
-    "startHidden": false
+    "startHidden": false,
+    "checkUpdates": false
   },
   "island": {
     "hover": true,
@@ -205,5 +214,15 @@
   "downloads": {
     "folder": "",
     "compatible": true
+  },
+  "discreet": {
+    "enabled": false,
+    "auto": false
+  },
+  "screenText": {
+    "language": ""
+  },
+  "calendar": {
+    "remindMin": 10
   }
 }

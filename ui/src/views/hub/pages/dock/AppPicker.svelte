@@ -12,8 +12,16 @@
   import AppIcon from '../../parts/AppIcon.svelte';
   import { fileName, pickFile } from '../../util/files';
 
-  interface Props { pinned: string[]; onpick: (app: StartApp) => void; onclose: () => void }
-  let { pinned, onpick, onclose }: Props = $props();
+  interface Props {
+    /** Targets that are chosen already. */
+    pinned?: string[];
+    title?: string;
+    /** What a click does, with `{name}`. */
+    action?: string;
+    onpick: (app: StartApp) => void;
+    onclose: () => void;
+  }
+  let { pinned = [], title, action, onpick, onclose }: Props = $props();
 
   const t = translator({
     title: ['Programm anheften', 'Pin a program'],
@@ -37,7 +45,7 @@
   }
 </script>
 
-<Modal title={t('title')} {onclose}>
+<Modal title={title ?? t('title')} {onclose}>
   <TextField bind:value={query} type="search" label={t('search')} placeholder={t('search')} />
   <div class="list">
     {#await apps}
@@ -45,7 +53,7 @@
     {:then list}
       {#each find(list) as { app } (app.id)}
         {const taken = $derived(pinned.includes(app.target))}
-        <button type="button" disabled={taken} aria-label={t('pin', { name: app.name })} onclick={() => onpick(app)}>
+        <button type="button" disabled={taken} aria-label={action?.replace('{name}', () => app.name) ?? t('pin', { name: app.name })} onclick={() => onpick(app)}>
           <AppIcon name={app.name} target={app.target} size={28} />{app.name}
           {#if taken}<Check />{:else}<Plus />{/if}
         </button>

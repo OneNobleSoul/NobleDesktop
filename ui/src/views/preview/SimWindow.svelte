@@ -1,6 +1,8 @@
 <script lang="ts">
   // Frame of a simulated window. `bare` leaves the title bar to the content.
+  import Copy from '@lucide/svelte/icons/copy';
   import Minus from '@lucide/svelte/icons/minus';
+  import Square from '@lucide/svelte/icons/square';
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
   import { translator } from '$lib/state/i18n.svelte';
@@ -11,15 +13,17 @@
     rect: Rect;
     z: number;
     focused: boolean;
+    maximized: boolean;
     bare?: boolean;
     onfocus: () => void;
     onmove: (x: number, y: number) => void;
+    onmaximize: () => void;
     onminimize?: () => void;
     onclose: () => void;
     children: Snippet;
   }
-  let { title, rect, z, focused, bare = false, onfocus, onmove, onminimize, onclose, children }: Props = $props();
-  const t = translator({ minimize: ['Minimieren', 'Minimise'], close: ['Schließen', 'Close'] });
+  let { title, rect, z, focused, maximized, bare = false, onfocus, onmove, onmaximize, onminimize, onclose, children }: Props = $props();
+  const t = translator({ minimize: ['Minimieren', 'Minimise'], maximize: ['Maximieren', 'Maximise'], restore: ['Verkleinern', 'Restore'], close: ['Schließen', 'Close'] });
 
   let grab = $state.raw<{ x: number; y: number } | null>(null);
   function press(e: PointerEvent): void {
@@ -30,7 +34,7 @@
 </script>
 
 <section
-  class={['window', { focused, bare }]}
+  class={['window', { focused, bare, maximized }]}
   aria-label={title}
   style:z-index={z}
   style:width="{rect.w}px"
@@ -39,10 +43,11 @@
   onpointerdowncapture={() => !focused && onfocus()}
 >
   <header>
-    <div class="grab" role="presentation" onpointerdown={press} onpointermove={(e) => grab && onmove(e.clientX - grab.x, e.clientY - grab.y)} onpointerup={() => (grab = null)} onpointercancel={() => (grab = null)}>
+    <div class="grab" role="presentation" ondblclick={onmaximize} onpointerdown={press} onpointermove={(e) => grab && onmove(e.clientX - grab.x, e.clientY - grab.y)} onpointerup={() => (grab = null)} onpointercancel={() => (grab = null)}>
       {#if !bare}{title}{/if}
     </div>
     {#if onminimize}<button type="button" aria-label={t('minimize')} onclick={onminimize}><Minus /></button>{/if}
+    <button type="button" aria-label={t(maximized ? 'restore' : 'maximize')} onclick={onmaximize}>{#if maximized}<Copy />{:else}<Square />{/if}</button>
     <button type="button" class="close" aria-label={t('close')} onclick={onclose}><X /></button>
   </header>
   <div class="content">{@render children()}</div>
@@ -57,6 +62,7 @@
     box-shadow: 0 0 0 1px rgb(0 0 0 / 0.22), 0 8px 22px rgb(0 0 0 / 0.2); animation: open 0.18s var(--ease);
   }
   .focused { box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3), 0 22px 60px rgb(0 0 0 / 0.38); }
+  .maximized { border-radius: 0; }
   header { display: flex; flex: none; height: 34px; background: var(--w-bar); }
   .grab { flex: 1; min-width: 0; padding: 0 14px; font-size: 12.5px; line-height: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; touch-action: none; }
   .window:not(.focused) .grab { color: var(--w-muted); }

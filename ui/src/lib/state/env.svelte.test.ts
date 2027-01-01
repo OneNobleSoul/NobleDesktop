@@ -49,10 +49,13 @@ it('does not ask again when other settings change', async () => {
   flushSync();
   await vi.advanceTimersByTimeAsync(5000);
   expect(get).toHaveBeenCalledTimes(1);
-  app.settings = { ...defaultSettings(), dock: { ...defaultSettings().dock, autohide: !defaultSettings().dock.autohide } };
-  flushSync();
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(get).toHaveBeenCalledTimes(2);
+  const { dock } = defaultSettings();
+  for (const [times, change] of [[2, { autohide: !dock.autohide }], [3, { reserve: !dock.reserve }]] as const) {
+    app.settings = { ...defaultSettings(), dock: { ...dock, ...change } };
+    flushSync();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(get).toHaveBeenCalledTimes(times);
+  }
 });
 
 it('notices when Windows reports another screen', async () => {

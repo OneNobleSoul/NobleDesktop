@@ -1,15 +1,38 @@
+<script module lang="ts">
+  /** The open dialogs of this window, the one on top is the last. */
+  const dialogs = $state<symbol[]>([]);
+</script>
+
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { fly } from 'svelte/transition';
   import { dismiss, toasts } from './toast.svelte';
+
+  interface Props {
+    /** Part of a dialog. That covers everything outside of it, and nothing there can be clicked. */
+    inDialog?: boolean;
+  }
+  let { inDialog = false }: Props = $props();
+
+  const me = Symbol('dialog');
+  onMount(() => {
+    if (!inDialog) return;
+    dialogs.push(me);
+    return () => dialogs.splice(dialogs.indexOf(me), 1);
+  });
+  const rise = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 16);
+  const isFront = $derived(inDialog ? dialogs.at(-1) === me : !dialogs.length);
 </script>
 
 <div class="stack" role="status" aria-live="polite">
-  {#each toasts as t (t.id)}
-    <div class={['toast', { error: t.tone === 'error' }]} transition:fly={{ y: 16, duration: 180 }}>
-      <span>{t.text}</span>
-      {#if t.action}<button type="button" onclick={() => { t.action?.run(); dismiss(t.id); }}>{t.action.label}</button>{/if}
-    </div>
-  {/each}
+  {#if isFront}
+    {#each toasts as t (t.id)}
+      <div class={['toast', { error: t.tone === 'error' }]} transition:fly={{ y: rise(), duration: 180 }}>
+        <span>{t.text}</span>
+        {#if t.action}<button type="button" onclick={() => { t.action?.run(); dismiss(t.id); }}>{t.action.label}</button>{/if}
+      </div>
+    {/each}
+  {/if}
 </div>
 
 <style>

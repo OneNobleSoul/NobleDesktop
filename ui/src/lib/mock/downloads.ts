@@ -1,8 +1,8 @@
 import type { Download, DownloadInfo, DownloadTools } from '../types';
 import type { Emit, Handlers } from './features';
+import { later } from './tools';
 
 const FOLDER = 'C:\\Users\\Demo\\Videos\\NobleDesktop';
-const later = <T>(value: T, ms: number) => new Promise<T>((done) => setTimeout(() => done(value), ms));
 
 const sample: Download = { id: '', url: '', title: '', quality: 'best', state: 'waiting', progress: 0, bytesPerSec: 0, etaSec: 0, path: '', error: '', startedAt: 0 };
 const samples: Partial<Download>[] = [

@@ -18,11 +18,15 @@ use tauri::{AppHandle, Manager, Url, Webview, WebviewWindow};
 
 use crate::error::{AppError, Result};
 use crate::log::log;
-use crate::messages::{bring_to_front, remote_window};
+use crate::messages::remote_window;
 use crate::state::{lock, AppState};
-use crate::{boards, tray, worker};
+use crate::windows::bring_to_front;
+use crate::{boards, crashes, discreet, tray, worker};
 
 pub const WEB: &str = "web";
+
+/// Title while nobody else may see which page is open.
+const NEUTRAL: &str = "NobleDesktop Web";
 
 const SCRIPT: &str = include_str!("web.js");
 
@@ -32,8 +36,8 @@ pub fn open(app: &AppHandle, address: &str) -> Result<()> {
     let (done, result) = channel();
     worker::queue(app, move |app| {
         let _ = done.send(match app.get_webview_window(WEB) {
-            Some(window) => window.navigate(url).and_then(|()| bring_to_front(&window)).map_err(AppError::from),
-            None => create(app, url),
+            Some(window) => window.navigate(url).map_err(AppError::from).and_then(|()| bring_to_front(&window)),
+            None => create(app, url).and_then(|window| bring_to_front(&window)),
         });
     });
     result
@@ -65,15 +69,14 @@ fn may_show(url: &Url) -> bool {
     is_web(url) || matches!(url.scheme(), "blob" | "about")
 }
 
-fn create(app: &AppHandle, url: Url) -> Result<()> {
+fn create(app: &AppHandle, url: Url) -> Result<WebviewWindow> {
     let state = app.state::<AppState>();
     let texts = if tray::is_german(&state.settings()) { &GERMAN } else { &ENGLISH };
     let button = json!({ "add": texts.add, "busy": texts.busy, "refused": texts.refused, "large": texts.failed });
     let same = app.clone();
     let downloads = Mutex::new(Downloads::default());
-    let window = remote_window(app, WEB, url, state.paths.data.join(WEB))
+    let window = remote_window(app, WEB, url, state.paths.data.join(WEB), (1120.0, 780.0))
         .title("NobleDesktop")
-        .inner_size(1120.0, 780.0)
         .initialization_script(SCRIPT.replace("(TEXTS)", &format!("({button})")))
         .on_navigation(may_show)
         .on_new_window(move |target, _| {
@@ -87,10 +90,9 @@ fn create(app: &AppHandle, url: Url) -> Result<()> {
             PermissionKind::AutomaticDownloads => PermissionResponse::Allow,
             _ => PermissionResponse::Deny,
         })
-        .on_page_load(|window, page| {
-            if page.event() == PageLoadEvent::Started {
-                show_title(&window, page.url(), "");
-            }
+        .on_page_load(|window, page| match page.event() {
+            PageLoadEvent::Started => show_title(&window, page.url(), ""),
+            PageLoadEvent::Finished => discreet::page_loaded(&window),
         })
         .on_document_title_changed(|window, title| {
             if let Ok(url) = window.url() {
@@ -125,12 +127,13 @@ fn create(app: &AppHandle, url: Url) -> Result<()> {
         })
         .build()?;
     limit_size(&window);
-    Ok(())
+    crashes::watch(&window);
+    Ok(window)
 }
 
 /// There is no address bar, so the title says where the page comes from.
 fn show_title(window: &WebviewWindow, url: &Url, title: &str) {
-    let _ = window.set_title(&title_of(url, title));
+    discreet::set_title(window, &title_of(url, title), NEUTRAL);
 }
 
 fn title_of(url: &Url, title: &str) -> String {

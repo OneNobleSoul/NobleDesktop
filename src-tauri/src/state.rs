@@ -4,18 +4,28 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use noble_backup::BackupResult;
 use noble_core::clipboard::ClipHistory;
 use noble_core::focus::FocusTimer;
 use noble_core::guard::GuardState;
+use noble_core::guests::GuestStore;
 use noble_core::journal::Journal;
 use noble_core::looks::LookStore;
 use noble_core::model::{Appearance, ClipEntry, Habit, Note, ReadingItem, Reminder, Settings, ShelfItem, Task};
-use noble_core::store::{read_with, renew_backup, Collection, SettingsStore};
+use noble_core::ocr::ScreenTextResult;
+use noble_core::store::{read_with, renew_backup, write_atomic, Collection, Loaded, SettingsStore};
+use noble_core::workspaces::Workspace;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, PrimitiveDateTime};
 
-use crate::error::Result;
+use crate::calendar::Calendars;
+use crate::commands::backup::BackupJob;
+use crate::error::{AppError, Result};
+use crate::guests::Offer;
 use crate::log::log;
+use crate::update::Updates;
+use crate::{discreet, workspaces};
 
 /// Locks a mutex even after a panic in another thread. The data are plain values,
 /// a half finished change is better than an app that no longer reacts.
@@ -35,6 +45,20 @@ pub fn now_local() -> OffsetDateTime {
 pub fn now_wall() -> PrimitiveDateTime {
     let now = now_local();
     PrimitiveDateTime::new(now.date(), now.time())
+}
+
+/// Content for a file with private data, encrypted for the current Windows user.
+pub fn seal<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>> {
+    let json = serde_json::to_vec(value).map_err(|error| AppError::msg(error.to_string()))?;
+    Ok(noble_win::secret::protect(&json)?)
+}
+
+/// Reads a file with content from [`seal`], or the version before when it is damaged. Empty for another
+/// Windows user, for example after copying the folder to another PC.
+pub fn read_sealed<T: DeserializeOwned>(path: &Path) -> Loaded<T> {
+    read_with(path, |sealed| {
+        serde_json::from_slice(&noble_win::secret::unprotect(sealed).ok()?).ok()
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +86,27 @@ impl Paths {
     /// Browser profile of one message service, separate from the app itself.
     pub fn message_profile(&self, id: &str) -> PathBuf {
         self.data.join("messages").join(id)
+    }
+    /// Widgets from other people with what they have stored.
+    pub fn guests(&self) -> PathBuf {
+        self.data.join("widgets")
+    }
+    /// The calendars with their links, sealed.
+    pub fn calendars_file(&self) -> PathBuf {
+        self.data.join("calendars.bin")
+    }
+    /// What is known about new versions.
+    pub fn update_file(&self) -> PathBuf {
+        self.data.join("update.json")
+    }
+    /// Setups of new versions while they are downloaded and started.
+    pub fn update_dir(&self) -> PathBuf {
+        self.data.join("update")
+    }
+    /// True while `noble_backup` holds files for the next start or for going back. Nothing that looks
+    /// unused may be deleted then.
+    pub fn holds_backup(&self) -> bool {
+        ["import", "undo"].iter().any(|name| self.data.join(name).exists())
     }
 }
 
@@ -143,6 +188,24 @@ pub struct AppState {
     pub recordings: Mutex<HashMap<String, Recording>>,
     /// Pictures and videos the windows may load, see `media`.
     pub files: Mutex<HashMap<String, PathBuf>>,
+    pub workspaces: Mutex<Collection<Workspace>>,
+    /// The workspace that is being set up and the way back.
+    pub workspace_run: Mutex<workspaces::Run>,
+    pub calendars: Mutex<Calendars>,
+    pub guests: Mutex<GuestStore>,
+    /// The package the user was asked about last.
+    pub guest_offer: Mutex<Option<Offer>>,
+    /// Folders of the widgets that were installed from one in this run, by id.
+    pub guest_folders: Mutex<HashMap<String, PathBuf>>,
+    pub discreet: Mutex<discreet::Mode>,
+    /// Real titles of the windows with remote pages, by label.
+    pub titles: Mutex<HashMap<String, discreet::Title>>,
+    /// Last text from the screen.
+    pub screen_text: Mutex<Option<ScreenTextResult>>,
+    pub updates: Mutex<Updates>,
+    pub backup: Mutex<BackupJob>,
+    /// What the import at this start has done.
+    pub imported: Mutex<Option<BackupResult>>,
     /// Held while a file without an own lock is written, so an older version never comes last.
     saving: Mutex<()>,
 }
@@ -150,15 +213,10 @@ pub struct AppState {
 impl AppState {
     pub fn open(data: &Path) -> Result<Self> {
         let paths = Paths { data: data.to_owned() };
-        for dir in [data.to_owned(), paths.clip_images(), paths.cursors()] {
+        for dir in [data.to_owned(), paths.clip_images(), paths.cursors(), paths.guests()] {
             std::fs::create_dir_all(dir)?;
         }
-        // The history is encrypted for the current Windows user. If it cannot be read,
-        // for example after copying the folder to another PC, it starts empty.
-        let stored = read_with(&paths.clip_file(), |sealed| {
-            let json = noble_win::secret::unprotect(sealed).ok()?;
-            serde_json::from_slice::<Vec<ClipEntry>>(&json).ok()
-        });
+        let stored = read_sealed::<Vec<ClipEntry>>(&paths.clip_file());
         let clips = ClipHistory::new(stored.value.unwrap_or_default());
         if stored.complete {
             remove_orphans(&paths, &clips);
@@ -190,6 +248,18 @@ impl AppState {
             disk: Mutex::default(),
             recordings: Mutex::default(),
             files: Mutex::default(),
+            workspaces: Mutex::new(Collection::open(data, "workspaces")?),
+            workspace_run: Mutex::new(workspaces::Run::open(&paths)),
+            calendars: Mutex::new(Calendars::open(&paths)),
+            guests: Mutex::new(GuestStore::open(data)),
+            guest_offer: Mutex::default(),
+            guest_folders: Mutex::default(),
+            discreet: Mutex::default(),
+            titles: Mutex::default(),
+            screen_text: Mutex::default(),
+            updates: Mutex::new(Updates::open(&paths)),
+            backup: Mutex::default(),
+            imported: Mutex::default(),
             saving: Mutex::default(),
             paths,
         })
@@ -201,9 +271,8 @@ impl AppState {
 
     pub fn save_clips(&self) -> Result<()> {
         let _order = lock(&self.saving);
-        let json = serde_json::to_vec(lock(&self.clips).entries()).map_err(|e| crate::error::AppError::msg(e.to_string()))?;
-        noble_core::store::write_atomic(&self.paths.clip_file(), &noble_win::secret::protect(&json)?)?;
-        Ok(())
+        let sealed = seal(lock(&self.clips).entries())?;
+        Ok(write_atomic(&self.paths.clip_file(), &sealed)?)
     }
 
     /// Saves after the user deleted something, and leaves no copy of it behind.
@@ -216,7 +285,7 @@ impl AppState {
     pub fn save_focus(&self) {
         let _order = lock(&self.saving);
         let json = serde_json::to_vec(&*lock(&self.focus)).unwrap_or_default();
-        if let Err(error) = noble_core::store::write_atomic(&self.paths.focus_file(), &json) {
+        if let Err(error) = write_atomic(&self.paths.focus_file(), &json) {
             log!("focus timer not saved: {error}");
         }
     }

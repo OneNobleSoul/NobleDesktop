@@ -73,14 +73,15 @@ pub fn serve<R: Runtime>(context: UriSchemeContext<'_, R>, request: Request<Vec<
     let range = request.headers().get(RANGE).and_then(|r| r.to_str().ok()).map(str::to_owned);
     tauri::async_runtime::spawn_blocking(move || {
         let response = read(&path, range.as_deref()).unwrap_or_else(|error| {
-            log!("{}: {error}", path.display());
+            log!("a picture or video: {error}");
             failure(StatusCode::NOT_FOUND)
         });
         responder.respond(response);
     });
 }
 
-fn failure(status: StatusCode) -> Response<Vec<u8>> {
+/// An empty answer.
+pub fn failure(status: StatusCode) -> Response<Vec<u8>> {
     let mut response = Response::new(Vec::new());
     *response.status_mut() = status;
     response

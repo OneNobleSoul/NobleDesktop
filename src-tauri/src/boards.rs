@@ -15,8 +15,12 @@ use crate::state::{lock, AppState};
 struct Boards(Mutex<BoardStore>);
 
 pub fn start(app: &AppHandle) {
-    let store = BoardStore::new(&app.state::<AppState>().paths.data);
-    app.manage(Boards(Mutex::new(store)));
+    let paths = &app.state::<AppState>().paths;
+    app.manage(Boards(Mutex::new(BoardStore::new(&paths.data))));
+    // The boards from before an import may come back and need their pictures.
+    if paths.holds_backup() {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(error) = store_of(&app).remove_unused(SystemTime::now()) {

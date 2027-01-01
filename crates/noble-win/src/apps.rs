@@ -2,14 +2,15 @@
 //!
 //! Targets come from the UI and from settings files, so everything is checked before Windows
 //! gets to see it. A target is either the path of an `.exe` or `.lnk` file or the id of a
-//! start menu entry behind the prefix `shell:AppsFolder\`. Command line arguments are not
-//! supported on purpose.
+//! start menu entry behind the prefix `shell:AppsFolder\`. Only [`launch_with`] takes start
+//! parameters, for the workspaces, whose targets the user has seen.
 //!
 //! Explorer extensions and virus scanners take part in these calls. They can take seconds, so
 //! do not call them from the UI thread.
 
 use crate::{Result, WinError};
 use serde::Serialize;
+use std::ffi::OsStr;
 use std::path::Path;
 
 const APPS_FOLDER: &str = r"shell:AppsFolder\";
@@ -46,8 +47,68 @@ pub fn start_apps() -> Result<Vec<StartApp>> {
 pub fn launch(target: &str) -> Result<()> {
     match app_id(target) {
         Some(id) => imp::open(&format!("{APPS_FOLDER}{}", id?), None),
-        None => launch_file(target),
+        None => launch_file(target, ""),
     }
+}
+
+/// Starts an app with parameters. Only an `.exe` takes them: a link has its own, and an app from the
+/// store does not read any.
+pub fn launch_with(target: &str, args: &str) -> Result<()> {
+    if args.is_empty() {
+        return launch(target);
+    }
+    if app_id(target).is_some() || extension(target) != "exe" || args.contains(char::is_control) {
+        return Err(WinError::Invalid("these start parameters do not work".into()));
+    }
+    launch_file(target, args)
+}
+
+/// Opens a folder on a drive in Explorer, and nothing else.
+pub fn open_folder(path: &str) -> Result<()> {
+    let path = existing(path, Network::Refused)?;
+    if !Path::new(&path).is_dir() {
+        return Err(WinError::Invalid("this is not a folder".into()));
+    }
+    // Without the backslash Windows would prefer a program with the same name beside the folder.
+    imp::open(&format!(r"{}\", path.trim_end_matches('\\')), None)
+}
+
+/// The program behind a target: the file itself, or what a link or an entry of the start menu points to.
+/// `None` for store apps and for links Windows knows nothing about.
+pub fn program_behind(target: &str) -> Option<String> {
+    let program = match app_id(target) {
+        Some(id) => imp::link_target(&format!("{APPS_FOLDER}{}", id.ok()?)),
+        None if extension(target) == "lnk" => imp::link_target(&existing(target, Network::Refused).ok()?),
+        None => Some(target.to_owned()),
+    };
+    program.filter(|path| extension(path) == "exe")
+}
+
+/// Some programs move into a new folder with every update, for example from `app-1.0.9` to
+/// `app-1.0.10`. Returns where the program is now, or the path as it is.
+pub fn newest_version(path: &str) -> String {
+    let is_lost = checked_path(path, Network::Refused).is_ok_and(|path| !Path::new(&path).exists());
+    let found = if is_lost { find_version(Path::new(path)) } else { None };
+    found.unwrap_or_else(|| path.to_owned())
+}
+
+/// The same file in a folder beside its own that only differs in its version.
+fn find_version(path: &Path) -> Option<String> {
+    let (file, folder) = (path.file_name()?, path.parent()?);
+    let name = without_version(folder.file_name()?.to_str()?)?;
+    let is_version = |other: &OsStr| other.to_str().and_then(without_version).as_ref() == Some(&name);
+    let folders = std::fs::read_dir(folder.parent()?).ok()?.flatten();
+    folders
+        .filter(|entry| is_version(&entry.file_name()) && entry.path().join(file).is_file())
+        // The one that was written last. To compare the numbers would need the scheme of every program.
+        .max_by_key(|entry| entry.metadata().and_then(|meta| meta.modified()).ok())
+        .and_then(|entry| entry.path().join(file).to_str().map(str::to_owned))
+}
+
+/// Name of a folder without the version at its end. `None` when there is none.
+fn without_version(name: &str) -> Option<String> {
+    let plain = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    (plain.len() < name.len()).then(|| plain.to_lowercase())
 }
 
 /// The icon of an app, a file or a folder as PNG. `size` is limited to 16..=256 pixels.
@@ -73,7 +134,7 @@ pub fn open_path(path: &str) -> Result<()> {
     }
     let extension = extension(&path);
     if PROGRAMS.contains(&extension.as_str()) {
-        launch_file(&path)
+        launch_file(&path, "")
     } else if SCRIPTS.contains(&extension.as_str()) {
         Err(WinError::Invalid(format!(
             ".{extension} files can run code and are not opened from here"
@@ -96,6 +157,10 @@ pub fn open_file(path: &str) -> Result<()> {
     }
 }
 
+pub fn open_recycle_bin() -> Result<()> {
+    imp::open("shell:RecycleBinFolder", None)
+}
+
 /// Opens a web page in the default browser.
 pub fn open_url(url: &str) -> Result<()> {
     imp::open(checked_url(url)?, None)
@@ -109,14 +174,14 @@ pub fn open_settings(page: &str) -> Result<()> {
     imp::open(&format!("ms-settings:{page}"), None)
 }
 
-fn launch_file(path: &str) -> Result<()> {
+fn launch_file(path: &str, args: &str) -> Result<()> {
     let path = existing(path, Network::Refused)?;
     if !PROGRAMS.contains(&extension(&path).as_str()) || !Path::new(&path).is_file() {
         return Err(WinError::Invalid("only .exe and .lnk files can be started".into()));
     }
     // Older programs look for their files in the current folder.
     let folder = path.rfind('\\').map(|end| &path[..=end]);
-    imp::open(&path, folder)
+    imp::open_with_args(&path, args, folder)
 }
 
 /// Whether a file may live on another computer. Programs may not: a share on the internet
@@ -181,6 +246,11 @@ fn checked_url(url: &str) -> Result<&str> {
     }
 }
 
+/// What [`launch`] accepts, by the ending of the name.
+pub(crate) fn is_program(name: &str) -> bool {
+    PROGRAMS.contains(&extension(name).as_str())
+}
+
 fn extension(path: &str) -> String {
     let name = path.rsplit('\\').next().unwrap_or_default();
     name.rsplit_once('.')
@@ -211,6 +281,9 @@ fn to_straight_rgba(pixels: &mut [u8]) {
     }
 }
 
+#[cfg(windows)]
+pub(crate) use imp::{shown_name, Com};
+
 #[cfg(not(windows))]
 mod imp {
     use super::{Result, StartApp};
@@ -228,6 +301,14 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn open_with_args(_: &str, _: &str, _: Option<&str>) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn link_target(_: &str) -> Option<String> {
+        None
+    }
+
     pub fn icon_png(_: &str, _: u32) -> Result<Vec<u8>> {
         Err(WinError::Unsupported)
     }
@@ -242,15 +323,15 @@ mod imp {
     use super::{to_straight_rgba, Result, StartApp, APPS_FOLDER};
     use crate::clipboard::{encode_png, Image};
     use crate::WinError;
-    use windows::core::{w, Owned, HRESULT, HSTRING, PCWSTR};
-    use windows::Win32::Foundation::{ERROR_CANCELLED, SIZE};
+    use windows::core::{w, Owned, GUID, HRESULT, HSTRING, PCWSTR};
+    use windows::Win32::Foundation::{ERROR_CANCELLED, PROPERTYKEY, SIZE};
     use windows::Win32::Graphics::Gdi::{
         GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC,
     };
     use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, ILCreateFromPathW, ILFree, IShellItem, IShellItemImageFactory,
+        BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, ILCreateFromPathW, ILFree, IShellItem, IShellItem2, IShellItemImageFactory,
         SHCreateItemFromParsingName, SHGetKnownFolderItem, SHOpenFolderAndSelectItems, ShellExecuteExW, KF_FLAG_DEFAULT,
         SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, SIIGBF_ICONONLY,
     };
@@ -258,10 +339,10 @@ mod imp {
 
     /// COM for the current thread. Does nothing when the thread already uses another mode,
     /// because the shell interfaces work there as well.
-    struct Com(HRESULT);
+    pub(crate) struct Com(HRESULT);
 
     impl Com {
-        fn init() -> Self {
+        pub(crate) fn init() -> Self {
             // SAFETY: every successful call is balanced in `drop`.
             Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) })
         }
@@ -302,6 +383,13 @@ mod imp {
         })
     }
 
+    /// Name of a file or folder as Explorer shows it. COM has to be initialised.
+    pub(crate) fn shown_name(path: &str) -> Option<String> {
+        // SAFETY: the string is NUL terminated and outlives the call.
+        let item: IShellItem = unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None) }.ok()?;
+        display_name(&item, SIGDN_NORMALDISPLAY)
+    }
+
     fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
         // SAFETY: returns a NUL terminated string that belongs to us.
         let text = unsafe { item.GetDisplayName(kind) }.ok()?;
@@ -312,26 +400,50 @@ mod imp {
         name
     }
 
+    /// What a link, or an entry of the start menu that is one, points to.
+    pub fn link_target(item: &str) -> Option<String> {
+        /// `PKEY_Link_TargetParsingPath`
+        const TARGET: PROPERTYKEY = PROPERTYKEY {
+            fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25),
+            pid: 2,
+        };
+        let _com = Com::init();
+        // SAFETY: the string is NUL terminated and outlives the call, COM is initialised.
+        let item: IShellItem2 = unsafe { SHCreateItemFromParsingName(&HSTRING::from(item), None) }.ok()?;
+        // SAFETY: returns a NUL terminated string that belongs to us.
+        let text = unsafe { item.GetString(&TARGET) }.ok()?;
+        // SAFETY: as above.
+        let path = unsafe { text.to_string() }.ok();
+        // SAFETY: the string is not used after this.
+        unsafe { CoTaskMemFree(Some(text.0.cast())) };
+        path
+    }
+
     /// Opens whatever Windows associates with `file`. Callers have checked it.
     pub fn open(file: &str, folder: Option<&str>) -> Result<()> {
-        execute(PCWSTR::null(), file, folder)
+        execute(PCWSTR::null(), file, "", folder)
+    }
+
+    pub fn open_with_args(file: &str, args: &str, folder: Option<&str>) -> Result<()> {
+        execute(PCWSTR::null(), file, args, folder)
     }
 
     /// Lets the user choose a program for the file.
     pub fn open_with(file: &str) -> Result<()> {
-        execute(w!("openas"), file, None)
+        execute(w!("openas"), file, "", None)
     }
 
     /// A verb of null means the default action.
-    fn execute(verb: PCWSTR, file: &str, folder: Option<&str>) -> Result<()> {
+    fn execute(verb: PCWSTR, file: &str, args: &str, folder: Option<&str>) -> Result<()> {
         let _com = Com::init();
-        let (file, folder) = (HSTRING::from(file), folder.map(HSTRING::from));
+        let (file, args, folder) = (HSTRING::from(file), HSTRING::from(args), folder.map(HSTRING::from));
         let mut info = SHELLEXECUTEINFOW {
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
             // We report errors ourselves, and the calling thread may end right after this.
             fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
             lpVerb: verb,
             lpFile: PCWSTR(file.as_ptr()),
+            lpParameters: PCWSTR(args.as_ptr()),
             lpDirectory: folder.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr())),
             nShow: SW_SHOWNORMAL.0,
             ..Default::default()
@@ -436,13 +548,16 @@ mod imp {
 
     #[cfg(test)]
     mod tests {
-        use super::super::{icon_png, launch, open_file, open_path, reveal, start_apps, Network};
+        use super::super::{
+            extension, icon_png, launch, launch_with, open_file, open_folder, open_path, program_behind, reveal, start_apps, Network, Path,
+        };
         use super::*;
         use crate::appwindows;
-        use crate::appwindows::testing::{desktop_lock, wait_until};
+        use crate::appwindows::testing::{desktop_lock, wait_until, wait_until_or};
         use crate::clipboard::decode_png;
         use std::ffi::c_void;
         use std::path::PathBuf;
+        use std::time::{Duration, Instant};
         use windows::Win32::Graphics::Gdi::CreateDIBSection;
 
         fn system_file(name: &str) -> String {
@@ -491,6 +606,65 @@ mod imp {
             let hwnd = find().unwrap().hwnd;
             appwindows::close(hwnd).unwrap();
             assert!(wait_until(|| !appwindows::list().iter().any(|w| w.hwnd == hwnd)));
+        }
+
+        #[test]
+        #[ignore = "opens Notepad on the desktop"]
+        fn parameters_reach_the_program_on_real_windows() {
+            let _desktop = desktop_lock();
+            let folder = std::env::temp_dir().join("noble win workspaces");
+            std::fs::create_dir_all(&folder).unwrap();
+            let file = folder.join("Übung 1.txt");
+            std::fs::write(&file, "text").unwrap();
+            launch_with(&system_file("notepad.exe"), &format!("\"{}\"", file.display())).unwrap();
+            let find = || appwindows::list().into_iter().find(|w| w.title.contains("Übung 1"));
+            assert!(wait_until(|| find().is_some()));
+            appwindows::close(find().unwrap().hwnd).unwrap();
+            assert!(wait_until(|| find().is_none()));
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+
+        #[test]
+        #[ignore = "needs the start menu of Windows"]
+        fn reads_the_real_programs_behind_the_start_menu() {
+            let apps = start_apps().unwrap();
+            let programs: Vec<_> = apps.iter().filter_map(|app| program_behind(&app.target)).collect();
+            assert!(!programs.is_empty(), "{} entries", apps.len());
+            assert!(
+                programs
+                    .iter()
+                    .all(|path| path.get(1..3) == Some(r":\") && extension(path) == "exe"),
+                "{programs:?}"
+            );
+        }
+
+        #[test]
+        #[ignore = "opens Explorer on the desktop"]
+        fn explorer_tells_its_folder_on_real_windows() {
+            let _desktop = desktop_lock();
+            let folder = std::env::temp_dir().join("noble Übung 100%25");
+            std::fs::create_dir_all(&folder).unwrap();
+            // `TEMP` may be written in the short form with a tilde.
+            let end = r"\noble Übung 100%25";
+            let find = || {
+                let folders = appwindows::shown_folders().unwrap_or_default();
+                folders.into_iter().find(|(_, shown)| shown.ends_with(end))
+            };
+            assert!(find().is_none());
+            open_folder(&folder.to_string_lossy()).unwrap();
+            // The first window of Explorer takes long on a fresh system.
+            let opened = Instant::now();
+            let in_time = wait_until_or(Duration::from_secs(60), || find().is_some());
+            println!("after {:?}", opened.elapsed());
+            assert!(in_time, "{:?} {:?}", appwindows::explorer_windows(), appwindows::list());
+            let (hwnd, shown) = find().unwrap();
+            assert!(Path::new(&shown).is_dir(), "{shown}");
+            assert!(appwindows::list()
+                .iter()
+                .any(|w| w.hwnd == hwnd && w.process.eq_ignore_ascii_case("explorer.exe")));
+            appwindows::close(hwnd).unwrap();
+            assert!(wait_until(|| find().is_none()));
+            std::fs::remove_dir_all(folder).unwrap();
         }
 
         #[test]
@@ -594,6 +768,59 @@ mod tests {
         assert!(checked_path(path, Network::Allowed).is_ok());
         assert!(local(path).is_err());
         assert!(local("//server/share/app.exe").is_err());
+    }
+
+    #[test]
+    fn only_programs_on_a_drive_take_parameters() {
+        for (target, args) in [
+            (r"shell:AppsFolder\a.exe", "-v"),
+            (r"C:\App\app.lnk", "-v"),
+            (r"C:\App\app.bat", "-v"),
+            (r"C:\App\app.exe", "-v\0"),
+            (r"C:\App\app.exe", "-v\n"),
+            (r"\\server\share\app.exe", "-v"),
+            (r"C:\App\missing.exe", "-v"),
+        ] {
+            assert!(matches!(launch_with(target, args), Err(WinError::Invalid(_))), "{target} {args:?}");
+        }
+    }
+
+    #[test]
+    fn the_program_behind_a_path_is_the_path() {
+        assert_eq!(program_behind(r"C:\App\App.EXE").as_deref(), Some(r"C:\App\App.EXE"));
+        for none in ["", r"C:\App\missing.lnk", r"C:\App", r"shell:AppsFolder\"] {
+            assert_eq!(program_behind(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn an_updated_program_is_found_again() {
+        let root = std::env::temp_dir().join(format!("noble-win-versions-{}", std::process::id()));
+        let make = |folder: &str| {
+            let path = root.join(folder).join("chat.exe");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            // The time of a folder is not exact enough everywhere.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            path.to_str().unwrap().to_owned()
+        };
+        let old = root.join("app-1.0.9").join("chat.exe");
+        assert_eq!(find_version(&old), None, "not even the folder is there");
+        make("app-1.0.11");
+        let newest = make("App-1.0.10");
+        make("other-1.0.12");
+        make("app-x");
+        std::fs::create_dir_all(root.join("app-1.0.13")).unwrap();
+        assert_eq!(find_version(&old).as_deref(), Some(newest.as_str()));
+        assert_eq!(
+            find_version(&root.join("packages").join("chat.exe")),
+            None,
+            "no version in the name"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+        for path in ["", "chat.exe", r"\\server\app-1\chat.exe", r"C:\missing\app-1\chat.exe"] {
+            assert_eq!(newest_version(path), path);
+        }
     }
 
     #[test]

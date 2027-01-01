@@ -122,7 +122,7 @@ impl Watch {
     }
 
     fn quiet(&mut self, app: &AppHandle, again: bool) {
-        let Some(monitor) = windows::monitors(app).into_iter().next() else {
+        let Some(monitor) = windows::system_monitors(app).into_iter().next() else {
             return;
         };
         let quiet = noble_win::appwindows::is_top_taken(&monitor, REACH);

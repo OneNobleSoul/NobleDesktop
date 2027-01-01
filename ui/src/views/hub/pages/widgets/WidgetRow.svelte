@@ -7,7 +7,7 @@
   import { app } from '$lib/state/app.svelte';
   import { local, translator } from '$lib/state/i18n.svelte';
   import type { WidgetInstance } from '$lib/types';
-  import { widgetDef } from '$lib/widgets/registry';
+  import { widgetDef, widgetName } from '$lib/widgets/registry';
   import { reducedMotion } from '../../state/visuals.svelte';
   import WidgetConfig from './WidgetConfig.svelte';
 
@@ -16,7 +16,7 @@
 
   const t = translator({ options: ['Einstellungen', 'Options'], remove: ['Entfernen', 'Remove'], monitor: ['Bildschirm', 'Screen'] });
   const def = $derived(widgetDef(widget.kind));
-  const name = $derived(def ? local(def.name) : widget.kind);
+  const name = $derived(local(widgetName(widget.kind)));
 </script>
 
 <li class={{ open }}>

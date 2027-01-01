@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 noble-core.workspace = true
+noble-hosts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -23,7 +24,10 @@ windows = { workspace = true, features = [
   "Devices_Radios",
   "Foundation",
   "Foundation_Collections",
+  "Globalization",
+  "Graphics_Imaging",
   "Media_Control",
+  "Media_Ocr",
   "Networking_Connectivity",
   "Storage_Streams",
   "ApplicationModel",
@@ -32,12 +36,14 @@ windows = { workspace = true, features = [
   "Win32_Devices_Display",
   "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinHttp",
   "Win32_Networking_WinSock",
   "Win32_Security",
   "Win32_Security_Cryptography",
@@ -70,6 +76,10 @@ windows = { workspace = true, features = [
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(windows)'.dev-dependencies]
+noble-image.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

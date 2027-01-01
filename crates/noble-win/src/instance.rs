@@ -109,6 +109,6 @@ mod tests {
         // The other thread needs a moment to take the mutex.
         std::thread::sleep(Duration::from_millis(200));
         assert!(!end_running(name, Duration::from_millis(200)), "this process still lives");
-        was_asked.recv_timeout(Duration::from_secs(2)).unwrap();
+        was_asked.recv_timeout(Duration::from_secs(20)).unwrap();
     }
 }

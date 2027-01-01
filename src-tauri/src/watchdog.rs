@@ -1,5 +1,5 @@
-//! Brings back the taskbar, the screen colours and the power plan when the app dies, for
-//! example when it is ended in the Task Manager. A second, tiny process waits for that moment.
+//! Brings back the taskbar, the desktop icons, the screen colours and the power plan when the app
+//! dies, for example when it is ended in the Task Manager. A second, tiny process waits for that moment.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,7 +36,7 @@ pub fn run(pid: u32, data: &Path) -> i32 {
         return 1;
     };
     // After a normal exit the journal no longer mentions any of these.
-    for change in [Change::Taskbar, Change::NightLight, Change::PowerPlan] {
+    for change in [Change::Taskbar, Change::DesktopIcons, Change::NightLight, Change::PowerPlan] {
         if let Err(error) = restore::undo(&journal, change) {
             eprintln!("{error}");
         }

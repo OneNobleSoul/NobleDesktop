@@ -30,12 +30,16 @@ Ungesichertes liegt nur im Arbeitsspeicher, nach einem Absturz ist es weg.
 
 ## Notizen und Woche
 
-Eine Notiz wird zum Plan, sobald sie einen Tag oder einen Stand hat. Die Stände sind Idee, In Arbeit,
+Beides steht auf der Seite **Notizen und Kalender**. Der Reiter **Schreiben** ist für die Notizen da.
+
+Eine Notiz wird zum Plan, sobald sie einen Tag oder einen Status hat. Zur Wahl stehen Idee, In Arbeit,
 Bereit und Erledigt. Pläne ohne eigenes Bild bekommen eines aus den Farben des Looks.
 
-Der Reiter **Woche** zeigt alle Pläne von Montag bis Sonntag, dazu fällige Aufgaben und Erinnerungen.
-Ein Doppelklick legt einen Plan an. Verschieben geht mit der Maus oder mit `Strg` und den
-Pfeiltasten. Unter **Ohne Tag** liegt, was noch keinen Termin hat.
+Der Reiter **Woche** zeigt alle Pläne von Montag bis Sonntag, dazu Termine, fällige Aufgaben und
+Erinnerungen. Ein Doppelklick legt einen Plan an. Verschieben geht mit der Maus oder mit `Strg` und den
+Pfeiltasten. Unter **Ohne Tag** liegt, was noch keinen Tag hat.
+
+Die Termine kommen aus deinen verbundenen Kalendern: [[Kalender]].
 
 ---
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { below, CAPSULE_H, contains, EDGE, frame, GAP, HANDLE, PANEL, reaches, regions, STAGE, TOAST, type Shape } from './geometry';
+import { below, CAPSULE_H, contains, EDGE, frame, GAP, HANDLE, onButton, PANEL, reaches, regions, STAGE, TOAST, type Shape } from './geometry';
 
 const shape = (part: Partial<Shape> = {}): Shape => ({ open: false, capsule: 0, hover: true, floating: false, flat: false, toasts: 0, ...part });
 const at = (part: Partial<Shape>, x: number, y: number) => reaches(STAGE.w, shape(part), { x, y });
@@ -58,6 +58,13 @@ describe('reaches', () => {
     expect(at({ capsule: 200, toasts: 1 }, middle, y({ capsule: 200 }))).toBe(false);
     expect(at({ open: true, toasts: 1 }, middle, y({ open: true }))).toBe(true);
   });
+});
+
+it('knows the button at the right end of the closed island', () => {
+  const on = (x: number, button = 80, y = 10) => onButton(STAGE.w, { capsule: 300, flat: false }, button, { x, y });
+  expect([369, 370, 449, 450].map((x) => on(x))).toEqual([false, true, true, false]);
+  expect(on(449, 0)).toBe(false);
+  expect(on(400, 80, GAP + CAPSULE_H)).toBe(false);
 });
 
 it('counts the right and lower side of an area as outside', () => {

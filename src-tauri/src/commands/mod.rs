@@ -3,11 +3,15 @@
 //! All commands are `async`, so they run beside the main thread and a slow one
 //! never freezes a window. A new command also has to be listed in `build.rs`.
 
+pub mod backup;
 pub mod board;
+pub mod calendar;
 pub mod clipboard;
 pub mod desktop;
+pub mod discreet;
 pub mod downloads;
 pub mod files;
+pub mod guests;
 pub mod island;
 pub mod items;
 pub mod looks;
@@ -15,11 +19,22 @@ pub mod maintenance;
 pub mod pictures;
 pub mod quick;
 pub mod recorder;
+pub mod report;
+pub mod screentext;
 pub mod settings;
 pub mod shell;
 pub mod system;
+pub mod update;
+pub mod workspaces;
+
+use std::io::Read;
+use std::path::Path;
 
 use tauri::ipc::Invoke;
+use tauri::WebviewWindow;
+
+use crate::error::{AppError, Result};
+use crate::windows::HUB;
 
 pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -60,6 +75,8 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         desktop::apps_list,
         desktop::app_launch,
         desktop::app_icon,
+        desktop::desktop_items,
+        desktop::recycle_bin_open,
         desktop::set_hit_regions,
         desktop::dock_resize,
         desktop::focus_window,
@@ -138,18 +155,86 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         downloads::dl_cancel,
         downloads::dl_list,
         downloads::dl_clear,
+        workspaces::workspaces_list,
+        workspaces::workspace_capture,
+        workspaces::workspace_save,
+        workspaces::workspace_confirm,
+        workspaces::workspace_remove,
+        workspaces::workspace_start,
+        workspaces::workspace_undo,
+        workspaces::workspace_state,
+        calendar::calendar_list,
+        calendar::calendar_add,
+        calendar::calendar_update,
+        calendar::calendar_remove,
+        calendar::calendar_refresh,
+        calendar::calendar_events,
+        calendar::appointment_join,
+        guests::list_guests,
+        guests::open_guest,
+        guests::install_guest,
+        guests::reload_guest,
+        guests::remove_guest,
+        guests::export_guest,
+        guests::guest_preview,
+        guests::guest_data,
+        guests::save_guest_data,
+        guests::guest_stopped,
+        discreet::discreet_state,
+        discreet::discreet_set,
+        discreet::discreet_preview,
+        screentext::screen_text,
+        screentext::screen_text_languages,
+        screentext::screen_text_last,
+        screentext::screen_text_copy,
+        backup::backup_state,
+        backup::backup_create,
+        backup::backup_open,
+        backup::backup_import,
+        backup::backup_close,
+        backup::backup_cancel,
+        backup::backup_undo,
+        backup::backup_undo_delete,
+        update::update_state,
+        update::update_check,
+        update::update_install,
+        report::report_build,
+        report::report_save,
+        report::ui_error,
         shell::quit,
     ]
 }
 
 /// Runs work that takes long or waits for Windows on a thread meant for it.
-pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> crate::error::Result<T> + Send + 'static) -> crate::error::Result<T> {
+pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tauri::async_runtime::spawn_blocking(work)
         .await
-        .map_err(|e| crate::error::AppError::msg(format!("the task was stopped: {e}")))?
+        .map_err(|e| AppError::msg(format!("the task was stopped: {e}")))?
 }
 
 pub fn data_url(mime: &str, bytes: &[u8]) -> String {
     use base64::Engine;
     format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// Reads one byte more than allowed at most, so a huge file is refused without loading it.
+pub fn read_limited(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Refuses a command in every window but the hub, the only place to change calendars, workspaces, widgets
+/// from other people and backups.
+pub fn only_hub(window: &WebviewWindow) -> Result<()> {
+    only_in(window, &[HUB])
+}
+
+/// Refuses a command in every window but these.
+pub fn only_in(window: &WebviewWindow, labels: &[&str]) -> Result<()> {
+    if labels.contains(&window.label()) {
+        Ok(())
+    } else {
+        Err(AppError::msg("this only works in the main window"))
+    }
 }

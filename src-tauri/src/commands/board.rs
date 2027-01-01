@@ -1,14 +1,13 @@
 //! Mood boards and their pictures.
 
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use base64::Engine;
 use noble_core::boards::{BoardDoc, BoardImage, BoardInfo, MAX_PICTURE_BYTES};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-use super::blocking;
+use super::{blocking, read_limited};
 use crate::boards::{add_picture, picture_path, store_of};
 use crate::error::{AppError, Result};
 use crate::media;
@@ -129,13 +128,6 @@ fn file_stem(name: &str) -> String {
     } else {
         clean.into()
     }
-}
-
-/// Reads one byte more than allowed at most, so a huge file is refused without loading it.
-fn read_limited(path: &Path, limit: usize) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)?.take(limit as u64 + 1).read_to_end(&mut bytes)?;
-    Ok(bytes)
 }
 
 fn from_data_url(data: &str, limit: usize) -> Result<Vec<u8>> {

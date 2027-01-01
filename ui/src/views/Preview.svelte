@@ -10,6 +10,7 @@
   import Dock from './dock/Dock.svelte';
   import { MARGIN, metrics } from './dock/layout';
   import Flyout from './flyout/Flyout.svelte';
+  import { maximizedOf } from './hub/pages/dock/maximized';
   import { open as openPage } from './hub/state/hub.svelte';
   import { STAGE } from './island/geometry';
   import Island from './island/Island.svelte';
@@ -30,12 +31,14 @@
 
   let width = $state(innerWidth);
   let height = $state(innerHeight);
-  const reserved = $derived.by(() => {
+  const strip = (free: boolean) => {
     const { edge, iconSize } = app.settings.appearance.dock;
-    return insets(edge, enabled('dock') && !app.settings.dock.autohide ? MARGIN + metrics(iconSize, false).thickness : 0);
-  });
-  const area = $derived(workArea({ width, height }, reserved));
-  const windows = new Windows(() => area);
+    return insets(edge, enabled('dock') && free ? MARGIN + metrics(iconSize, false).thickness : 0);
+  };
+  /** Our own views keep clear of the dock, also while it floats above the maximized windows of other programs. */
+  const area = $derived(workArea({ width, height }, strip(!app.settings.dock.autohide)));
+  const maximized = $derived(workArea({ width, height }, strip(maximizedOf(app.settings.dock) === 'end')));
+  const windows = new Windows(() => area, () => maximized);
   const frames = $derived(windows.frames(showWindows));
 
   let flyout = $state.raw<{ id: FlyoutId } | null>(null);
@@ -116,19 +119,21 @@
 <div class={['screen', { editing }]}>
   <div class="layer"><Wallpaper /></div>
   <div class="layer desk">
-    {#if showIcons}<div class="shortcuts" style:left="{area.x + 14}px" style:top="{area.y + 14}px"><DesktopIcons onopen={openHub} /></div>{/if}
+    {#if showIcons && !app.settings.desktop.hideIcons}<div class="shortcuts" style:left="{area.x + 14}px" style:top="{area.y + 14}px"><DesktopIcons onopen={openHub} /></div>{/if}
     <Desk />
   </div>
   <div class="layer windows">
-    {#each frames as { id, title, rect, focused, z, window: w } (id)}
+    {#each frames as { id, title, rect, maximized, focused, z, window: w } (id)}
       <SimWindow
         {title}
         {rect}
+        {maximized}
         {focused}
         {z}
         bare={!w}
         onfocus={() => windows.focus(id)}
         onmove={(x, y) => windows.move(id, x, y)}
+        onmaximize={() => windows.maximize(id)}
         onminimize={w && (() => void attempt(() => call('window_minimize', { hwnd: id })))}
         onclose={() => (w ? void attempt(() => call('window_close', { hwnd: id })) : windows.closeHub())}
       >
@@ -164,7 +169,7 @@
   .editing > :is(.windows, .dock-layer) { opacity: 0; visibility: hidden; }
   .windows, .dock-layer { transition: opacity 0.2s, visibility 0.2s; }
   /* The overlay shows messages for all views. */
-  .desk :global(> .stack), .windows :global(.stack), .island :global(.toasts) { display: none; }
+  .desk :global(> .messages), .windows :global(.hub > .stack), .island :global(.toasts) { display: none; }
   .island { position: absolute; isolation: isolate; pointer-events: none; }
   .shortcuts { position: absolute; pointer-events: auto; }
   .flyout { position: absolute; pointer-events: none; }

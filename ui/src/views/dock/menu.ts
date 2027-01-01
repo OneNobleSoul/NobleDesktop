@@ -4,6 +4,7 @@ import ArrowDownToLine from '@lucide/svelte/icons/arrow-down-to-line';
 import AppWindowIcon from '@lucide/svelte/icons/app-window';
 import MessageCircle from '@lucide/svelte/icons/message-circle';
 import Minus from '@lucide/svelte/icons/minus';
+import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
 import Pause from '@lucide/svelte/icons/pause';
 import Pin from '@lucide/svelte/icons/pin';
 import PinOff from '@lucide/svelte/icons/pin-off';
@@ -19,7 +20,7 @@ import { app, patch } from '$lib/state/app.svelte';
 import { translator } from '$lib/state/i18n.svelte';
 import type { DockEdge, FocusState, HubPage, MessageService, StartApp, UnreadState } from '$lib/types';
 import { savePins } from './data.svelte';
-import { pinFrom, type DockApp } from './groups';
+import { isWorkspace, pinFrom, type DockApp } from './groups';
 
 export type MenuEntry =
   | { kind: 'line' }
@@ -39,6 +40,8 @@ export type MenuEntry =
 
 const t = translator({
   open: ['Öffnen', 'Open'],
+  start: ['Starten', 'Start'],
+  workspaces: ['Arbeitsbereiche', 'Workspaces'],
   another: ['Neues Fenster', 'New window'],
   pin: ['Anheften', 'Pin'],
   unpin: ['Lösen', 'Unpin'],
@@ -67,7 +70,17 @@ export interface MenuRequest { slot: HTMLElement | null; label: string; entries:
 
 const line: MenuEntry = { kind: 'line' };
 
+function workspaceMenu({ name, target, pinned }: DockApp): MenuEntry[] {
+  return [
+    { kind: 'title', text: name },
+    { kind: 'action', label: t('start'), icon: Play, run: () => void attempt(() => call('app_launch', { target })) },
+    { kind: 'action', label: t('workspaces'), icon: PanelsTopLeft, run: () => void attempt(() => call('open_hub', { page: 'workspaces' })) },
+    { kind: 'action', label: t('unpin'), icon: PinOff, run: () => savePins(app.settings.dock.pinned.filter((p) => p.id !== pinned?.id)) },
+  ];
+}
+
 export function appMenu(entry: DockApp, startMenu: StartApp[]): MenuEntry[] {
+  if (isWorkspace(entry)) return workspaceMenu(entry);
   const { windows, pinned } = entry;
   const out: MenuEntry[] = [{ kind: 'title', text: entry.name }];
   for (const w of windows) {

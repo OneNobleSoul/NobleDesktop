@@ -3,12 +3,14 @@
 // src-tauri/src/commands, the browser simulation in mock.ts.
 
 import type {
-  AppearancePart, AppWindow, AudioState, BlockerState, BoardDoc, BoardImage, BoardInfo, CallState,
-  CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, DiskNode, DiskProgress,
-  Download, DownloadInfo, DownloadQuality, DownloadTools, Env, FileHit, FileIndexState, FileKind,
-  FlyoutId, FocusMode, FocusState, GuardWarning, HubPage, InstalledApp, Look, MediaState,
-  NotificationState, Platform, PowerAction, QuickState, RadioKind, Rect, RestoreEntry, Settings,
-  StartApp, SystemStats, TurboState, UnreadState, WindowsSettingsPage,
+  AppearancePart, Appointment, AppWindow, AudioState, BackupCreated, BackupMode, BackupPart, BackupPreview,
+  BackupProgress, BackupState, BlockerState, BoardDoc, BoardImage, BoardInfo, CalendarAdded, CalendarChange,
+  CalendarDraft, CalendarInfo, CallState, CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, DesktopItem, DiscreetState,
+  DiskNode, DiskProgress, Download, DownloadInfo, DownloadQuality, DownloadTools, DueAppointment, Env, FileHit,
+  FileIndexState, FileKind, FlyoutId, FocusMode, FocusState, GuardWarning, GuestList, GuestOffer, GuestStop,
+  GuestWidget, HubPage, InstalledApp, Look, MediaState, NotificationState, OcrLanguage, Platform, PowerAction,
+  QuickState, RadioKind, Rect, RestoreEntry, ScreenPicture, ScreenTextResult, Settings, StartApp, SystemStats,
+  TurboState, UnreadState, UpdateState, WindowsSettingsPage, Workspace, WorkspaceDraftEntry, WorkspaceState,
 } from './types';
 
 type None = Record<string, never>;
@@ -65,9 +67,13 @@ export interface Commands {
   window_minimize: [{ hwnd: number }, void];
   window_close: [{ hwnd: number }, void];
   apps_list: [None, StartApp[]];
+  /** A program, or `workspace:<id>`. */
   app_launch: [{ target: string }, void];
-  /** Icon of an exe, lnk or shell target as PNG data URL. Empty string when there is none. */
+  /** Icon of an exe, lnk or shell target as PNG data URL. Empty string when there is none, as for a workspace. */
   app_icon: [{ target: string }, string];
+  /** What lies on the desktop: folders, programs, files, each by name. At most 500. */
+  desktop_items: [None, DesktopItem[]];
+  recycle_bin_open: [None, void];
 
   // Audio and media
   audio_state: [None, AudioState];
@@ -138,6 +144,70 @@ export interface Commands {
   /** Removes finished entries from the list. The files stay. */
   dl_clear: [None, void];
 
+  // Workspaces. Everything but starting and undoing works only from the hub.
+  workspaces_list: [None, Workspace[]];
+  /** The windows that are open now, front to back. Stores nothing. */
+  workspace_capture: [None, WorkspaceDraftEntry[]];
+  /** Creates the workspace when the id is empty. Limits: 20 workspaces, 30 entries. */
+  workspace_save: [{ workspace: Workspace }, Workspace];
+  /** The user has seen what a workspace from a file starts, and allows it. */
+  workspace_confirm: [{ id: string }, Workspace];
+  workspace_remove: [{ id: string }, void];
+  /** Returns at once, the rest arrives as `workspace:state`. Rejects with `unconfirmed` and opens the hub when it is not confirmed. */
+  workspace_start: [{ id: string }, void];
+  /** Puts the windows and the look back. Programs stay open. */
+  workspace_undo: [None, void];
+  workspace_state: [None, WorkspaceState];
+
+  // Calendars. Changes work only from the hub.
+  calendar_list: [None, CalendarInfo[]];
+  /** Reads the calendar first and stores it only when that works. Otherwise `problem` says why. */
+  calendar_add: [{ draft: CalendarDraft }, CalendarAdded];
+  /** A new link is checked like in `calendar_add`. */
+  calendar_update: [{ id: string; change: CalendarChange }, CalendarAdded];
+  calendar_remove: [{ id: string }, void];
+  /** All calendars, or one. At most once in 10 seconds per calendar. */
+  calendar_refresh: [{ id?: string }, CalendarInfo[]];
+  /** Days as `YYYY-MM-DD`, `to` is exclusive, at most 62 days. Sorted by start, whole days first. */
+  calendar_events: [{ from: string; to: string }, Appointment[]];
+  /** Opens the link of the meeting. */
+  appointment_join: [{ id: string }, void];
+
+  // Own widgets. Changes work only from the hub.
+  list_guests: [None, GuestList];
+  /** Checks a file or folder and installs nothing. Without a path it asks for one. Null when cancelled. */
+  open_guest: [{ path?: string; folder?: boolean }, GuestOffer | null];
+  /** Installs the widget that was shown. */
+  install_guest: [{ token: string }, GuestWidget];
+  /** Reads the folder of a linked widget again. */
+  reload_guest: [{ id: string }, GuestWidget];
+  /** Also deletes what it has stored. Its places on the desk are up to the UI. */
+  remove_guest: [{ id: string }, void];
+  /** Opens a save dialog. Null when cancelled. */
+  export_guest: [{ id: string }, string | null];
+  /** Data URL. */
+  guest_preview: [{ id: string }, string | null];
+  /** What the widget has stored, null when that is nothing. */
+  guest_data: [{ id: string }, unknown];
+  /** At most 16 KB as JSON. `instance` is the place on the desk that has changed it. */
+  save_guest_data: [{ id: string; instance: string; value: unknown }, void];
+  /** For the log. */
+  guest_stopped: [{ id: string; reason: GuestStop }, void];
+
+  // Discreet mode and text from the screen
+  discreet_state: [None, DiscreetState];
+  discreet_set: [{ on: boolean }, DiscreetState];
+  /** What others see of this monitor right now. Hub only, at most once a second. */
+  discreet_preview: [None, ScreenPicture];
+  /** Lets the user select an area, then copies the text in it. A second call cancels. */
+  screen_text: [None, void];
+  /** Empty when Windows can read no language. */
+  screen_text_languages: [None, OcrLanguage[]];
+  /** Forgotten after ten minutes. */
+  screen_text_last: [None, ScreenTextResult | null];
+  /** Copies the text after the user has edited it, 1 to 200000 characters. */
+  screen_text_copy: [{ text: string }, void];
+
   // System
   stats_get: [None, SystemStats];
   focus_state: [None, FocusState];
@@ -201,6 +271,34 @@ export interface Commands {
   restore_list: [None, RestoreEntry[]];
   /** Puts back everything NobleDesktop changed in Windows. */
   restore_all: [None, RestoreEntry[]];
+
+  // Backup. Only from the hub. An import and its undo restart the app.
+  backup_state: [None, BackupState];
+  /** Opens a save dialog. Null when cancelled. */
+  backup_create: [{ parts: BackupPart[] }, BackupCreated | null];
+  /** Opens a file dialog and checks the file. Null when cancelled. It stays open until `backup_close`. */
+  backup_open: [None, BackupPreview | null];
+  /** Takes over parts of the open file. */
+  backup_import: [{ parts: BackupPart[]; mode: BackupMode }, void];
+  backup_close: [None, void];
+  /** Stops what is running, which then rejects with `cancelled`. */
+  backup_cancel: [None, void];
+  backup_undo: [None, void];
+  backup_undo_delete: [None, void];
+
+  // New version and error report
+  /** What is known already. Never asks the network. */
+  update_state: [None, UpdateState];
+  /** Asks GitHub now. */
+  update_check: [None, UpdateState];
+  /** Downloads and checks the setup, then closes the app and starts it. */
+  update_install: [None, void];
+  /** Text of the report. `renderer` is the name of the graphics card in WebGL, or empty. */
+  report_build: [{ renderer: string }, string];
+  /** Opens a save dialog. Null when cancelled. */
+  report_save: [{ text: string }, string | null];
+  /** Writes an error of a page into the log, at most 20 per minute. */
+  ui_error: [{ view: string; message: string }, void];
   quit: [None, void];
 }
 
@@ -242,6 +340,20 @@ export interface Events {
   'hub:page': { page: HubPage; tab: string | null };
   'flyout:show': FlyoutId;
   weather: null;
+  workspaces: Workspace[];
+  'workspace:state': WorkspaceState;
+  /** Sent after every change and at midnight, so appointments have to be read again. */
+  calendars: CalendarInfo[];
+  'appointment:due': DueAppointment;
+  guests: GuestList;
+  /** A place of a widget has stored something, for its other places. */
+  'guest:data': { id: string; instance: string; value: unknown };
+  /** A widget asks for too many files and has to stop. */
+  'guest:flood': { id: string };
+  discreet: DiscreetState;
+  /** Hub only, at most ten times a second. */
+  'backup:progress': BackupProgress;
+  'update:state': UpdateState;
 }
 
 export type Args<C extends keyof Commands> = Commands[C][0];
@@ -270,8 +382,20 @@ function load(): Promise<Backend> {
 
 type OptionalArgs<C extends keyof Commands> = Args<C> extends None ? [] : [args: Args<C>];
 
+/** Told again and again, and only the newest value counts. Commands run side by side, so an older one could arrive last. */
+const IN_ORDER: ReadonlySet<keyof Commands> = new Set(['dock_resize', 'set_hit_regions', 'audio_set_master', 'audio_set_session']);
+const running = new Map<keyof Commands, Promise<unknown>>();
+
 /** Calls a backend command. Rejects with a readable `Error`. */
-export async function call<C extends keyof Commands>(cmd: C, ...args: OptionalArgs<C>): Promise<Result<C>> {
+export function call<C extends keyof Commands>(cmd: C, ...args: OptionalArgs<C>): Promise<Result<C>> {
+  if (!IN_ORDER.has(cmd)) return send(cmd, ...args);
+  const before = running.get(cmd) ?? Promise.resolve();
+  const result = before.then(() => send(cmd, ...args));
+  running.set(cmd, result.catch(() => {}));
+  return result;
+}
+
+async function send<C extends keyof Commands>(cmd: C, ...args: OptionalArgs<C>): Promise<Result<C>> {
   const b = await load();
   try {
     return await b.call(cmd, (args[0] ?? {}) as Args<C>);

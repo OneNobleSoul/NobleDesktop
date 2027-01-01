@@ -26,6 +26,24 @@ it('explains known errors in the language of the app', async () => {
   expect(await fail('nothing to undo')).toEqual(['There is nothing to undo.']);
 });
 
+it('names the file and the field in errors of a widget', async () => {
+  expect(await fail('widget.json: size: must be between 80 and 1200')).toEqual(['In widget.json stimmt etwas nicht: size: must be between 80 and 1200']);
+  expect(await fail('bilder/mond.exe: files of this kind are not allowed')).toEqual(['bilder/mond.exe: Diese Art von Datei ist nicht erlaubt.']);
+  expect(await fail('CON.js: this name is not allowed')).toEqual(['CON.js: Dieser Name ist nicht erlaubt.']);
+});
+
+it('explains what the backend refuses', async () => {
+  expect(await fail('refused: 32 widgets are installed already')).toEqual(['Mehr als 32 eigene Widgets gehen nicht. Entferne zuerst eins.']);
+  expect(await fail('not found: the widget is no longer open')).toEqual(['Das gibt es nicht mehr.']);
+  expect(await fail('there is nothing to undo')).toEqual(['Es gibt nichts zum Zurücknehmen.']);
+  expect(await fail('no connection')).toEqual(['Keine Verbindung zum Server.']);
+  expect(await fail('this update no longer exists')).toEqual(['Das gibt es nicht mehr.']);
+});
+
+it('does not take names of the language itself for a message', async () => {
+  expect(await fail('constructor')).toEqual(['Das hat nicht geklappt: constructor']);
+});
+
 it('puts words around everything else', async () => {
   expect(await fail('setting the volume failed (0x88890004)')).toEqual(['Das hat nicht geklappt: setting the volume failed (0x88890004)']);
 });

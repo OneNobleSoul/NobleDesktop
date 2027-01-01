@@ -11,6 +11,7 @@ import Layers from '@lucide/svelte/icons/layers';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import NotebookPen from '@lucide/svelte/icons/notebook-pen';
 import PanelBottom from '@lucide/svelte/icons/panel-bottom';
+import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
 import Settings from '@lucide/svelte/icons/settings';
 import ShieldBan from '@lucide/svelte/icons/shield-ban';
 import Shapes from '@lucide/svelte/icons/shapes';
@@ -36,8 +37,9 @@ export const pages: PageDef[] = [
   { id: 'companion', group: 'style', name: { de: 'Begleiter', en: 'Companion' }, icon: Cat, load: () => import('./pages/companion/CompanionPage.svelte') },
   { id: 'dock', group: 'style', name: 'Dock', icon: PanelBottom, load: () => import('./pages/dock/DockPage.svelte') },
   { id: 'focus', group: 'daily', name: { de: 'Fokus', en: 'Focus' }, icon: Timer, load: () => import('./pages/focus/Focus.svelte') },
-  { id: 'notes', group: 'daily', name: { de: 'Notizen', en: 'Notes' }, icon: NotebookPen, load: () => import('./pages/notes/Notes.svelte') },
+  { id: 'notes', group: 'daily', name: { de: 'Notizen und Kalender', en: 'Notes and calendar' }, icon: NotebookPen, load: () => import('./pages/notes/Notes.svelte') },
   { id: 'board', group: 'daily', name: { de: 'Pinnwand', en: 'Board' }, icon: Shapes, load: () => import('./pages/board/Board.svelte') },
+  { id: 'workspaces', group: 'daily', name: { de: 'Arbeitsbereiche', en: 'Workspaces' }, icon: PanelsTopLeft, load: () => import('./pages/workspaces/Workspaces.svelte') },
   { id: 'downloads', group: 'daily', name: 'Downloads', icon: Download, load: () => import('./pages/downloads/Downloads.svelte') },
   { id: 'capture', group: 'daily', name: { de: 'Aufnahme und Ablage', en: 'Capture and shelf' }, icon: ClipboardList, load: () => import('./pages/capture/Capture.svelte') },
   { id: 'cleanup', group: 'system', name: { de: 'Aufräumen', en: 'Clean up' }, icon: BrushCleaning, load: () => import('./pages/cleanup/Cleanup.svelte') },

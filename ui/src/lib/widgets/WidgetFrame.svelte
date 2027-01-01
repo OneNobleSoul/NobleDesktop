@@ -7,6 +7,7 @@
   import type { Material, WidgetInstance } from '../types';
   import { flag } from './config';
   import { setPreview } from './context';
+  import { guestId, guests } from './guests.svelte';
   import { widgetDef, type WidgetProps } from './registry';
   import { saveWidgetConfig } from './save.svelte';
 
@@ -24,6 +25,7 @@
 
   const t = translator({
     unknown: ['Dieses Widget kennt deine Version noch nicht.', 'Your version does not know this widget yet.'],
+    missing: ['„{id}“ ist hier nicht installiert.', '“{id}” is not installed here.'],
     broken: ['Dieses Widget ist gestolpert.', 'This widget tripped.'],
     retry: ['Neu laden', 'Reload'],
   });
@@ -32,6 +34,7 @@
   if (!interactive) setPreview();
 
   const def = $derived(widgetDef(widget.kind));
+  const guest = $derived(guestId(widget.kind));
   const bare = $derived(def?.floats?.(widget) || (def?.config.some((f) => f.key === 'surface') === true && !flag(widget, 'surface')));
   const save = (config: Record<string, unknown>) => (onconfig ? onconfig(config) : interactive && saveWidgetConfig(widget.id, config));
 
@@ -56,7 +59,8 @@
 {#snippet content()}
   <div class={['content', { bare }]} style:zoom={zoom < 1 ? zoom : undefined}>
     {#if !def}
-      {@render message(t('unknown'))}
+      <!-- An own widget is missing only when the list of them is there. -->
+      {#if guest === undefined}{@render message(t('unknown'))}{:else if guests.known}{@render message(t('missing', { id: guest }))}{/if}
     {:else if failed}
       {@render message(t('broken'))}
     {:else if View}

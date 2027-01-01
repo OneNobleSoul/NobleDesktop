@@ -1,16 +1,16 @@
 # Begleiter
 
-Ein Tier lebt auf dem Desktop: Katzen in vielen Fellfarben, dazu Füchse, ein Shiba, ein Kaninchen
+Ein Tier lebt auf dem Desktop: Katzen in vielen Fellfarben, dazu zwei Füchse, ein Shiba, ein Kaninchen
 und ein Roter Panda. Alle sind gezeichnet und animiert, ohne Bilddateien.
 
 | Verhalten | Beschreibung |
 | --- | --- |
-| Herumlaufen | läuft über Fensterkanten und setzt sich darauf |
-| Maus folgen | läuft dem Mauszeiger nach |
-| Schlafen | liegt in einer Ecke |
+| Streunt herum | sucht sich selbst einen Platz auf Fenstern und am Dock |
+| Folgt der Maus | kommt dorthin, wo du gerade arbeitest |
+| Schläft | bleibt am Rand liegen |
 
-Name und Größe sind einstellbar. Der Begleiter meldet sich bei fälligen Erinnerungen und, wenn der
-Wächter an ist, bei Ablenkungen. Er lässt sich ganz abschalten.
+Tier, Name, Größe und Verhalten stellst du auf der Seite **Begleiter** ein. Er meldet sich bei fälligen
+Erinnerungen und, wenn der Wächter an ist, bei Ablenkungen. Ganz abschalten lässt er sich dort auch.
 
 ---
 

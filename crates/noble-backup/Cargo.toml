@@ -1,0 +1,23 @@
+[package]
+name = "noble-backup"
+description = "Writes, checks and imports backups of NobleDesktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+noble-core.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2.workspace = true
+thiserror.workspace = true
+time = { version = "0.3", features = ["serde", "macros", "formatting", "parsing"] }
+zip.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

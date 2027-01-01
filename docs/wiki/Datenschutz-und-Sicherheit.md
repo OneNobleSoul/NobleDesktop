@@ -2,64 +2,95 @@
 
 ## Netzwerk
 
-Es gibt keine Telemetrie und keine Update-Prüfung. Nur diese Funktionen brauchen das Internet:
+Es gibt keine Telemetrie und kein Konto. Nur diese Funktionen brauchen das Internet:
 
-- Wetter und Ortssuche bei Open-Meteo, sobald du einen Ort einstellst
-- Nachrichtendienste wie WhatsApp Web und Telegram Web. Hast du einen Dienst einmal geöffnet,
-  verbindet er sich danach bei jedem Start, damit ungelesene Nachrichten gezählt werden. Das endet,
-  wenn du ihn ausschaltest oder entfernst. In diesen Fenstern prüft SmartScreen von Microsoft die
-  Adressen, wie im Browser Edge.
-- Songtexte, wenn du sie einschaltest: Titel, Interpret, Album und Länge der Lieder gehen an lrclib.net
-- Bilder aus dem Netz für die Pinnwand: die Seiten, die du selbst öffnest. Das Fenster hat ein eigenes
-  Browserprofil und keinen Zugriff auf Funktionen von NobleDesktop
-- Downloads: yt-dlp ruft die Adresse ab, die du einfügst. Für die Installation nutzt winget die
-  Quellen von Microsoft und GitHub
-- Links, die du anklickst
+| Funktion | Wohin | Wann |
+| --- | --- | --- |
+| Wetter | Open-Meteo bekommt deinen Ort, auf etwa einen Kilometer gerundet | wenn du es einschaltest |
+| Ortssuche | Open-Meteo bekommt das Wort, das du suchst | wenn du suchst |
+| Songtexte | lrclib.net bekommt Titel, Interpret, Album und Länge der Lieder | wenn du sie einschaltest |
+| Suche nach Updates | GitHub | etwa einmal am Tag, die Einrichtung fragt dich danach. Dazu, wenn du selbst suchst oder installierst |
+| Kalender | die Server der Links, die du einträgst | etwa alle 30 Minuten |
+| Nachrichtendienste | WhatsApp Web, Telegram Web und Seiten, die du hinzufügst | siehe unten |
+| Bilder aus dem Netz | die Seiten, die du öffnest | wenn du sie öffnest |
+| Downloads | die Adresse, die du einfügst | wenn du sie startest. Für die Installation nutzt winget Quellen von Microsoft und GitHub |
+| Links | die Seite dahinter, in deinem Browser | wenn du sie anklickst oder einen Arbeitsbereich mit ihnen startest |
+
+Wer gefragt wird, sieht dabei deine IP-Adresse.
+
+Hast du einen Nachrichtendienst einmal geöffnet, verbindet er sich danach bei jedem Start, damit
+ungelesene Nachrichten gezählt werden. Das endet, wenn du ihn ausschaltest oder entfernst. In diesen
+Fenstern prüft SmartScreen von Microsoft die Adressen, wie im Browser Edge. Weder diese Fenster noch das für
+Bilder aus dem Netz haben Zugriff auf Funktionen von NobleDesktop.
+
+Widgets von anderen gibt NobleDesktop keinen Zugang zum Internet, siehe [[Eigene-Widgets]].
 
 Die eigenen Fenster laufen in WebView2, dem Browser-Baustein von Windows. Welche Daten Microsoft
 dafür selbst erhebt, legen die Diagnoseeinstellungen von Windows fest.
 
 ## Gespeicherte Daten
 
+Was ohne ganzen Pfad dasteht, liegt in `%APPDATA%\NobleDesktop`.
+
 | Daten | Ort | Schutz |
 | --- | --- | --- |
-| Verlauf der Zwischenablage mit Bildern | `%APPDATA%\NobleDesktop` | verschlüsselt mit Windows DPAPI für dein Benutzerkonto |
-| Einstellungen, Notizen, Aufgaben, Gewohnheiten, Erinnerungen, Leseliste, Ablage | `%APPDATA%\NobleDesktop` | Klartext als JSON |
-| Pinnwände mit ihren Bildern | `%APPDATA%\NobleDesktop\boards` | Klartext, Bilder als normale Dateien |
-| Anmeldungen und Cookies im Fenster für Bilder aus dem Netz | `%APPDATA%\NobleDesktop\web` | wie in einem Browserprofil |
-| Fehlermeldungen in `nobledesktop.log` | `%APPDATA%\NobleDesktop` | Klartext |
-| Anmeldungen der Nachrichtendienste | `%APPDATA%\NobleDesktop\messages` | wie in einem Browserprofil |
+| Verlauf der Zwischenablage mit Bildern | `clipboard.bin` und `clipboard` | verschlüsselt mit Windows DPAPI für dein Benutzerkonto |
+| Kalenderlinks und geladene Termine | Dateien, die mit `calendar` anfangen | ebenso |
+| Einstellungen, Notizen, Aufgaben, Gewohnheiten, Erinnerungen, Leseliste, Ablage, Arbeitsbereiche, Liste der Downloads, eigene Looks | Dateien mit der Endung `.json` | Klartext |
+| Pinnwände mit ihren Bildern | `boards` | Klartext, Bilder als normale Dateien |
+| Eigene Widgets und was sie gespeichert haben | `widgets` | Klartext |
+| Stand vor einer eingespielten Sicherung, 30 Tage lang | `undo` | Klartext |
+| Fehlermeldungen | `nobledesktop.log` | Klartext. Namen, Pfade und Adressen entfernt NobleDesktop vorher |
+| Anmeldungen der Nachrichtendienste | `messages` | wie in einem Browserprofil |
+| Anmeldungen und Cookies im Fenster für Bilder aus dem Netz | `web` | wie in einem Browserprofil |
 | Browserprofil der eigenen Fenster, darin das letzte Wetter und bis zu 40 Songtexte | `%LOCALAPPDATA%\io.github.onenoblesoul.nobledesktop` | Klartext |
 | Bildschirmaufnahmen | `Videos\NobleDesktop` | keiner, normale Videodateien |
+| Sicherungen | wo du sie speicherst | keiner, siehe [[Sicherung-und-Umzug]] |
 
 Neben vielen Dateien liegt eine Kopie mit der Endung `.bak`. Sie rettet die Daten, wenn eine Datei
 beschädigt wird. Löschst du etwas, verschwindet es auch aus der Kopie. Entfernst du einen
 Nachrichtendienst, löscht die App auch seine Anmeldung auf diesem PC.
 
-Die Dateisuche merkt sich Namen, Größe und Datum nur im Arbeitsspeicher. Benachrichtigungen von Windows
-bleiben ebenfalls dort. Beides kommt in keine Datei.
+Nur im Arbeitsspeicher und nie in einer Datei liegen:
 
-DPAPI schützt vor anderen Benutzern und beim Kopieren der Datei. Programme, die unter deinem
+- Namen, Größe und Datum der Dateien für die Suche
+- die Namen auf deinem Desktop
+- Benachrichtigungen anderer Programme
+- Fenstertitel, die der Wächter prüft
+- das Bild bei **Text vom Bildschirm** und das Bildschirmfoto unter **So sehen es andere**
+
+DPAPI hält andere Benutzer ab und hilft, wenn jemand nur die Datei kopiert. Programme, die unter deinem
 Konto laufen, können die Daten trotzdem lesen.
 
 Passwörter erkennt der Verlauf an der Markierung, die Passwortmanager setzen, und an ihrem Aufbau.
 Das Zweite ist eine Schätzung: Kurze Passwörter und solche ohne Sonderzeichen können im Verlauf
 landen.
 
+## Problembericht
+
+Einen Bericht erstellst du selbst, und NobleDesktop schickt ihn nirgendwohin. Darin stehen Versionen,
+Bildschirme, Grafikkarte, eingeschaltete Funktionen, Anzahlen wie „12 Notizen“ und die letzten Zeilen
+aus `nobledesktop.log`. Namen, Pfade und Adressen werden entfernt. Das klappt nicht in jedem Fall, lies
+ihn vor dem Weitergeben durch.
+
 ## Rechte
 
-Die App läuft ohne Administratorrechte. Nur die Websperre startet dafür kurz eine eigene Kopie, die
-die Domains erneut prüft, die `hosts`-Datei schreibt und endet.
+Die App läuft ohne Administratorrechte. Nur die Websperre braucht sie, und zwar für ein eigenes kleines
+Programm, das nichts anderes kann als seinen Abschnitt in der `hosts`-Datei zu schreiben.
 
-Die App liegt in einem Ordner, in den dein Benutzerkonto schreiben darf. Schadsoftware mit deinen
-Rechten könnte die Datei austauschen, bevor du die Nachfrage von Windows bestätigst. Bestätige sie
-nur, wenn du gerade selbst die Websperre geändert hast.
+Weder das Setup noch dieses Programm sind von einem Herausgeber signiert. Windows kann dir deshalb nicht
+sagen, von wem sie stammen.
+
+NobleDesktop vergleicht das Programm vor jedem Kopieren mit einer Prüfsumme. Danach liegt es in einem Ordner,
+den nur Administratoren ändern dürfen. Eine Gefahr bleibt: NobleDesktop selbst liegt in einem Ordner, in den
+dein Benutzerkonto schreiben darf. Schadsoftware, die schon unter deinem Konto läuft, kann dir bei der
+allerersten Frage von Windows etwas unterschieben. Wie du die Frage prüfst, steht unter [[Fokus]].
 
 ## Änderungen an Windows
 
-Vor jeder Änderung schreibt NobleDesktop den alten Wert in ein Wiederherstellungsprotokoll. In den
-**Einstellungen** steht, was gerade geändert ist. Dort lässt sich alles zurücksetzen, ebenso mit
-`%LOCALAPPDATA%\NobleDesktop\nobledesktop.exe --restore`. Der Befehl beendet dafür die laufende App.
+Vor jeder Änderung schreibt NobleDesktop den alten Wert in ein Wiederherstellungsprotokoll. Unter
+**Einstellungen > Sicherung** steht, was gerade geändert ist. **Alles zurücksetzen** macht es rückgängig,
+ebenso `%LOCALAPPDATA%\NobleDesktop\nobledesktop.exe --restore`. Der Befehl beendet dafür die laufende App.
 
 ---
 

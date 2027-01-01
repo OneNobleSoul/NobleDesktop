@@ -1,4 +1,4 @@
-# Writes files as text into the log. CI uses it when there is no storage left for artifacts.
+# Writes files as text into the log. CI uses it where artifacts cannot be stored or downloaded.
 # To get a file back, join the lines between its two markers and decode them as Base64.
 #   pwsh tools/log-files.ps1 smoke/*.jpg, target/release/bundle/nsis/*-setup.exe
 param([Parameter(Mandatory)] [string[]] $Files)

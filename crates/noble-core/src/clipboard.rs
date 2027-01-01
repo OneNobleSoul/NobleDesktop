@@ -83,7 +83,7 @@ impl ClipHistory {
     /// unless [`ClipHistory::uses_image`] says that an older entry shows the same picture.
     /// Call [`ClipHistory::prune`] afterwards to apply the limits.
     pub fn add(&mut self, clip: NewClip, settings: &ClipboardSettings, now_ms: i64) -> Option<String> {
-        if find_process(&settings.excluded_apps, &clip.source_app).is_some() {
+        if is_excluded(&clip.source_app, settings) {
             return None;
         }
         let mut entry = to_entry(clip.content, settings)?;
@@ -314,11 +314,21 @@ fn is_code(text: &str) -> bool {
     kinds.iter().filter(|kind| **kind).count() >= 2 && marked * 2 >= lines
 }
 
-/// Private keys, access tokens with a known form anywhere in the text, and texts that consist of a
-/// single random token such as a generated password. This is a guess and not a guarantee.
-fn looks_secret(text: &str) -> bool {
+/// Whether the user does not want anything from this program to be recorded.
+pub fn is_excluded(source_app: &str, settings: &ClipboardSettings) -> bool {
+    find_process(&settings.excluded_apps, source_app).is_some()
+}
+
+/// Private keys, access tokens with a known form anywhere in the text, the key of an authenticator app,
+/// and texts that consist of a single random token such as a generated password. This is a guess and not a
+/// guarantee.
+pub fn looks_secret(text: &str) -> bool {
     let is_private_key = (text.contains("-----BEGIN ") && text.contains("PRIVATE KEY")) || text.contains("PuTTY-User-Key-File-");
-    is_private_key || contains_known_token(text) || is_random_token(text.trim())
+    let is_login_key = text
+        .trim_start()
+        .get(..8)
+        .is_some_and(|start| start.eq_ignore_ascii_case("otpauth:"));
+    is_private_key || is_login_key || contains_known_token(text) || is_random_token(text.trim())
 }
 
 /// Prefix of a token and how many letters, digits, `-` or `_` follow at least.
@@ -750,6 +760,20 @@ mod tests {
         ] {
             assert!(!is_recorded(token), "{token}");
             assert!(!is_recorded(&format!("{token}\r\n")), "{token} with a line break");
+        }
+    }
+
+    #[test]
+    fn keys_of_authenticator_apps_are_secret() {
+        for text in [
+            "otpauth://totp/Shop:demo?secret=ABC&issuer=Shop",
+            " OTPAUTH://hotp/x",
+            "otpauth:x y",
+        ] {
+            assert!(looks_secret(text), "{text}");
+        }
+        for text in ["", "otpauth", "the otpauth: address", "Prüfung ä"] {
+            assert!(!looks_secret(text), "{text}");
         }
     }
 

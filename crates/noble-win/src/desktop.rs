@@ -34,7 +34,8 @@ pub fn detach_wallpaper(hwnd: isize) -> Result<()> {
 }
 
 /// False when the window is not or no longer drawn directly behind the icons, for example
-/// after Explorer restarted or rebuilt the desktop. Call [`attach_wallpaper`] again then.
+/// after Explorer restarted or rebuilt the desktop, or when it was not ready yet. Call
+/// [`attach_wallpaper`] again then.
 pub fn is_attached(hwnd: isize) -> bool {
     imp::is_attached(hwnd)
 }
@@ -82,6 +83,11 @@ pub fn is_button_down() -> bool {
     imp::is_button_down()
 }
 
+/// False once Windows has destroyed the window.
+pub fn exists(hwnd: isize) -> bool {
+    imp::exists(hwnd)
+}
+
 /// False while a window is hidden, for example above a fullscreen app.
 pub fn is_visible(hwnd: isize) -> bool {
     imp::is_visible(hwnd)
@@ -98,9 +104,21 @@ pub fn client_area(hwnd: isize) -> Option<(Rect, f64)> {
     imp::client_area(hwnd)
 }
 
-/// Decides whether the mouse reaches the window or what is behind it.
+/// Decides whether the mouse reaches the window or what is behind it. A window that is left out of captures
+/// stays that way.
 pub fn set_click_through(hwnd: isize, on: bool) -> Result<()> {
     imp::set_click_through(hwnd, on)
+}
+
+/// Whether the icons of Windows are on the desktop. False while Explorer is not running.
+pub fn icons_visible() -> bool {
+    imp::icons_visible()
+}
+
+/// Hides or shows the icons of Windows until Explorer builds its desktop anew. The switch in the
+/// menu of the desktop stays as it is: icons the user has switched off there are not shown.
+pub fn set_icons_visible(on: bool) -> Result<()> {
+    imp::set_icons_visible(on)
 }
 
 /// Explorer sends this message to all top-level windows after it (re)started. 0 outside of
@@ -154,6 +172,10 @@ mod imp {
         false
     }
 
+    pub fn exists(_: isize) -> bool {
+        false
+    }
+
     pub fn is_visible(_: isize) -> bool {
         true
     }
@@ -170,16 +192,27 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn icons_visible() -> bool {
+        false
+    }
+
+    pub fn set_icons_visible(_: bool) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
     pub fn taskbar_created_message() -> u32 {
         0
     }
 }
 
 #[cfg(windows)]
+pub(crate) use imp::{change_ex_style, make_opaque_layer};
+
+#[cfg(windows)]
 mod imp {
     use super::{Rect, Result};
     use crate::appwindows::{bring_to_front, ex_style, process_id, window};
-    use crate::WinError;
+    use crate::{screen, WinError};
     use std::iter::successors;
     use std::thread::sleep;
     use std::time::Duration;
@@ -194,14 +227,15 @@ mod imp {
         SystemParametersInfoW, GA_PARENT, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, GW_OWNER, HWND_BOTTOM, HWND_TOP,
         HWND_TOPMOST, LWA_ALPHA, SET_WINDOW_POS_FLAGS, SMTO_ABORTIFHUNG, SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE,
         SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE,
-        WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
-        WS_THICKFRAME,
+        WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
     };
 
     const PROGMAN: PCWSTR = w!("Progman");
     const WORKER: PCWSTR = w!("WorkerW");
     const ICONS: PCWSTR = w!("SHELLDLL_DefView");
+    /// Inside of `ICONS`. Without it the empty desktop still takes clicks and shows its menu.
+    const ICON_LIST: PCWSTR = w!("SysListView32");
     const SPLIT_DESKTOP: u32 = 0x052C;
     const SHOW_IN_PLACE: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_SHOWWINDOW.0 | SWP_FRAMECHANGED.0);
     /// Only layered windows pass clicks on to other processes. Such a window gets no opacity,
@@ -299,6 +333,10 @@ mod imp {
             .any(|button| unsafe { GetAsyncKeyState(i32::from(button.0)) } < 0)
     }
 
+    pub fn exists(hwnd: isize) -> bool {
+        window(hwnd).is_ok()
+    }
+
     pub fn is_visible(hwnd: isize) -> bool {
         // SAFETY: the function accepts any handle.
         window(hwnd).is_ok_and(|window| unsafe { IsWindowVisible(window) }.as_bool())
@@ -327,10 +365,42 @@ mod imp {
     }
 
     pub fn set_click_through(hwnd: isize, on: bool) -> Result<()> {
-        change_ex_style(
-            window(hwnd)?,
-            |style| if on { style | CLICK_THROUGH } else { style & !CLICK_THROUGH },
-        )
+        // Where Windows only leaves out layered windows, the window has to stay one.
+        let keeps_layer = !on && !screen::is_hiding_proven() && screen::is_hidden_from_capture(hwnd);
+        change_ex_style(window(hwnd)?, |style| match on {
+            true => style | CLICK_THROUGH,
+            false if keeps_layer => style & !WS_EX_TRANSPARENT,
+            false => style & !CLICK_THROUGH,
+        })
+    }
+
+    pub fn icons_visible() -> bool {
+        icon_list().is_some_and(|list| style(list).contains(WS_VISIBLE))
+    }
+
+    pub fn set_icons_visible(on: bool) -> Result<()> {
+        if on && icons_switched_off() {
+            return Ok(());
+        }
+        match icon_list() {
+            Some(list) => set_visible(list.0 as isize, on),
+            // A new desktop of Explorer comes with its icons.
+            None if on => Ok(()),
+            None => Err(no_desktop()),
+        }
+    }
+
+    /// The user has switched the icons off in the menu of the desktop.
+    fn icons_switched_off() -> bool {
+        windows_registry::CURRENT_USER
+            .open(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")
+            .and_then(|key| key.get_u32("HideIcons"))
+            .is_ok_and(|hidden| hidden != 0)
+    }
+
+    fn icon_list() -> Option<HWND> {
+        let progman = progman()?;
+        child(child(icon_host(progman)?, ICONS)?, ICON_LIST)
     }
 
     pub fn taskbar_created_message() -> u32 {
@@ -354,12 +424,19 @@ mod imp {
         for _ in 0..20 {
             match current(progman) {
                 Some(split @ Desktop::Split { .. }) => return Ok(split),
-                Some(raised) if ex_style(progman).contains(WS_EX_NOREDIRECTIONBITMAP) => return Ok(raised),
+                Some(raised) if is_raised(progman) => return Ok(raised),
                 // The icons may still be on their way from Progman into their own window.
                 _ => sleep(Duration::from_millis(25)),
             }
         }
         current(progman).ok_or_else(no_desktop)
+    }
+
+    /// Once Explorer has split the desktop, the static wallpaper has a window of its own. Until then, such as
+    /// shortly after its start, the icons paint it themselves and cover ours. The styles of Progman tell
+    /// nothing, it is created with them.
+    fn is_raised(progman: HWND) -> bool {
+        child(progman, WORKER).is_some()
     }
 
     /// The layers as they are right now, `None` when the desktop is not split.
@@ -443,7 +520,7 @@ mod imp {
         let Desktop::Raised { progman, icons } = desktop else {
             return true;
         };
-        if !ex_style(window).contains(WS_EX_LAYERED) {
+        if !ex_style(window).contains(WS_EX_LAYERED) || !is_raised(progman) {
             return false;
         }
         let layers = children(progman);
@@ -489,7 +566,7 @@ mod imp {
 
     /// A layered child stays invisible until it has an opacity, so both belong together.
     /// Windows gives no error when asked for an opacity that was never set, so it is always set.
-    fn make_opaque_layer(window: HWND) -> Result<()> {
+    pub(crate) fn make_opaque_layer(window: HWND) -> Result<()> {
         change_ex_style(window, |style| style | WS_EX_LAYERED)?;
         // SAFETY: the function accepts any handle.
         unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA) }.map_err(WinError::api("SetLayeredWindowAttributes"))
@@ -504,7 +581,7 @@ mod imp {
         set_long(window, GWL_STYLE, change(style(window)).0 as isize)
     }
 
-    fn change_ex_style(window: HWND, change: impl FnOnce(WINDOW_EX_STYLE) -> WINDOW_EX_STYLE) -> Result<()> {
+    pub(crate) fn change_ex_style(window: HWND, change: impl FnOnce(WINDOW_EX_STYLE) -> WINDOW_EX_STYLE) -> Result<()> {
         set_long(window, GWL_EXSTYLE, change(ex_style(window)).0 as isize)
     }
 
@@ -544,12 +621,13 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::appwindows::testing::{describe, desktop_lock, pump, TestWindow};
+        use crate::appwindows::testing::{describe, desktop_lock, pump, wait_until, TestWindow};
         use std::cell::Cell;
         use windows::Win32::Foundation::LRESULT;
         use windows::Win32::UI::WindowsAndMessaging::{
             CallWindowProcW, DestroyWindow, GetForegroundWindow, GetLayeredWindowAttributes, GetWindowRect, IsWindow, IsWindowVisible,
-            WindowFromPoint, GWLP_WNDPROC, GW_HWNDPREV, WNDPROC, WS_CLIPCHILDREN, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
+            WindowFromPoint, GWLP_WNDPROC, GW_HWNDPREV, WNDPROC, WS_CLIPCHILDREN, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
+            WS_OVERLAPPEDWINDOW,
         };
 
         const MONITOR: Rect = Rect::new(100, 50, 640, 480);
@@ -570,6 +648,7 @@ mod imp {
             fn new(style: WINDOW_EX_STYLE, split: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT) -> Self {
                 let progman = TestWindow::create("Progman", "", Self::AREA, WS_POPUP | WS_CLIPCHILDREN, style, None);
                 let icons = child_of(progman.0, "SHELLDLL_DefView");
+                child_of(icons, "SysListView32");
                 // SAFETY: replaces the window procedure with a function of the right type.
                 let original = unsafe { SetWindowLongPtrW(progman.0, GWLP_WNDPROC, split as usize as isize) };
                 // SAFETY: Windows returned the previous window procedure.
@@ -627,6 +706,12 @@ mod imp {
             if message == SPLIT_DESKTOP && (w.0, l.0) == (0xD, 1) && child(window, WORKER).is_none() {
                 set_position(child_of(window, "WorkerW"), HWND_BOTTOM, &Rect::default(), ONLY_ORDER).unwrap();
             }
+            // SAFETY: passes the arguments on to the previous window procedure.
+            unsafe { CallWindowProcW(ORIGINAL_PROC.get(), window, message, w, l) }
+        }
+
+        /// Explorer shortly after its start.
+        unsafe extern "system" fn split_never(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             // SAFETY: passes the arguments on to the previous window procedure.
             unsafe { CallWindowProcW(ORIGINAL_PROC.get(), window, message, w, l) }
         }
@@ -743,6 +828,19 @@ mod imp {
         }
 
         #[test]
+        fn a_wallpaper_behind_a_desktop_that_was_not_ready_is_not_attached() {
+            let _desktop = desktop_lock();
+            let explorer = FakeExplorer::new(WS_EX_NOREDIRECTIONBITMAP, split_never);
+            let window = wallpaper();
+            attach_wallpaper(window.id(), &MONITOR).unwrap();
+            assert_eq!(parent_of(window.0), explorer.progman.0);
+            assert!(!is_attached(window.id()), "the icons still cover it");
+            child_of(explorer.progman.0, "WorkerW");
+            attach_wallpaper(window.id(), &MONITOR).unwrap();
+            assert!(is_attached(window.id()));
+        }
+
+        #[test]
         fn detached_wallpaper_is_a_hidden_top_level_window() {
             let _desktop = desktop_lock();
             let explorer = FakeExplorer::raised();
@@ -754,6 +852,53 @@ mod imp {
                 assert!(style(window.0).contains(WS_POPUP) && !style(window.0).contains(WS_CHILD));
                 assert_ne!(parent_of(window.0), explorer.progman.0);
             }
+        }
+
+        #[test]
+        fn icons_are_hidden_in_both_layouts_and_nothing_else_is() {
+            let _desktop = desktop_lock();
+            for explorer in [FakeExplorer::classic(), FakeExplorer::raised()] {
+                let desktop = split(explorer.progman.0).unwrap();
+                let window = wallpaper();
+                place_behind_icons(window.0, desktop, &MONITOR).unwrap();
+                assert!(icons_visible());
+                for _ in 0..2 {
+                    set_icons_visible(false).unwrap();
+                    pump();
+                    assert!(!icons_visible());
+                    assert!(visible(explorer.icons), "it shows the menu of the empty desktop");
+                    assert!(is_behind_icons(window.0, desktop));
+                }
+                set_icons_visible(true).unwrap();
+                pump();
+                assert!(icons_visible());
+                if let Desktop::Split { icon_host, worker } = desktop {
+                    for window in [icon_host, worker] {
+                        // SAFETY: the windows belong to this thread.
+                        unsafe { DestroyWindow(window) }.unwrap();
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn without_explorer_there_are_no_icons_to_hide() {
+            let _desktop = desktop_lock();
+            let _lonely = TestWindow::new("Progman", "", FakeExplorer::AREA, WS_POPUP);
+            assert!(!icons_visible());
+            assert!(set_icons_visible(false).is_err());
+            set_icons_visible(true).unwrap();
+        }
+
+        #[test]
+        #[ignore = "hides the real desktop icons for a moment"]
+        fn reads_the_real_desktop_icons() {
+            let _desktop = desktop_lock();
+            assert!(!icons_switched_off() && icons_visible());
+            set_icons_visible(false).unwrap();
+            let hidden = wait_until(|| !icons_visible());
+            set_icons_visible(true).unwrap();
+            assert!(hidden && wait_until(icons_visible));
         }
 
         #[test]

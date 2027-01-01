@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8">
+    <title>Sanduhr</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="/noble-1.js"></script>
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <button type="button">
+      <svg viewBox="0 0 100 140" aria-hidden="true">
+        <clipPath id="inside"><path d="M29 17h42v15c0 20-18 24-18 38s18 18 18 38v15H29v-15c0-20 18-24 18-38S29 52 29 32z" /></clipPath>
+        <g class="sand" clip-path="url(#inside)">
+          <path id="top" />
+          <path id="bottom" />
+          <path id="stream" d="M50 66v58" />
+        </g>
+        <path class="glass" d="M25 14v18c0 23 18 26 18 38s-18 15-18 38v18M75 14v18c0 23-18 26-18 38s18 15 18 38v18" />
+        <path class="frame" d="M17 10h66M17 130h66" />
+      </svg>
+      <span></span>
+    </button>
+  </body>
+</html>

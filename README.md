@@ -22,24 +22,39 @@ passende Mauszeiger, dazu Werkzeuge für den Alltag. Lokal, ohne Konto, ohne Tel
   Widgets gemeinsam wechseln, auch nach Zeitplan. Eigene Looks lassen sich speichern und teilen.
 - **Live-Hintergründe** als Shader, dazu eigene Bilder und Videos. Sie pausieren bei verdeckenden
   Fenstern, Spielen und im Akkubetrieb.
-- **Widgets** für Zeit, Wetter, Aufgaben, Gewohnheiten, Medien, System und mehr.
+- **Widgets** für Zeit, Wetter, Aufgaben, Gewohnheiten, Medien, System und mehr. Eigene baust du aus
+  HTML, CSS und JavaScript.
 - **Dock**, das die Taskleiste ersetzen kann, mit Schnelleinstellungen für WLAN, Ton und Helligkeit.
-- **Insel** am oberen Bildschirmrand: Musik, Songtext, Anrufe, Nachrichten und Timer.
+- **Insel** am oberen Bildschirmrand: Musik, Songtext, Anrufe, Termine, Nachrichten und Timer.
+- **Arbeitsbereiche**, die mit einem Klick Programme öffnen und ihre Fenster anordnen.
+- **Notizen und Kalender:** die Woche planen, Termine aus Google, Outlook, iCloud oder Nextcloud
+  daneben sehen und Videotreffen mit einem Klick beitreten.
 - **Pinnwand** zum Bildersammeln und Zeichnen, mit Freistellen auf dem eigenen PC.
-- **Notizen**, die sich als Woche planen lassen.
 - **Begleiter:** Katzen, Füchse, Shiba, Kaninchen und Roter Panda laufen über deine Fenster.
 - **Fokus:** Timer, Sprints für ADHS, Ablenkungsschutz und Webseiten-Blocker.
-- **Werkzeuge:** Dateisuche, verschlüsselter Zwischenablage-Verlauf, Dateiablage, Lautstärke je
-  Programm, Bildschirmaufnahme, Downloads mit yt-dlp, Aufräumen, Speicherplatz, Deinstallieren,
-  Nachtlicht und Turbo-Modus.
+- **Diskret-Modus**, der die Fenster von NobleDesktop aus Aufnahmen und geteilten Bildschirmen
+  heraushält. Ein paar Dinge [bleiben sichtbar](docs/wiki/Diskret-Modus.md).
+- **Werkzeuge:** Dateisuche, Text vom Bildschirm kopieren, verschlüsselter Zwischenablage-Verlauf,
+  Dateiablage, Lautstärke je Programm, Bildschirmaufnahme, Downloads mit yt-dlp, Aufräumen,
+  Speicherplatz, Deinstallieren, Nachtlicht und Turbo-Modus.
+- **Sicherung** aller Einstellungen und Inhalte in einer Datei, zum Aufheben oder für einen neuen PC.
 
-Jede Funktion ist einzeln abschaltbar.
+Was du nicht brauchst, schaltest du unter **Einstellungen > Funktionen** aus.
 
 ## Installieren
 
 Windows 10 (ab 1809) oder 11, 64 Bit. Setup von der Seite
 [Releases](https://github.com/OneNobleSoul/NobleDesktop/releases) laden und starten.
 Administratorrechte sind nicht nötig. Das Setup ist nicht signiert, deshalb warnt Windows beim ersten Start.
+
+## Was ins Internet geht
+
+Nichts verlässt den PC außer:
+
+- Wetter bei Open-Meteo und Liedtexte bei lrclib.net, beide anfangs aus
+- die Frage nach einer neuen Version bei GitHub, die Einrichtung fragt dich danach
+- Abrufe der Kalenderlinks, die du selbst einträgst
+- Nachrichtendienste und Webseiten, die du öffnest, Downloads, die du startest, und Links, die du anklickst
 
 ## Mehr
 

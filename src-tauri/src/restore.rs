@@ -19,6 +19,7 @@ pub enum Change {
     Cursor,
     PowerPlan,
     Taskbar,
+    DesktopIcons,
     NightLight,
     Autostart,
     Hosts,
@@ -26,10 +27,11 @@ pub enum Change {
 }
 
 impl Change {
-    pub const ALL: [Change; 7] = [
+    pub const ALL: [Change; 8] = [
         Self::Cursor,
         Self::PowerPlan,
         Self::Taskbar,
+        Self::DesktopIcons,
         Self::NightLight,
         Self::Autostart,
         Self::Hosts,
@@ -41,6 +43,7 @@ impl Change {
             Self::Cursor => "cursor",
             Self::PowerPlan => "powerPlan",
             Self::Taskbar => "taskbar",
+            Self::DesktopIcons => "desktopIcons",
             Self::NightLight => "nightLight",
             Self::Autostart => "autostart",
             Self::Hosts => "hosts",
@@ -54,9 +57,10 @@ impl Change {
             Self::Cursor => ("Mauszeiger", "Mouse pointer"),
             Self::PowerPlan => ("Energieplan", "Power plan"),
             Self::Taskbar => ("Taskleiste", "Taskbar"),
+            Self::DesktopIcons => ("Desktop-Symbole", "Desktop icons"),
             Self::NightLight => ("Bildschirmfarben", "Screen colours"),
             Self::Autostart => ("Start mit Windows", "Start with Windows"),
-            Self::Hosts => ("Gesperrte Webseiten", "Blocked websites"),
+            Self::Hosts => ("Websperre", "Site blocker"),
             Self::Microphones => ("Stumme Mikrofone", "Muted microphones"),
         }
     }
@@ -95,9 +99,10 @@ pub fn undo(journal: &Mutex<Journal>, change: Change) -> Result<()> {
             noble_win::power::set_scheme(guid)?;
         }
         Change::Taskbar => noble_win::taskbar::show(original.as_bool().unwrap_or(false))?,
+        Change::DesktopIcons => noble_win::desktop::set_icons_visible(true)?,
         Change::NightLight => noble_win::display::set_gamma(None)?,
         Change::Autostart => noble_win::autostart::disable()?,
-        Change::Hosts => noble_win::elevated::apply_hosts(&[])?,
+        Change::Hosts => crate::blocker::remove()?,
         // Keeps the ones in the journal that cannot be reached.
         Change::Microphones => return mute::end(journal),
     }
@@ -127,26 +132,31 @@ pub fn undo_all(journal: &Mutex<Journal>) -> (Vec<RestoreEntry>, Vec<AppError>) 
 pub fn switch_off(settings: &mut Settings) {
     settings.appearance.cursor.shape = CursorShape::System;
     settings.dock.hide_taskbar = false;
+    settings.desktop.hide_icons = false;
     settings.night_light.enabled = false;
     settings.startup.autostart = false;
 }
 
-/// `--restore` without a user interface. Returns the exit code.
-pub fn run_headless(data: PathBuf) -> i32 {
+/// `--restore` without a user interface. With `keep_settings` the app will change Windows again at its
+/// next start. Returns the exit code.
+pub fn run_headless(data: PathBuf, keep_settings: bool) -> i32 {
     // Two processes must not work with the same files, and a running app would hide the taskbar again.
     if !crate::app::end_running() {
         eprintln!("NobleDesktop is still running");
         return 1;
     }
-    let errors = restore_offline(&data).unwrap_or_else(|error| vec![error]);
+    let errors = restore_offline(&data, keep_settings).unwrap_or_else(|error| vec![error]);
     for error in &errors {
         eprintln!("{error}");
     }
     i32::from(!errors.is_empty())
 }
 
-fn restore_offline(data: &Path) -> Result<Vec<AppError>> {
+fn restore_offline(data: &Path, keep_settings: bool) -> Result<Vec<AppError>> {
     let (_, mut errors) = undo_all(&Mutex::new(Journal::open(data)?));
+    if keep_settings {
+        return Ok(errors);
+    }
     let mut settings = SettingsStore::open(data)?;
     let mut next = settings.get().clone();
     switch_off(&mut next);
@@ -156,4 +166,24 @@ fn restore_offline(data: &Path) -> Result<Vec<AppError>> {
         }
     }
     Ok(errors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_that_was_put_back_is_changed_again() {
+        let mut settings = Settings::default();
+        settings.dock.hide_taskbar = true;
+        settings.desktop.hide_icons = true;
+        switch_off(&mut settings);
+        assert!(!settings.dock.hide_taskbar && !settings.desktop.hide_icons);
+    }
+
+    #[test]
+    fn every_change_has_its_own_id() {
+        let ids: std::collections::HashSet<_> = Change::ALL.iter().map(|change| change.id()).collect();
+        assert_eq!(ids.len(), Change::ALL.len());
+    }
 }

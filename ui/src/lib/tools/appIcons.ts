@@ -18,9 +18,9 @@ export class IconCache {
       this.entries.set(key, known);
       return known;
     }
-    const icon = this.load(target).catch(() => {
+    const icon: Promise<string> = this.load(target).catch(() => {
       // The next request may work, for example after an update of the program.
-      this.entries.delete(key);
+      if (this.entries.get(key) === icon) this.entries.delete(key);
       return '';
     });
     this.entries.set(key, icon);

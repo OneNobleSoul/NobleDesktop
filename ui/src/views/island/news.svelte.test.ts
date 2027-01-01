@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { app } from '$lib/state/app.svelte';
+import { setLanguage } from '$lib/state/i18n.svelte';
 import type { AppNotification, Settings } from '$lib/types';
 import { watchNews } from './news.svelte';
 import { Notes } from './notes.svelte';
@@ -30,6 +31,7 @@ let stop: () => void;
 beforeEach(async () => {
   vi.useFakeTimers({ now: new Date('2026-12-31T10:00:00Z') });
   backend.call.mockClear();
+  setLanguage('de');
   save();
   notes = new Notes();
   stop = $effect.root(() => watchNews(notes));
@@ -49,6 +51,17 @@ it('keeps announcements while other settings are saved', () => {
   vi.advanceTimersByTime(5000);
   expect(notes.current?.text).toBe('Zahnarzt');
   expect(backend.call).toHaveBeenCalledTimes(2);
+});
+
+it('names an appointment and how long it takes until then', async () => {
+  const due = (id: string, title: string, minutes: number) => emit('appointment:due', { id, title, minutes, start: '2026-12-31T10:10', startAt: 0, joinName: '' });
+  due('a', 'Zahnarzt', 10);
+  due('b', '', 1);
+  expect(notes.current).toMatchObject({ kind: 'appointment', title: 'In 10 Minuten', text: 'Zahnarzt' });
+  notes.current?.run?.();
+  expect(backend.call).toHaveBeenCalledWith('open_hub', { page: 'notes', tab: 'week' });
+  notes.next();
+  expect(notes.current).toMatchObject({ title: 'In 1 Minute', text: 'Termin ohne Titel' });
 });
 
 it('is quiet as soon as announcements are switched off', () => {

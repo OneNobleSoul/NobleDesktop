@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
+  import { keepFocus } from './focus.svelte';
 
   interface Props extends Omit<HTMLButtonAttributes, 'aria-label'> {
     /** Read by screen readers and shown as tooltip. */
@@ -10,9 +11,11 @@
     children: Snippet;
   }
   let { label, active = false, size = 32, children, class: extra = '', ...rest }: Props = $props();
+  let button: HTMLButtonElement;
+  keepFocus(() => button, () => rest.disabled);
 </script>
 
-<button type="button" class={['icon', { active }, extra]} style:--s="{size}px" title={label} aria-label={label} {...rest}>
+<button bind:this={button} type="button" class={['icon', { active }, extra]} style:--s="{size}px" title={label} aria-label={label} {...rest}>
   {@render children()}
 </button>
 

@@ -39,7 +39,7 @@
     noneTitle: ['Nichts gefunden', 'Nothing found'],
     none: ['Versuche ein anderes Wort oder eine andere Art.', 'Try another word or another kind.'],
     failed: ['Der Verlauf lässt sich nicht laden.', 'The history cannot be loaded.'],
-    again: ['Erneut versuchen', 'Try again'],
+    again: ['Noch einmal', 'Try again'],
   });
   const FILTERS = ['all', 'text', 'link', 'color', 'code', 'image', 'files'] as const satisfies ClipFilter[];
   const PAGE = 80;

@@ -2,6 +2,7 @@
 
 use noble_core::focus::FocusPhase;
 use noble_core::model::{AppearancePart, FocusMode, Settings};
+use noble_core::workspaces::Workspace;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::cli::Request;
@@ -9,7 +10,7 @@ use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, now_ms, AppState};
-use crate::{services, sync, windows, worker};
+use crate::{discreet, screentext, services, sync, windows, worker, workspaces};
 
 /// Looks that can be undone, newest last.
 const UNDO_STEPS: usize = 20;
@@ -25,6 +26,8 @@ pub fn hotkey(app: &AppHandle, action: &str) {
         "board" => windows::open_hub(app, Some("board".into()), None),
         "nextLook" => report("next look", next_look(app)),
         "hideAll" => toggle_hidden(app),
+        "discreet" => toggle_discreet(app),
+        "screenText" => copy_text(app),
         _ => {}
     }
 }
@@ -45,11 +48,59 @@ pub fn run(app: &AppHandle, request: Request) {
             services::start_focus(app, mode, "");
         }
         Request::Turbo(on) => set_turbo(app, on, false),
+        Request::Discreet(on) => discreet::request(app, on),
+        Request::CopyText => copy_text(app),
+        Request::Workspace(wanted) => match find_workspace(&workspaces::list(app), &wanted) {
+            Some(workspace) => start_workspace(app, &workspace.id),
+            None => {
+                log!("workspace: there is none with this name");
+                open_workspaces(app, None);
+            }
+        },
         Request::Flyout(id) => windows::toggle_flyout(app, id),
+        Request::Backup(path) => {
+            let app = app.clone();
+            // May take minutes.
+            std::thread::spawn(move || report("backup", crate::commands::backup::to_file(&app, &path)));
+        }
         Request::Quit => crate::app::quit(app),
         // The others end before the app starts.
         _ => {}
     }
+}
+
+/// Also ends a mode that a call has switched on.
+pub fn toggle_discreet(app: &AppHandle) {
+    discreet::request(app, !discreet::wanted());
+}
+
+pub fn copy_text(app: &AppHandle) {
+    report("text from the screen", screentext::start(app));
+}
+
+/// Starts a workspace from a place that cannot show errors. The page in the hub shows what is wrong,
+/// for example that the user has not confirmed it yet.
+pub fn start_workspace(app: &AppHandle, id: &str) {
+    if let Err(error) = workspaces::start(app, id) {
+        log!("workspace: {error}");
+        // Pressed twice, and the page would cover what is being set up.
+        if workspaces::state(app).running.is_empty() {
+            open_workspaces(app, Some(id));
+        }
+    }
+}
+
+/// With an id the page asks about this workspace, if it is not confirmed.
+fn open_workspaces(app: &AppHandle, id: Option<&str>) {
+    windows::open_hub(app, Some("workspaces".into()), id.map(str::to_owned));
+}
+
+/// The id counts first, because a workspace could have the id of another one as its name.
+fn find_workspace<'a>(list: &'a [Workspace], wanted: &str) -> Option<&'a Workspace> {
+    let name = wanted.trim().to_lowercase();
+    list.iter()
+        .find(|workspace| workspace.id == wanted)
+        .or_else(|| list.iter().find(|workspace| workspace.name.trim().to_lowercase() == name))
 }
 
 pub fn apply_look(app: &AppHandle, id: &str, keep: &[AppearancePart]) -> Result<Settings> {
@@ -117,6 +168,7 @@ pub fn toggle_hidden(app: &AppHandle) {
     }
     windows::reconcile(app);
     worker::queue(app, sync::apply_taskbar);
+    worker::queue(app, sync::apply_icons);
 }
 
 /// `auto` marks turbo that a fullscreen app switched on, it ends together with that app.
@@ -175,5 +227,31 @@ pub fn turbo_state(app: &AppHandle) -> TurboState {
     TurboState {
         on,
         plan: noble_win::power::active_scheme().map(|(_, name)| name).unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_workspace_has_an_id_and_a_name() {
+        let workspace = |id: &str, name: &str| Workspace {
+            id: id.into(),
+            name: name.into(),
+            ..Workspace::default()
+        };
+        let list = [
+            workspace("00000000000000aa", "Arbeit"),
+            workspace("00000000000000bb", "00000000000000cc"),
+            workspace("00000000000000cc", "Übung"),
+        ];
+        let id = |wanted: &str| find_workspace(&list, wanted).map(|workspace| workspace.id.as_str());
+        assert_eq!(id("00000000000000aa"), Some("00000000000000aa"));
+        assert_eq!(id("ARBEIT"), Some("00000000000000aa"));
+        assert_eq!(id(" übung "), Some("00000000000000cc"));
+        assert_eq!(id("00000000000000cc"), Some("00000000000000cc"), "the id comes first");
+        assert_eq!(id("Arbeit 2"), None);
+        assert_eq!(id(""), None);
     }
 }

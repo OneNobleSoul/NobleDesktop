@@ -3,7 +3,7 @@ use noble_core::model::{AppearancePart, Look, Settings};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
-use super::blocking;
+use super::{blocking, read_limited};
 use crate::error::Result;
 use crate::state::{lock, AppState};
 use crate::{actions, tray};
@@ -69,14 +69,6 @@ pub async fn import_look(app: AppHandle) -> Result<Option<Look>> {
         Ok(Some(look))
     })
     .await
-}
-
-/// Reads one byte more than allowed at most, so a huge file is refused without loading it.
-fn read_limited(path: &std::path::Path, limit: usize) -> Result<Vec<u8>> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)?.take(limit as u64 + 1).read_to_end(&mut bytes)?;
-    Ok(bytes)
 }
 
 fn changed(app: &AppHandle) -> Result<()> {

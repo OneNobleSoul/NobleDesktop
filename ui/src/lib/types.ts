@@ -28,7 +28,7 @@ export type AppearancePart = (typeof APPEARANCE_PARTS)[number];
 export const MODULES = [
   'wallpaper', 'widgets', 'dock', 'effects', 'companion', 'cursor', 'clipboard', 'shelf', 'mixer',
   'focus', 'guard', 'reminders', 'messages', 'nightLight', 'recorder', 'media',
-  'island', 'quick', 'files', 'board', 'lyrics', 'notifications', 'downloads',
+  'island', 'quick', 'files', 'board', 'lyrics', 'notifications', 'downloads', 'calendar', 'workspaces',
 ] as const;
 export type ModuleId = (typeof MODULES)[number];
 
@@ -59,6 +59,7 @@ export interface Cursor { shape: CursorShape; color: string; size: number }
 export interface DockStyle { edge: DockEdge; iconSize: number; magnify: boolean; showClock: boolean }
 export interface WidgetInstance {
   id: string;
+  /** From the registry of the widgets, or `guest-<id>` for an installed one. */
   kind: string;
   monitor: number;
   /** Fraction of the work area, 0..1. */
@@ -92,9 +93,10 @@ export interface Look {
 }
 
 export interface AutoLookRule { id: string; lookId: string; from: string; to: string; days: number[] }
+/** `target` is a program, or `workspace:<id>`. */
 export interface PinnedApp { id: string; name: string; target: string }
 export interface MessageService { id: string; name: string; url: string; enabled: boolean }
-export type HotkeyAction = 'palette' | 'clipboard' | 'shelf' | 'mixer' | 'focus' | 'nextLook' | 'hideAll' | 'quick' | 'board';
+export type HotkeyAction = 'palette' | 'clipboard' | 'shelf' | 'mixer' | 'focus' | 'nextLook' | 'hideAll' | 'quick' | 'board' | 'discreet' | 'screenText';
 
 export interface Settings {
   version: number;
@@ -105,7 +107,10 @@ export interface Settings {
   appearance: Appearance;
   autoLook: { enabled: boolean; rules: AutoLookRule[] };
   performance: { wallpaperFps: number; renderScale: number; pauseOnFullscreen: boolean; pauseOnBattery: boolean; pauseWhenCovered: boolean };
-  dock: { pinned: PinnedApp[]; hideTaskbar: boolean; autohide: boolean; showRunning: boolean };
+  /** `reserve` keeps maximized windows off the strip of the dock. Without meaning while the dock hides itself. */
+  dock: { pinned: PinnedApp[]; hideTaskbar: boolean; autohide: boolean; reserve: boolean; showRunning: boolean };
+  /** The icons of Windows. The files stay where they are. */
+  desktop: { hideIcons: boolean };
   clipboard: { maxEntries: number; retentionDays: number; excludedApps: string[]; skipSecrets: boolean; captureImages: boolean };
   focus: { workMin: number; breakMin: number; longBreakMin: number; rounds: number; sprintMin: number; sprintBreakMin: number; deepMin: number; sound: boolean };
   guard: { keywords: string[]; processes: string[]; action: GuardAction; graceSec: number; onlyDuringFocus: boolean };
@@ -116,12 +121,17 @@ export interface Settings {
   messages: MessageService[];
   hotkeys: Record<HotkeyAction, string>;
   recorder: { fps: number; systemAudio: boolean; microphone: boolean; folder: string };
-  startup: { autostart: boolean; startHidden: boolean };
+  startup: { autostart: boolean; startHidden: boolean; /** Asks GitHub for a new version once a day. */ checkUpdates: boolean };
   island: { hover: boolean; announce: boolean; quietWhenCovered: boolean };
   /** No folders means the personal folders of the user. */
   files: { folders: string[] };
   /** `compatible` means H.264 and AAC, so editing programs can open the file. */
   downloads: { folder: string; compatible: boolean };
+  /** Own windows are missing in screenshots and shared screens. `auto` does that during a call. */
+  discreet: { enabled: boolean; auto: boolean };
+  /** Tag such as `de-DE`, or empty for the languages of Windows. */
+  screenText: { language: string };
+  calendar: { remindMin: number };
 }
 
 // Collections ---------------------------------------------------------------
@@ -173,6 +183,7 @@ export type CollectionName = keyof Collections;
 
 // Runtime state, not persisted ----------------------------------------------
 
+/** The work area is what is left for our own views: a dock that floats above other programs is taken off as well. */
 export interface MonitorInfo { index: number; name: string; x: number; y: number; width: number; height: number; scale: number; primary: boolean; workX: number; workY: number; workWidth: number; workHeight: number }
 export interface Env {
   platform: 'windows' | 'linux' | 'macos' | 'browser';
@@ -208,7 +219,16 @@ export interface CleanupResult { freedBytes: number; removed: number; skipped: n
 export interface DiskNode { name: string; path: string; bytes: number; files: number; isDir: boolean; children: DiskNode[] }
 export interface DiskProgress { job: string; files: number; bytes: number; current: string; done: boolean; error: string }
 export interface InstalledApp { id: string; name: string; publisher: string; version: string; bytes: number; installedAt: string; exe: string; system: boolean }
-export interface BlockerState { active: string[]; needsApply: boolean }
+/** Something on the desktop of the user. The name is the one Explorer shows. */
+export interface DesktopItem { path: string; name: string; kind: 'program' | 'folder' | 'file' }
+export interface BlockerState {
+  active: string[];
+  needsApply: boolean;
+  /** The helper below Program Files is there, safe and new enough. */
+  ready: boolean;
+  /** Full path of the installed helper, also before it exists. Empty outside of Windows. */
+  helper: string;
+}
 export interface TurboState { on: boolean; plan: string }
 export interface RestoreEntry { id: string; label: LocalText; detail: string; changedAt: number }
 export interface GuardWarning { title: string; process: string; match: string; graceSec: number; action: GuardAction }
@@ -225,7 +245,7 @@ export interface QuickState {
   brightness: { available: boolean; level: number };
 }
 export type PowerAction = 'lock' | 'sleep' | 'signOut' | 'restart' | 'shutdown';
-export type WindowsSettingsPage = 'network' | 'bluetooth' | 'sound' | 'display' | 'notifications' | 'privacyNotifications';
+export type WindowsSettingsPage = 'network' | 'bluetooth' | 'sound' | 'display' | 'notifications' | 'privacyNotifications' | 'language';
 export interface AppNotification { id: number; app: string; title: string; text: string; at: number; /** PNG as data URL, or empty. */ icon: string }
 export interface NotificationState { access: 'unknown' | 'allowed' | 'denied' | 'unsupported'; items: AppNotification[] }
 
@@ -261,5 +281,219 @@ export interface Download {
   path: string; /** Code from `problems.ts` or a message of yt-dlp. */ error: string; startedAt: number;
 }
 
-export type FlyoutId = 'clipboard' | 'shelf' | 'mixer' | 'palette' | 'quick';
-export type HubPage = 'looks' | 'wallpaper' | 'surface' | 'widgets' | 'companion' | 'dock' | 'focus' | 'notes' | 'board' | 'downloads' | 'capture' | 'cleanup' | 'disk' | 'apps' | 'blocker' | 'settings' | 'about';
+// Own widgets, mirrored in crates/noble-core/src/guests.rs
+
+export interface Size { w: number; h: number }
+/** Options a widget from a file may declare. Like the ones of the built-in widgets, without pictures. */
+export type GuestOption = { key: string; label: LocalText; when?: { key: string; value: string } } & (
+  | { type: 'text' | 'date' | 'timezone'; default: string }
+  | { type: 'toggle'; default: boolean }
+  | { type: 'number'; default: number; min: number; max: number }
+  | { type: 'choice'; default: string; options: { value: string; label: LocalText }[] }
+  | { type: 'lines'; hint: LocalText; default: string }
+);
+export interface GuestWidget {
+  id: string;
+  /** `guest-` and the id. */
+  kind: string;
+  name: LocalText;
+  description: LocalText;
+  /** What the file says. Nobody has checked it. */
+  author: string;
+  version: string;
+  size: Size; min: Size; max: Size;
+  /** Whether it starts with the material of the look behind it. */
+  surface: boolean;
+  options: GuestOption[];
+  /** 0 to 31, its page comes from `http://widget.w<slot>.localhost`. */
+  slot: number;
+  /** Grows with every installation, so frames load again. */
+  revision: number;
+  /** From a folder that is being tested, until the app ends. */
+  linked: boolean;
+  /** Why the file cannot be used. It can only be removed then. */
+  broken: string | null;
+}
+/** Not supported below WebView2 152. `webview` is the version that is installed. */
+export interface GuestList { supported: boolean; webview: string; widgets: GuestWidget[] }
+/** Opened and checked, but not installed yet. `preview` is a data URL. */
+export interface GuestOffer { token: string; widget: GuestWidget; preview: string | null; files: number; bytes: number; replaces: { version: string; author: string } | null }
+export type GuestStop = 'silent' | 'flood' | 'left' | 'noStart';
+
+// New version
+
+export type UpdateStep = 'idle' | 'checking' | 'downloading' | 'starting';
+export interface UpdateState {
+  /** Newest version if it is newer than this one, otherwise empty. Without the v. */
+  version: string;
+  /** This app can install it by itself. */
+  canInstall: boolean;
+  /** Page of the release, or empty. */
+  page: string;
+  /** Last answer, 0 for never. */
+  checkedAt: number;
+  step: UpdateStep;
+}
+
+// Backup, mirrored in crates/noble-backup/src/model.rs
+
+export const BACKUP_PARTS = ['settings', 'looks', 'notes', 'lists', 'boards', 'media', 'widgets', 'workspaces'] as const;
+export type BackupPart = (typeof BACKUP_PARTS)[number];
+/** `add` keeps what is here and newer, `replace` takes the parts from the file as they are. */
+export type BackupMode = 'add' | 'replace';
+export interface BackupPartInfo { id: BackupPart; items: number; /** Unpacked. */ bytes: number }
+export type BackupNoteId =
+  // Left out of the file
+  | 'mediaMissing' | 'calendars'
+  // Worth knowing before the import. `items` are names, or module ids for `modulesOn`.
+  | 'services' | 'modulesOn' | 'weatherOn' | 'turboApps' | 'guardCloses' | 'secretsRecorded' | 'taskbarHidden' | 'iconsHidden' | 'pointerChanged' | 'widgets' | 'workspaces' | 'unknownParts' | 'damaged'
+  // What the import could not take over
+  | 'paths' | 'hotkeys' | 'monitors' | 'pictures' | 'kept';
+/** `items` are at most 20 names, and can be empty. */
+export interface BackupNote { id: BackupNoteId; count: number; items: string[] }
+/** `pending`: a file was in use, so nothing has changed and the next start tries again. */
+export interface BackupResult { ok: boolean; undone: boolean; pending: boolean; parts: BackupPartInfo[]; notes: BackupNote[] }
+/** `undone`: that import was taken back, so this is the state from before that. */
+export interface BackupUndo { importedAt: number; undone: boolean; bytes: number }
+export interface BackupState {
+  parts: BackupPartInfo[];
+  /** Last backup, 0 for never. */
+  lastAt: number;
+  undo: BackupUndo | null;
+  /** How the import ended with which the app has started. */
+  result: BackupResult | null;
+}
+export interface BackupCreated { path: string; bytes: number; leftOut: BackupNote[] }
+export interface BackupPreview { createdAt: number; version: string; parts: BackupPartInfo[]; leftOut: BackupNote[]; remarks: BackupNote[] }
+export interface BackupProgress { stage: 'collect' | 'write' | 'check' | 'unpack'; /** Bytes. */ done: number; total: number }
+
+// Discreet mode and text from the screen
+
+/** `partly`: Windows refuses a window, so it stays hidden. */
+export type DiscreetStatus = 'off' | 'on' | 'partly' | 'unsupported';
+export type DiscreetReason = 'manual' | 'call';
+export interface DiscreetState {
+  status: DiscreetStatus;
+  reason: DiscreetReason | null;
+  /** Program of the call, or empty. */
+  app: string;
+  /** Labels of the windows that stay hidden. */
+  hidden: string[];
+  /** False on versions of Windows that leave a window out only most of the time. */
+  proven: boolean;
+}
+/** PNG as data URL, at most 1280 pixels wide. */
+export interface ScreenPicture { image: string; width: number; height: number }
+export interface OcrLanguage { tag: string; name: string }
+export type ScreenTextForm = 'lines' | 'table';
+export interface ScreenTextResult {
+  /** The form that was copied. */
+  form: ScreenTextForm;
+  lines: string;
+  /** With tabs, or empty without columns. */
+  table: string;
+  /** Looks like a password, so it is not in the history. */
+  secret: boolean;
+  at: number;
+}
+
+// Calendar, mirrored in crates/noble-core/src/calendar.rs
+
+export const CALENDAR_PROBLEMS = [
+  'address', 'insecure', 'offline', 'timeout', 'certificate', 'denied', 'missing', 'status', 'redirect', 'large', 'format', 'file', 'exists', 'limit',
+] as const;
+/** Empty when everything is fine. */
+export type CalendarProblem = '' | (typeof CALENDAR_PROBLEMS)[number];
+export interface CalendarInfo {
+  id: string;
+  name: string;
+  /** `#rrggbb` */
+  color: string;
+  enabled: boolean;
+  remind: boolean;
+  kind: 'link' | 'file';
+  /** Name of the host or the file. Never the whole link, it is like a password. */
+  place: string;
+  encrypted: boolean;
+  /** Last good answer, 0 for never. */
+  updatedAt: number;
+  /** Of the last attempt. */
+  problem: CalendarProblem;
+  events: number;
+  /** Appointments that could not be read completely. */
+  skipped: number;
+}
+/** Exactly one of `link` and `path`. Empty for name and colour takes what fits. */
+export interface CalendarDraft { link: string; path: string; name: string; color: string }
+/** What stays out stays as it is. */
+export type CalendarChange = Partial<Pick<CalendarInfo, 'name' | 'color' | 'enabled' | 'remind'> & { link: string }>;
+export interface CalendarAdded { calendar: CalendarInfo | null; problem: CalendarProblem }
+export interface Appointment {
+  /** Only valid while the app runs. */
+  id: string;
+  /** Id of the calendar. */
+  calendar: string;
+  color: string;
+  title: string;
+  place: string;
+  allDay: boolean;
+  /** Local `YYYY-MM-DDTHH:MM`. */
+  start: string;
+  /** Exclusive. For a whole day it is midnight of the day after. */
+  end: string;
+  startAt: number;
+  endAt: number;
+  /** Such as `Zoom`, empty without a link to a meeting. */
+  joinName: string;
+  joinHost: string;
+}
+export interface DueAppointment { id: string; title: string; start: string; startAt: number; minutes: number; joinName: string }
+
+// Workspaces, mirrored in crates/noble-core/src/workspaces.rs
+
+export type WindowState = 'normal' | 'maximized' | 'minimized';
+export interface WorkspaceWindow {
+  /** `nth` counts the monitors with the same name. */
+  monitor: { name: string; nth: number; index: number; primary: boolean };
+  /** Fractions of the work area, 0..1. */
+  x: number; y: number; w: number; h: number;
+  state: WindowState;
+}
+export interface WorkspaceEntry {
+  id: string;
+  kind: 'app' | 'folder' | 'url';
+  name: string;
+  /** A program like in the dock, a folder, or a web address. */
+  target: string;
+  /** Parameters, only for an `.exe`. */
+  args: string;
+  /** The backend sets it, leave it as it is. */
+  identity: string;
+  /** Null only opens it. Always null for a web address. */
+  window: WorkspaceWindow | null;
+}
+export interface Workspace {
+  /** Empty for a new one. */
+  id: string;
+  name: string;
+  entries: WorkspaceEntry[];
+  /** Look to switch to, or empty. */
+  look: string;
+  hotkey: string;
+  /** False for one from a file, until the user has allowed it. Only the backend changes it. */
+  confirmed: boolean;
+}
+/** A window that is open right now. */
+export interface WorkspaceDraftEntry extends WorkspaceEntry { title: string; minimized: boolean }
+export type WorkspaceOutcome = 'moved' | 'started' | 'opened' | 'noWindow' | 'denied' | 'failed';
+export interface WorkspaceState {
+  /** Id of the one that is being set up, or empty. */
+  running: string;
+  /** Id of the one started last, or empty. */
+  last: string;
+  canUndo: boolean;
+  results: { entry: string; name: string; outcome: WorkspaceOutcome }[];
+}
+
+export type FlyoutId = 'clipboard' | 'shelf' | 'mixer' | 'palette' | 'quick' | 'text' | 'desktop';
+export type HubPage = 'looks' | 'wallpaper' | 'surface' | 'widgets' | 'companion' | 'dock' | 'focus' | 'notes' | 'board' | 'workspaces' | 'downloads' | 'capture' | 'cleanup' | 'disk' | 'apps' | 'blocker' | 'settings' | 'about';

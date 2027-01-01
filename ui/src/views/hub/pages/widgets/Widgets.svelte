@@ -8,13 +8,14 @@
   import { app, flushSettings, patch } from '$lib/state/app.svelte';
   import { local, translator } from '$lib/state/i18n.svelte';
   import type { WidgetInstance } from '$lib/types';
-  import { widgetDefs, type WidgetDef } from '$lib/widgets/registry';
+  import { allWidgets, widgetName, type WidgetDef } from '$lib/widgets/registry';
   import { currentWidgets, saveWidgets } from '$lib/widgets/save.svelte';
   import { freePlace, fromRect, sizeFactor, toRect } from '../../../desk/layout';
   import { deskArea, primaryMonitor } from '../../mini/layout';
   import Empty from '../../parts/Empty.svelte';
   import Section from '../../parts/Section.svelte';
   import StylePage from '../../parts/StylePage.svelte';
+  import GuestSection from './GuestSection.svelte';
   import { putBack } from './undo';
   import WidgetRow from './WidgetRow.svelte';
   import WidgetThumb from './WidgetThumb.svelte';
@@ -26,7 +27,7 @@
     arrange: ['Anordnen', 'Arrange'], done: ['Fertig', 'Done'],
     arranging: ['Zieh die Widgets auf dem Desktop an ihren Platz.', 'Drag the widgets into place on the desktop.'],
     empty: ['Noch leer', 'Still empty'], emptyText: ['Such dir unten aus, was du auf einen Blick sehen willst.', 'Pick below what you want to see at a glance.'],
-    add: ['Hinzufügen', 'Add'], addOne: ['{name} hinzufügen', 'Add {name}'],
+    add: ['Hinzufügen', 'Add'], addOne: ['{name} hinzufügen', 'Add {name}'], own: ['Eigenes Widget', 'Custom widget'],
     added: ['{name} liegt jetzt auf dem Desktop', '{name} is now on the desktop'],
     removed: ['{name} entfernt', '{name} removed'], undo: ['Rückgängig', 'Undo'],
   });
@@ -35,7 +36,6 @@
   let arranging = $state(false);
   const widgets = $derived(app.settings.appearance.widgets);
   const save = (next: WidgetInstance[]) => patch({ appearance: { widgets: $state.snapshot(next) as WidgetInstance[] } });
-  const nameOf = (kind: string) => local(widgetDefs.find((d) => d.kind === kind)?.name ?? kind);
 
   $effect(() => on('edit:mode', (value) => (arranging = value)));
 
@@ -57,7 +57,7 @@
     const removed = before[index];
     if (!removed) return;
     saveWidgets(before.toSpliced(index, 1));
-    toast(t('removed', { name: nameOf(widget.kind) }), { action: { label: t('undo'), run: () => saveWidgets(putBack(currentWidgets(), removed, index)) } });
+    toast(t('removed', { name: local(widgetName(widget.kind)) }), { action: { label: t('undo'), run: () => saveWidgets(putBack(currentWidgets(), removed, index)) } });
   }
   async function arrange(on: boolean): Promise<void> {
     await flushSettings();
@@ -84,15 +84,17 @@
 
   <Section title={t('add')} id="add">
     <div class="gallery">
-      {#each widgetDefs as def (def.kind)}
+      {#each allWidgets() as def (def.kind)}
         <button type="button" aria-label={t('addOne', { name: local(def.name) })} onclick={() => add(def)}>
           <span class="tile"><WidgetThumb {def} width={190} height={120} /><i><Plus /></i></span>
           <strong>{local(def.name)}</strong>
           <small>{local(def.description)}</small>
+          {#if def.guest}<small class="own">{t('own')}</small>{/if}
         </button>
       {/each}
     </div>
   </Section>
+  <GuestSection onadd={add} />
 </StylePage>
 
 <style>
@@ -104,4 +106,5 @@
   .tile i :global(svg) { width: 18px; height: 18px; }
   button:hover i, button:focus-visible i { opacity: 1; transform: none; }
   small { color: var(--muted); font-size: 13px; }
+  .own { color: var(--accent); }
 </style>

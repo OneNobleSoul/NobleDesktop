@@ -9,6 +9,11 @@ pub enum WinError {
     Invalid(String),
     #[error("cancelled")]
     Cancelled,
+    /// `ERROR_ACCESS_DENIED`, for example from a window of a program with administrator rights.
+    #[error("access denied")]
+    Denied,
+    #[error("no language for text recognition is installed")]
+    NoOcrLanguage,
     #[error(transparent)]
     Core(#[from] noble_core::CoreError),
     #[error(transparent)]

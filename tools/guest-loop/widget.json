@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "id": "noble-loop",
+  "name": { "de": "Testschleife", "en": "Loop" },
+  "description": {
+    "de": "Nur für Tests: hört nicht auf zu rechnen oder Dateien anzufragen.",
+    "en": "For tests only: never stops computing or asking for files."
+  },
+  "author": "NobleDesktop",
+  "version": "1.0",
+  "size": { "w": 220, "h": 120 },
+  "options": [
+    {
+      "key": "mode", "type": "choice", "label": { "de": "Art", "en": "Kind" }, "default": "loop",
+      "options": [
+        { "value": "loop", "label": { "de": "Rechnen", "en": "Compute" } },
+        { "value": "flood", "label": { "de": "Anfragen", "en": "Ask for files" } }
+      ]
+    }
+  ]
+}

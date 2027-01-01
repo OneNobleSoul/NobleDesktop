@@ -27,4 +27,6 @@ export const moduleInfos: ModuleInfo[] = [
   { id: 'lyrics', name: { de: 'Songtexte', en: 'Lyrics' }, text: { de: 'Fragt lrclib.net nach dem Text. Dafür gehen Titel, Interpret, Album und Länge an den Dienst.', en: 'Asks lrclib.net for the words. Title, artist, album and length are sent to that service.' }, page: 'settings', tab: 'island' },
   { id: 'notifications', name: { de: 'Windows-Benachrichtigungen', en: 'Windows notifications' }, text: { de: 'Zeigt Benachrichtigungen anderer Programme. Sie bleiben auf diesem PC.', en: 'Shows notifications of other programs. They stay on this PC.' }, page: 'settings', tab: 'island' },
   { id: 'downloads', name: 'Downloads', text: { de: 'Speichert Videos und Ton über yt-dlp.', en: 'Saves videos and sound with yt-dlp.' }, page: 'downloads' },
+  { id: 'calendar', name: { de: 'Kalender', en: 'Calendar' }, text: { de: 'Zeigt Termine aus deinen Kalendern. Es wird nur geladen, was du verbindest.', en: 'Shows appointments of your calendars. Only what you connect is loaded.' }, page: 'notes', tab: 'calendar' },
+  { id: 'workspaces', name: { de: 'Arbeitsbereiche', en: 'Workspaces' }, text: { de: 'Programme und Fenster mit einem Klick.', en: 'Programs and windows with one click.' }, page: 'workspaces' },
 ];

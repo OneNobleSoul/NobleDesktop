@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSettings } from '$lib/defaults';
-import { hotkeyFrom, hotkeyParts, hotkeyProblem } from './hotkeys';
+import { setLanguage } from '$lib/state/i18n.svelte';
+import type { Workspace } from '$lib/types';
+import { hotkeyFrom, hotkeyOwner, hotkeyParts, hotkeyProblem } from './hotkeys';
 
 const press = (code: string, mods = '') => ({ code, ctrlKey: mods.includes('c'), altKey: mods.includes('a'), shiftKey: mods.includes('s'), metaKey: mods.includes('m') });
 
@@ -19,16 +21,27 @@ describe('hotkeyFrom', () => {
 
 describe('hotkeyProblem', () => {
   const all = defaultSettings().hotkeys;
+  const free = () => null;
+  const workspaces = [{ id: 'w', name: 'Coden', hotkey: 'Alt+Ctrl+1' }, { id: 'x', name: 'Leer', hotkey: '' }] as Workspace[];
+  const problem = (keys: string, own: string) => hotkeyProblem(keys, (combo) => hotkeyOwner(combo, own, all, workspaces));
+
   it('accepts the defaults', () => {
-    for (const [id, keys] of Object.entries(all)) expect(hotkeyProblem(keys, id as keyof typeof all, all)).toBeNull();
+    for (const [id, keys] of Object.entries(all)) expect(problem(keys, id)).toBeNull();
   });
   it('explains conflicts', () => {
-    expect(hotkeyProblem(all.shelf, 'mixer', all)).toEqual({ usedBy: 'shelf' });
-    expect(hotkeyProblem('Shift+A', 'mixer', all)).toBe('modifier');
-    expect(hotkeyProblem('A', 'mixer', all)).toBe('modifier');
-    expect(hotkeyProblem('F9', 'mixer', all)).toBeNull();
-    expect(hotkeyProblem('Ctrl+C', 'mixer', all)).toBe('windows');
-    expect(hotkeyProblem('Super+L', 'mixer', all)).toBe('windows');
+    setLanguage('de');
+    expect(problem(all.shelf, 'mixer')).toEqual({ usedBy: 'Dateiablage' });
+    expect(hotkeyProblem('Shift+A', free)).toBe('modifier');
+    expect(hotkeyProblem('A', free)).toBe('modifier');
+    expect(hotkeyProblem('F9', free)).toBeNull();
+    expect(hotkeyProblem('Ctrl+C', free)).toBe('windows');
+    expect(hotkeyProblem('Super+L', free)).toBe('windows');
+  });
+  it('knows the workspaces in both directions', () => {
+    expect(problem('Ctrl+Alt+1', 'mixer')).toEqual({ usedBy: 'Coden' });
+    expect(problem('Ctrl+Alt+1', 'x')).toEqual({ usedBy: 'Coden' });
+    expect(problem('Ctrl+Alt+1', 'w')).toBeNull();
+    expect(problem(all.palette, 'w')).toEqual({ usedBy: 'Schnellsuche' });
   });
 });
 

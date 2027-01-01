@@ -6,7 +6,7 @@ import type { Args, Backend, Commands, Events, Result } from './ipc';
 import { builtinLooks } from './looks';
 import { featureMocks } from './mock/features';
 import type {
-  Appearance, AppWindow, AudioState, CleanupCategory, ClipEntry, Collections, DiskNode, FocusMode, FocusState,
+  Appearance, AppWindow, AudioState, BlockerState, CleanupCategory, ClipEntry, Collections, DiskNode, FocusMode, FocusState,
   InstalledApp, Look, MediaState, RestoreEntry, Settings, StartApp, SystemStats,
 } from './types';
 import { mergePatch } from './util/merge';
@@ -150,6 +150,11 @@ export function createMock(): Backend {
   };
 
   let blocked: string[] = [];
+  let hasBlocker = false;
+  const blocker = (): BlockerState => ({
+    active: [...blocked], needsApply: JSON.stringify(blocked) !== JSON.stringify(settings.blocker.domains), ready: hasBlocker,
+    helper: 'C:\\Program Files\\NobleDesktop\\nobledesktop-hosts.exe',
+  });
   let turboOn = false;
   let categories: CleanupCategory[] = [
     { id: 'userTemp', name: { de: 'Temporäre Dateien', en: 'Temporary files' }, detail: { de: 'Älter als 24 Stunden', en: 'Older than 24 hours' }, bytes: 1.8 * GB, files: 4120, recommended: true, needsAdmin: false },
@@ -197,7 +202,7 @@ export function createMock(): Backend {
     },
     reset_settings: () => saveSettings({ ...defaultSettings(), onboarded: true }),
     get_env: () => {
-      // The dock reserves its edge, like a real app bar.
+      // The strip of the dock stays free for our own views, also below a dock that floats.
       const { edge, iconSize } = settings.appearance.dock;
       const strip = settings.modules.dock && !settings.dock.autohide ? iconSize + 28 : 0;
       const across = edge === 'left' || edge === 'right';
@@ -304,7 +309,7 @@ export function createMock(): Backend {
       emit('windows', windows);
     },
     apps_list: () => structuredClone(apps),
-    app_launch: () => {},
+    app_launch: ({ target }) => (target.startsWith('workspace:') ? handlers.workspace_start({ id: target.slice('workspace:'.length) }) : undefined),
     app_icon: () => '',
 
     audio_state: () => structuredClone(audio),
@@ -355,10 +360,11 @@ export function createMock(): Backend {
       return { ...focus };
     },
     guard_dismiss: () => emit('guard:clear', null),
-    blocker_state: () => ({ active: blocked, needsApply: JSON.stringify(blocked) !== JSON.stringify(settings.blocker.domains) }),
+    blocker_state: () => blocker(),
     blocker_apply: ({ domains }) => {
       blocked = [...domains];
-      return { active: blocked, needsApply: false };
+      hasBlocker ||= domains.length > 0;
+      return { ...blocker(), needsApply: false };
     },
     turbo_state: () => ({ on: turboOn, plan: turboOn ? 'Höchstleistung' : 'Ausbalanciert' }),
     turbo_set: ({ on: next }) => {

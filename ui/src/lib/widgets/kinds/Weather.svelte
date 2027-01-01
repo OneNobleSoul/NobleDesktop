@@ -19,7 +19,7 @@
     on: ['Wetter einschalten', 'Turn weather on'],
     where: ['Wo bist du?', 'Where are you?'],
     failed: ['Das Wetter ist gerade nicht erreichbar.', 'The weather cannot be reached right now.'],
-    retry: ['Noch einmal versuchen', 'Try again'],
+    retry: ['Noch einmal', 'Try again'],
     loading: ['Wetter wird geladen', 'Loading the weather'],
     feels: ['gefühlt {n}°', 'feels like {n}°'],
     wind: ['Wind {n} km/h', 'Wind {n} km/h'],

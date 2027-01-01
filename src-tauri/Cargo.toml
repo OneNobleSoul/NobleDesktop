@@ -9,9 +9,11 @@ repository.workspace = true
 default-run = "nobledesktop"
 
 [build-dependencies]
+sha2.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+noble-backup.workspace = true
 noble-core.workspace = true
 noble-image.workspace = true
 noble-win.workspace = true
@@ -19,6 +21,9 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
+# Both are part of `tauri`, see `gone.rs`.
+tauri-runtime = { version = "2", default-features = false }
+tauri-runtime-wry = { version = "2", default-features = false }
 tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-dialog = "2"

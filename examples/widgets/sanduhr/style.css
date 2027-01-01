@@ -1,0 +1,21 @@
+/* All colours and fonts come from the look, so the widget fits every desktop. */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { --sand: var(--accent); overflow: hidden; color: var(--text); font-family: var(--font); }
+body.gold { --sand: #e0a83c; }
+
+/* With rounder corners everything needs a little more distance to them. */
+button { display: flex; flex-direction: column; align-items: center; gap: 4vmin; width: 100%; height: 100%; padding: max(13px, calc(var(--radius) * 0.8)); border: 0; background: none; color: inherit; }
+/* There is no :hover, the desktop sets data-hover instead. */
+button[data-hover] .glass { stroke: var(--text); }
+svg { flex: 1; min-height: 0; max-width: 100%; fill: none; stroke-linecap: round; }
+span { font: 650 clamp(13px, 9vmin, 28px)/1 var(--font-display); font-variant-numeric: tabular-nums; }
+
+.sand { fill: var(--sand); }
+#stream { stroke: var(--sand); stroke-width: 2.4; opacity: 0; transition: opacity 0.4s; }
+.runs #stream { opacity: 1; }
+.glass { stroke: rgb(var(--text-rgb) / 0.55); stroke-width: 3; transition: stroke 0.2s; }
+.frame { stroke: var(--text); stroke-width: 7; }
+
+/* Somebody has made it very small. */
+@media (max-height: 109px) or (max-width: 99px) { span { display: none; } }

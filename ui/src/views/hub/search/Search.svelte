@@ -1,6 +1,7 @@
 <script lang="ts">
   import SearchIcon from '@lucide/svelte/icons/search';
   import Sparkles from '@lucide/svelte/icons/sparkles';
+  import { returnFocus } from '$lib/components/focus.svelte';
   import { local, locale, translator } from '$lib/state/i18n.svelte';
   import { highlight } from '$lib/tools/fuzzy';
   import { pageDef } from '../pages';
@@ -18,6 +19,9 @@
   let query = $state('');
   let index = $state(0);
   let dialog: HTMLDialogElement;
+  /** See `Modal`. */
+  let pressedBeside = false;
+  returnFocus();
   let list = $state<HTMLElement>();
   const hits = $derived<Hit[]>(
     query.trim() ? find(query, entries, library.looks, locale.current) : suggestions.map((entry) => ({ type: 'place', entry, name: local(entry.name), ranges: [] })),
@@ -46,7 +50,13 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-label={t('label')} oncancel={(e) => { e.preventDefault(); hub.searching = false; }} onclick={(e) => e.target === dialog && (hub.searching = false)}>
+<dialog
+  bind:this={dialog}
+  aria-label={t('label')}
+  oncancel={(e) => { e.preventDefault(); hub.searching = false; }}
+  onpointerdown={(e) => (pressedBeside = e.target === dialog)}
+  onclick={(e) => pressedBeside && e.target === dialog && (hub.searching = false)}
+>
   <div class="box">
     <label>
       <SearchIcon />

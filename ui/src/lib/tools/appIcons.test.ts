@@ -16,6 +16,20 @@ describe('IconCache', () => {
     expect(await cache.get('a')).toBe('');
     expect(await cache.get('a')).toBe('icon');
   });
+  it('keeps the newer request when an older one for the same program fails late', async () => {
+    let fail!: (e: Error) => void;
+    const slow = new Promise<string>((_, reject) => (fail = reject));
+    const load = vi.fn(async (t: string) => t).mockReturnValueOnce(slow);
+    const cache = new IconCache(load);
+    const old = cache.get('a');
+    for (let i = 0; i < 240; i++) void cache.get(`app${i}`);
+    expect(await cache.get('a')).toBe('a');
+    fail(new Error('busy'));
+    expect(await old).toBe('');
+    load.mockClear();
+    expect(await cache.get('a')).toBe('a');
+    expect(load).not.toHaveBeenCalled();
+  });
   it('drops the least recently used entry', async () => {
     const load = vi.fn(async (t: string) => t);
     const cache = new IconCache(load);

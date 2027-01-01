@@ -58,7 +58,7 @@ fn swap_in(temp: &Path, path: &Path) -> io::Result<()> {
 
 /// Repeats a step that was refused. On Windows virus scanners and the search index keep fresh files
 /// open for a moment, which makes renaming them fail.
-fn retry<T>(mut step: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub fn retry<T>(mut step: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     const SHARING_VIOLATION: i32 = 32;
     for _ in 0..5 {
         match step() {
@@ -203,21 +203,16 @@ impl SettingsStore {
     /// Reads `settings.json` in `dir`. Without a usable file the defaults apply.
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
         let path = dir.as_ref().join("settings.json");
-        let stored = read_json::<Map<String, Value>>(&path)?;
-        let mut settings = match &stored {
+        let settings = match read_json::<Map<String, Value>>(&path)? {
             None => Settings::default(),
-            Some(stored) => match serde_json::from_value(Value::Object(stored.clone())) {
-                Ok(settings) => settings,
-                Err(_) => {
+            Some(stored) => {
+                let (settings, complete) = settings_from(&stored, |_| {});
+                if !complete {
                     keep_original(&path)?;
-                    salvage(stored)
                 }
-            },
+                settings
+            }
         };
-        sanitize_settings(&mut settings);
-        if let Some(Value::Object(chosen)) = stored.as_ref().and_then(|stored| stored.get("hotkeys")) {
-            free_chosen_hotkeys(&mut settings.hotkeys, chosen);
-        }
         Ok(Self { path, settings })
     }
 
@@ -258,6 +253,20 @@ impl SettingsStore {
             ..Settings::default()
         })
     }
+}
+
+/// Settings from the fields of a file, and whether all of them could be used. `adjust` comes before the
+/// ranges are checked, which removes every path that is not a full one.
+pub fn settings_from(stored: &Map<String, Value>, adjust: impl FnOnce(&mut Settings)) -> (Settings, bool) {
+    let whole = serde_json::from_value(Value::Object(stored.clone())).ok();
+    let complete = whole.is_some();
+    let mut settings = whole.unwrap_or_else(|| salvage(stored));
+    adjust(&mut settings);
+    sanitize_settings(&mut settings);
+    if let Some(Value::Object(chosen)) = stored.get("hotkeys") {
+        free_chosen_hotkeys(&mut settings.hotkeys, chosen);
+    }
+    (settings, complete)
 }
 
 fn settings_value(settings: &Settings) -> Result<Value> {
@@ -850,6 +859,14 @@ mod tests {
     }
 
     #[test]
+    fn older_settings_get_a_floating_dock_and_keep_their_icons() {
+        let (dir, _path) = settings_file(br#"{"dock": {"autohide": false, "hideTaskbar": true}}"#);
+        let store = SettingsStore::open(dir.path()).unwrap();
+        let settings = store.get();
+        assert!(settings.dock.hide_taskbar && !settings.dock.reserve && !settings.desktop.hide_icons);
+    }
+
+    #[test]
     fn null_resets_a_value() {
         let dir = tempdir().unwrap();
         let mut store = SettingsStore::open(dir.path()).unwrap();
@@ -972,6 +989,29 @@ mod tests {
     }
 
     #[test]
+    fn settings_can_be_adjusted_before_they_are_checked() {
+        let stored = json!({
+            "appearance": { "wallpaper": { "kind": "image", "path": "backup:media/a.png" } },
+            "hotkeys": { "mixer": "Ctrl+Alt+Space" },
+            "language": "xx",
+        });
+        let adjust = |settings: &mut Settings| {
+            assert_eq!(settings.appearance.wallpaper.path, "backup:media/a.png");
+            settings.appearance.wallpaper.path = r"C:\media\a.png".into();
+        };
+        let (settings, complete) = settings_from(stored.as_object().unwrap(), adjust);
+        assert!(!complete);
+        assert_eq!(settings.appearance.wallpaper.path, r"C:\media\a.png");
+        // The palette has the same combination by default, and the chosen one counts.
+        assert_eq!(
+            (settings.hotkeys["mixer"].as_str(), settings.hotkeys["palette"].as_str()),
+            ("Ctrl+Alt+Space", "")
+        );
+        let (settings, _) = settings_from(stored.as_object().unwrap(), |_| {});
+        assert_eq!(settings.appearance.wallpaper.path, "");
+    }
+
+    #[test]
     fn hostile_numbers_in_a_file_are_clamped() {
         let (dir, _path) = settings_file(br#"{"appearance": {"wallpaper": {"speed": 1e300, "blur": -1e300}}, "weather": {"lat": -1e308}}"#);
         let store = SettingsStore::open(dir.path()).unwrap();
@@ -988,6 +1028,8 @@ mod tests {
         let old = hotkeys(br#"{"hotkeys": {"focus": "Ctrl+Alt+B", "hideAll": "Ctrl+Alt+H"}}"#);
         assert_eq!((old["focus"].as_str(), old["board"].as_str()), ("Ctrl+Alt+B", ""));
         assert_eq!(old["quick"], "Ctrl+Alt+C", "nobody else uses it");
+        let taken = hotkeys(br#"{"hotkeys": {"mixer": "Ctrl+Alt+G", "board": "Ctrl+Alt+X"}}"#);
+        assert_eq!((taken["discreet"].as_str(), taken["screenText"].as_str()), ("", ""));
         assert_eq!(hotkeys(b"{}"), Settings::default().hotkeys);
     }
 

@@ -1,6 +1,8 @@
 //! Command line. `nobledesktop --look nordlicht` also works while the app is running:
 //! the second process hands its arguments over and ends.
 
+use std::path::PathBuf;
+
 use noble_core::model::FocusMode;
 
 use crate::watchdog::WATCH_FLAG;
@@ -15,17 +17,27 @@ pub enum Request {
     NextLook,
     Focus(FocusMode),
     Turbo(bool),
+    Discreet(bool),
+    /// Select an area of the screen and copy the text in it.
+    CopyText,
+    /// Id or name.
+    Workspace(String),
     Flyout(&'static str),
+    /// Write a backup to this absolute path.
+    Backup(PathBuf),
     Quit,
-    /// Put back all changes in Windows and exit. Used by the uninstaller.
-    Restore,
+    /// Put back all changes in Windows and exit. The uninstaller keeps the settings, so that the next
+    /// installation finds them as they were.
+    Restore {
+        keep_settings: bool,
+    },
     /// Internal: waits for the end of this process, see `watchdog`.
     Watch(u32),
     Help,
     Version,
 }
 
-pub const FLYOUTS: [&str; 5] = ["clipboard", "shelf", "mixer", "palette", "quick"];
+pub const FLYOUTS: [&str; 7] = ["clipboard", "shelf", "mixer", "palette", "quick", "text", "desktop"];
 
 pub const HELP: &str = "NobleDesktop
 
@@ -34,9 +46,16 @@ pub const HELP: &str = "NobleDesktop
   nobledesktop --next-look           apply the next look
   nobledesktop --focus [pomodoro|sprint|deep]
   nobledesktop --turbo <on|off>
-  nobledesktop --flyout <clipboard|shelf|mixer|palette|quick>
+  nobledesktop --discreet <on|off>   leave our windows out of screenshots and shared screens
+  nobledesktop --copy-text           select an area of the screen and copy its text
+  nobledesktop --workspace <id|name> start a workspace
+  nobledesktop --flyout <clipboard|shelf|mixer|palette|quick|text|desktop>
+  nobledesktop --backup <file>       write a backup without pictures and videos, needs a full path
   nobledesktop --quit                end the running app
-  nobledesktop --restore             put back everything changed in Windows
+  nobledesktop --restore             put back everything changed in Windows, and switch off in the
+                                     settings what would change it again
+  nobledesktop --restore --keep-settings
+                                     the same, but leave the settings as they are
   nobledesktop --version";
 
 /// Parses the arguments without the program name.
@@ -55,6 +74,11 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Result<Request, String> {
             Err(format!("{first} takes no value"))
         }
     };
+    let switch = |request: fn(bool) -> Request| match rest.as_slice() {
+        ["on"] => Ok(request(true)),
+        ["off"] => Ok(request(false)),
+        _ => Err(format!("{first} takes on or off")),
+    };
     match first {
         "--hub" => match rest.as_slice() {
             [] => Ok(Request::Open(None)),
@@ -70,13 +94,21 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Result<Request, String> {
             ["deep"] => Ok(Request::Focus(FocusMode::Deep)),
             _ => Err("--focus takes pomodoro, sprint or deep".into()),
         },
-        "--turbo" => match rest.as_slice() {
-            ["on"] => Ok(Request::Turbo(true)),
-            ["off"] => Ok(Request::Turbo(false)),
-            _ => Err("--turbo takes on or off".into()),
-        },
+        "--turbo" => switch(Request::Turbo),
+        "--discreet" => switch(Request::Discreet),
+        "--copy-text" => none(Request::CopyText),
+        "--workspace" => one("id or name of a workspace").map(Request::Workspace),
+        "--backup" => {
+            // The app that is running already has another working folder.
+            let path = PathBuf::from(one("full path of the file")?);
+            if path.is_absolute() {
+                Ok(Request::Backup(path))
+            } else {
+                Err("--backup needs a full path".into())
+            }
+        }
         "--flyout" => {
-            let id = one("clipboard, shelf, mixer or palette")?;
+            let id = one(&FLYOUTS.join(", "))?;
             FLYOUTS
                 .into_iter()
                 .find(|f| *f == id)
@@ -84,7 +116,11 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Result<Request, String> {
                 .ok_or(format!("unknown flyout: {id}"))
         }
         "--quit" => none(Request::Quit),
-        "--restore" => none(Request::Restore),
+        "--restore" => match rest.as_slice() {
+            [] => Ok(Request::Restore { keep_settings: false }),
+            ["--keep-settings"] => Ok(Request::Restore { keep_settings: true }),
+            _ => Err("--restore only takes --keep-settings".into()),
+        },
         WATCH_FLAG => one("process id")?
             .parse()
             .map(Request::Watch)
@@ -108,6 +144,42 @@ mod tests {
         assert_eq!(parse(&["--focus", "sprint"]), Ok(Request::Focus(FocusMode::Sprint)));
         assert_eq!(parse(&["--turbo", "off"]), Ok(Request::Turbo(false)));
         assert_eq!(parse(&["--flyout", "shelf"]), Ok(Request::Flyout("shelf")));
+        assert_eq!(parse(&["--flyout", "desktop"]), Ok(Request::Flyout("desktop")));
+        assert_eq!(parse(&["--flyout", "text"]), Ok(Request::Flyout("text")));
+        assert_eq!(parse(&["--discreet", "on"]), Ok(Request::Discreet(true)));
+        assert_eq!(parse(&["--discreet", "off"]), Ok(Request::Discreet(false)));
+        assert_eq!(parse(&["--copy-text"]), Ok(Request::CopyText));
+        assert_eq!(parse(&["--workspace", "Zwei Worte"]), Ok(Request::Workspace("Zwei Worte".into())));
+        assert_eq!(parse(&["--restore"]), Ok(Request::Restore { keep_settings: false }));
+        assert_eq!(
+            parse(&["--restore", "--keep-settings"]),
+            Ok(Request::Restore { keep_settings: true })
+        );
+        let file = std::env::temp_dir().join("backup.zip");
+        assert_eq!(parse(&["--backup", &file.to_string_lossy()]), Ok(Request::Backup(file)));
+    }
+
+    #[test]
+    fn the_help_knows_every_option() {
+        for option in [
+            "--hub",
+            "--look",
+            "--next-look",
+            "--focus",
+            "--turbo",
+            "--discreet",
+            "--copy-text",
+            "--workspace",
+            "--flyout",
+            "--backup",
+            "--quit",
+            "--restore",
+            "--keep-settings",
+            "--version",
+        ] {
+            assert!(HELP.contains(option), "{option}");
+        }
+        assert!(HELP.contains(&FLYOUTS.join("|")));
     }
 
     #[test]
@@ -119,6 +191,17 @@ mod tests {
             vec!["--turbo", "maybe"],
             vec!["--flyout", "x"],
             vec!["--quit", "x"],
+            vec!["--discreet"],
+            vec!["--discreet", "maybe"],
+            vec!["--copy-text", "x"],
+            vec!["--workspace"],
+            vec!["--workspace", "Zwei", "Worte"],
+            vec!["--backup"],
+            vec!["--backup", "backup.zip"],
+            vec!["--restore", "x"],
+            vec!["--restore", "--keep-settings", "x"],
+            vec!["--keep-settings"],
+            vec!["--write-hosts", "example.org"],
             vec!["--watch", "abc"],
             vec!["file.txt"],
         ] {

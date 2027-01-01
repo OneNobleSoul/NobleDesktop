@@ -2,7 +2,8 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { defaultSettings } from '$lib/defaults';
 import { app } from '$lib/state/app.svelte';
-import type { Env, MonitorInfo } from '$lib/types';
+import { setLanguage } from '$lib/state/i18n.svelte';
+import type { Appointment, Env, MonitorInfo } from '$lib/types';
 import Island from './Island.svelte';
 
 const backend = vi.hoisted(() => ({ call: vi.fn(), listeners: new Map<string, Set<(payload: unknown) => void>>() }));
@@ -20,7 +21,7 @@ vi.mock('$lib/ipc', async (original) => ({
 
 const audio = { available: true, device: '', volume: 1, muted: false, sessions: [], mic: { available: true, device: '', volume: 1, muted: false } };
 const env: Env = { platform: 'windows', version: '1', osBuild: 1, dataDir: '', demo: false, monitors: [{ height: 1080, scale: 1 } as MonitorInfo] };
-const answers: Record<string, unknown> = { get_env: env, call_state: { active: false, name: '', exe: '', since: 0 }, messages_unread: [], notifications_state: { access: 'allowed', items: [] }, audio_state: audio };
+const answers: Record<string, unknown> = { get_env: env, call_state: { active: false, name: '', exe: '', since: 0 }, messages_unread: [], notifications_state: { access: 'allowed', items: [] }, audio_state: audio, calendar_list: [], calendar_events: [], discreet_state: { status: 'off' } };
 let island: Record<string, unknown>;
 
 async function wait(ms: number): Promise<void> {
@@ -62,6 +63,7 @@ beforeEach(async () => {
   localStorage.clear();
   backend.call.mockReset().mockImplementation(async (command: string) => answers[command]);
   app.settings = defaultSettings();
+  setLanguage('de');
   app.env = env;
   island = mount(Island, { target: document.body });
   await wait(10);
@@ -124,4 +126,41 @@ it('offers the way to its settings and closes', async () => {
   await wait(1000);
   expect(backend.call).toHaveBeenCalledWith('open_hub', { page: 'settings', tab: 'island' });
   expect(document.querySelector('.panel')).toBeNull();
+});
+
+it('counts down to an appointment, joins it and does not unfold over the button', async () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(80);
+  const startAt = Date.parse('2026-12-31T10:10:00Z');
+  const next = { id: 'a', calendar: 'c', title: 'Abstimmung', start: '2026-12-31T10:10', allDay: false, startAt, endAt: startAt + 60_000, joinName: 'Zoom', joinHost: 'zoom.us' } as Appointment;
+  backend.call.mockImplementation(async (command: string) => (command === 'calendar_events' ? [next] : answers[command]));
+  await emit('calendars', []);
+  expect(document.querySelector('.capsule')).toBeNull();
+
+  await emit('appointment:due', { ...next, minutes: 10 });
+  expect(document.querySelector('.capsule')!.textContent).toContain('In 10 Minuten');
+  await wait(6000);
+  const join = () => document.querySelector<HTMLElement>('.capsule .join');
+  expect(document.querySelector('.capsule')!.textContent).toContain('Abstimmung in 10 min');
+  expect(join()!.title).toBe('zoom.us');
+
+  await pointer(true);
+  await wait(3000);
+  expect(document.querySelector('.panel')).toBeNull();
+  join()!.click();
+  await wait(1000);
+  expect(backend.call).toHaveBeenCalledWith('appointment_join', { id: 'a' });
+  await wait(10 * 60_000);
+  expect(document.querySelector('.capsule')!.textContent).toContain('jetzt');
+  await wait(60_000);
+  expect(document.querySelector('.capsule')).toBeNull();
+});
+
+it('tells that discreet mode is on, also beside something else', async () => {
+  await emit('discreet', { status: 'partly' });
+  expect(document.querySelector('.capsule button')!.getAttribute('aria-label')).toBe('Insel öffnen: Diskret ist an');
+  await inCall(true);
+  expect(document.querySelector('.capsule button')!.getAttribute('aria-label')).toBe('Insel öffnen: Gespräch mit Discord, Mikrofon ist an, Diskret ist an');
+  await inCall(false);
+  await emit('discreet', { status: 'off' });
+  expect(document.querySelector('.capsule')).toBeNull();
 });

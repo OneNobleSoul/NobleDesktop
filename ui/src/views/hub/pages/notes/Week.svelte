@@ -10,16 +10,19 @@
   import { items } from '$lib/ipc';
   import { enabled } from '$lib/state/app.svelte';
   import { formatDate, locale, translator } from '$lib/state/i18n.svelte';
-  import type { Note } from '$lib/types';
+  import type { Appointment, Note } from '$lib/types';
+  import { partOf } from '$lib/widgets/data/appointments';
   import { isoDay, isoWeek, parseDay } from '$lib/widgets/data/calendar';
+  import { join } from '$lib/widgets/data/join';
   import { useMinutes } from '$lib/widgets/data/now.svelte';
   import { useNotes, useReminders, useTasks } from '$lib/widgets/data/sources';
+  import { useAppointments } from '$lib/widgets/data/useAppointments.svelte';
   import Check from '../../parts/Check.svelte';
   import { open } from '../../state/hub.svelte';
   import { autoCover } from './cover';
   import { PlanDrag } from './drag.svelte';
   import { noteTitle } from './list';
-  import { placed, planWeek, steered, withoutDay } from './plan';
+  import { nextCall, placed, planWeek, steered, withoutDay } from './plan';
   import PlanCard from './PlanCard.svelte';
   import PlanName from './PlanName.svelte';
   import { Plans } from './plans.svelte';
@@ -43,6 +46,8 @@
     freeText: ['Klick auf das Plus neben einem Tag oder doppelt in seine Spalte.', 'Click the plus next to a day or double-click its column.'],
     untitled: ['Ohne Titel', 'Untitled'],
     reminder: ['{time}, {text}. In den Erinnerungen öffnen', '{time}, {text}. Open in reminders'],
+    until: ['bis {time}', 'until {time}'], nameless: ['Termin ohne Titel', 'Appointment without a title'],
+    join: ['Beitreten', 'Join'], joinName: ['{title} beitreten mit {name}', 'Join {title} with {name}'],
     failed: ['Die Woche lässt sich nicht vollständig laden: {error}', 'The week cannot be loaded completely: {error}'],
   });
 
@@ -50,16 +55,20 @@
   const tasks = useTasks();
   const reminders = useReminders(() => enabled('reminders'));
   const clock = useMinutes();
+  const appointments = useAppointments(() => [start, moveDay(start, 7)]);
   const plans = new Plans();
 
   const today = $derived(isoDay(new Date(clock.ms)));
   const thisWeek = $derived(mondayOf(today));
   const start = $derived(monday ?? thisWeek);
   const all = $derived(plans.merge(notes.value));
-  const days = $derived(planWeek(start, all, tasks.value, enabled('reminders') ? reminders.value : []));
+  const days = $derived(planWeek(start, all, tasks.value, enabled('reminders') ? reminders.value : [], appointments.value));
+  /** The one to join. When it began yesterday, the button is where one looks for it today. */
+  const meeting = $derived(start === thisWeek ? nextCall(appointments.value, clock.ms) : undefined);
+  const meetingDay = $derived(meeting && (meeting.start.slice(0, 10) > today ? meeting.start.slice(0, 10) : today));
   const loose = $derived(withoutDay(all));
-  const free = $derived(notes.status === 'ready' && days.every((d) => !d.notes.length && !d.tasks.length && !d.reminders.length));
-  const problem = $derived([notes, tasks, reminders].find((x) => x.status === 'error')?.error);
+  const free = $derived(notes.status === 'ready' && appointments.status !== 'loading' && days.every((d) => !d.notes.length && !d.appointments.length && !d.tasks.length && !d.reminders.length));
+  const problem = $derived([notes, tasks, reminders, appointments].find((x) => x.status === 'error')?.error);
 
   const say = (day: string, options: Intl.DateTimeFormatOptions) => formatDate(parseDay(day)!, options);
   const long = (day: string) => say(day, { weekday: 'long', day: 'numeric', month: 'long' });
@@ -70,6 +79,17 @@
     const from = start.slice(0, 7) === end.slice(0, 7) ? (locale.current === 'de' ? `${number}.` : String(number)) : say(start, { day: 'numeric', month: 'long' });
     return t('range', { from, to: say(end, { day: 'numeric', month: 'long', ...year }) });
   });
+
+  /** Place, time and end of an appointment for the tooltip. */
+  function about({ title, place, allDay, start, end }: Appointment): string {
+    const time = (at: string) => at.slice(11, 16);
+    const [first, last] = [start.slice(0, 10), allDay ? moveDay(end.slice(0, 10), -1) : end.slice(0, 10)];
+    const short = (day: string) => say(day, { day: 'numeric', month: 'long' });
+    const from = [first === last ? '' : short(first), allDay ? '' : time(start)].filter(Boolean).join(', ');
+    const to = [first === last ? '' : short(last), allDay ? '' : time(end)].filter(Boolean).join(', ');
+    const when = !from || start === end ? from : t('range', { from, to });
+    return [title || t('nameless'), when, place].filter(Boolean).join('\n');
+  }
 
   let root = $state<HTMLElement>();
   let board = $state<HTMLElement>();
@@ -156,7 +176,7 @@
 
   <div class={['board', { scrolled, blank: free }]} bind:this={board} onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)}>
     {#if problem}<p role="alert">{t('failed', { error: problem })}</p>{/if}
-    {#each days as { day, notes: plans, tasks: due, reminders: bells } (day)}
+    {#each days as { day, notes: plans, appointments: dates, tasks: due, reminders: bells } (day)}
       <section
         class={{ today: day === today, past: day < today, over: dragged && drag.over === day && dragged.day !== day }}
         data-day={day} aria-label={day === today ? t('today', { day: long(day) }) : long(day)} ondblclick={(e) => doubled(e, day)}
@@ -166,8 +186,15 @@
           <IconButton size={26} label={t('add', { day: long(day) })} onclick={() => void create(day)}><Plus /></IconButton>
         </h3>
         {#each plans as note (note.id)}{@render card(note, false)}{/each}
-        {#if due.length || bells.length}
+        {#if dates.length || due.length || bells.length}
           <ul>
+            {#each dates as a (a.id)}
+              {const { from, until } = $derived(partOf(a, day))}
+              <li class={['date', { done: a.endAt <= clock.ms }]} style:--c={a.color} title={about(a)}>
+                <span>{#if from || until}<time>{from || t('until', { time: until })}</time>{/if} {a.title || t('nameless')}</span>
+                {#if a === meeting && day === meetingDay}<Button size="sm" variant="primary" title={a.joinHost} aria-label={t('joinName', { title: a.title || t('nameless'), name: a.joinName })} onclick={() => void join(a.id)}>{t('join')}</Button>{/if}
+              </li>
+            {/each}
             {#each bells as r (r.id)}
               <li class={{ done: !r.enabled }}>
                 <button type="button" aria-label={t('reminder', { time: r.at.slice(11, 16), text: r.text })} title={r.text} onclick={() => open('focus', { tab: 'reminders' })}><Bell /><span><time>{r.at.slice(11, 16)}</time> {r.text}</span></button>
@@ -227,14 +254,18 @@
 
   ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
   li { display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; font-weight: 550; line-height: 1.35; }
-  li span { display: -webkit-box; padding-top: 1px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow-wrap: anywhere; }
+  li span { display: -webkit-box; padding-top: 1px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow-wrap: anywhere; hyphens: auto; }
   li > :global([role='checkbox']) { width: 18px; height: 18px; border-radius: 6px; }
   li button { display: flex; gap: 7px; width: 100%; padding: 0; border: 0; border-radius: 6px; background: transparent; text-align: left; }
   li button:hover span { text-decoration: underline; }
   li button :global(svg) { flex: none; width: 14px; height: 14px; margin: 2px; color: var(--accent); }
   time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .date { position: relative; flex-wrap: wrap; padding-left: 10px; }
+  .date::before { content: ''; position: absolute; inset: 2px auto 2px 0; width: 3px; border-radius: 2px; background: var(--c); }
+  .date.done::before { opacity: 0.5; }
+  .date time { display: block; }
   .done { color: var(--muted); }
-  .done > span { text-decoration: line-through; }
+  .done:not(.date) > span { text-decoration: line-through; }
 
   .free { position: absolute; inset: 40% 0 auto; display: grid; justify-self: center; gap: 4px; padding: 16px 24px; color: var(--muted); text-align: center; pointer-events: none; }
   .free strong { color: var(--text); font: 650 18px/1.3 var(--font-display); }

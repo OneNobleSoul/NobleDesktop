@@ -2,6 +2,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import X from '@lucide/svelte/icons/x';
   import Button from '$lib/components/Button.svelte';
+  import { takeFocus } from '$lib/components/focus.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import TextField from '$lib/components/TextField.svelte';
   import { attempt } from '$lib/components/toast.svelte';
@@ -28,8 +29,7 @@
     <IconButton label={t('close')} onclick={onclose}><X /></IconButton>
   </header>
   <form onsubmit={(e) => { e.preventDefault(); if (words.trim()) visit(target(words)); }}>
-    <!-- svelte-ignore a11y_autofocus -->
-    <TextField bind:value={words} label={t('field')} placeholder={t('field')} type="search" autofocus />
+    <TextField bind:value={words} label={t('field')} placeholder={t('field')} type="search" {@attach takeFocus} />
     <Button type="submit" variant="primary" disabled={!words.trim()}>{t('open')}</Button>
   </form>
   <div class="sites" role="group" aria-labelledby="board-sites">

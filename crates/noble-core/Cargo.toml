@@ -8,11 +8,16 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+base64 = "0.22"
+# Time zones of appointments. Windows has no such list, so it comes along.
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 memchr = "2"
+minisign-verify = "0.3"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 time = { version = "0.3", features = ["serde", "macros", "formatting", "parsing"] }
+zip.workspace = true
 
 [dev-dependencies]
 png = "0.18"

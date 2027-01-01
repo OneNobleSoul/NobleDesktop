@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { keepFocus } from './focus.svelte';
+
   interface Props {
     checked: boolean;
     label: string;
@@ -6,9 +8,11 @@
     onchange: (checked: boolean) => void;
   }
   let { checked, label, disabled = false, onchange }: Props = $props();
+  let button: HTMLButtonElement;
+  keepFocus(() => button, () => disabled);
 </script>
 
-<button type="button" role="switch" aria-checked={checked} aria-label={label} {disabled} class={{ on: checked }} onclick={() => onchange(!checked)}>
+<button bind:this={button} type="button" role="switch" aria-checked={checked} aria-label={label} {disabled} class={{ on: checked }} onclick={() => onchange(!checked)}>
   <span></span>
 </button>
 
