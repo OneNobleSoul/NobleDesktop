@@ -10,6 +10,8 @@ use noble_win::appwindows::{self, AppWindow, Placement};
 use noble_win::monitors::{self, Rect};
 use noble_win::{apps, processes};
 
+use crate::log::log;
+
 pub fn screens() -> Vec<Screen> {
     let monitors = monitors::list().into_iter();
     order(monitors.map(|monitor| {
@@ -25,8 +27,13 @@ pub fn windows(with_folders: bool) -> Vec<(AppWindow, Placement, Vec<String>)> {
     let has_explorer = windows.iter().any(|window| is_explorer(&window.process));
     let mut folders: HashMap<isize, Vec<String>> = HashMap::new();
     if with_folders && has_explorer {
-        for (hwnd, folder) in appwindows::shown_folders() {
-            folders.entry(hwnd).or_default().push(folder);
+        match appwindows::shown_folders() {
+            Ok(shown) => {
+                for (hwnd, folder) in shown {
+                    folders.entry(hwnd).or_default().push(folder);
+                }
+            }
+            Err(error) => log!("workspace: no folders from Explorer: {error}"),
         }
     }
     // A window without a place was closed in the meantime.

@@ -20,6 +20,8 @@ $list = "$data\workspaces.json"
 $folder = "$env:LOCALAPPDATA\noble-workspace"
 $notepad = "$env:SystemRoot\System32\notepad.exe"
 $before = @(Get-Process notepad -ErrorAction SilentlyContinue).Id
+# The app would take a window of one of them instead of starting the program.
+Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { Say "  Notepad $($_.Id) runs already, its window: '$($_.MainWindowTitle)'" }
 
 function WaitFor([int] $seconds, [scriptblock] $block) {
   $end = (Get-Date).AddSeconds($seconds)

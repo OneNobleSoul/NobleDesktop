@@ -38,7 +38,7 @@ public static class Win {
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, IntPtr extra);
   struct Point { public int X, Y; }
   struct Rect { public int L, T, R, B; }
-  static string Describe(IntPtr h, string where) {
+  public static string Describe(IntPtr h, string where) {
     var title = new StringBuilder(200); GetWindowText(h, title, 200);
     var name = new StringBuilder(200); GetClassName(h, name, 200);
     Rect r; GetWindowRect(h, out r);
@@ -73,7 +73,17 @@ public static class Win {
   public static void Click() { mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
   // Left, top, right and bottom.
   public static int[] Place(long h) { Rect r; GetWindowRect(new IntPtr(h), out r); return new[] { r.L, r.T, r.R, r.B }; }
-  public static void Close(long h) { PostMessage(new IntPtr(h), 0x10, IntPtr.Zero, IntPtr.Zero); }
+  public static bool Close(long h) { return PostMessage(new IntPtr(h), 0x10, IntPtr.Zero, IntPtr.Zero); }
+  // Message boxes on the screen that are not ours.
+  public static List<long> Dialogs(uint ours) {
+    var list = new List<long>();
+    EnumWindows((h, _) => {
+      var name = new StringBuilder(200); GetClassName(h, name, 200);
+      if (!Owns(h, ours) && IsWindowVisible(h) && name.ToString() == "#32770") list.Add(h.ToInt64());
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
   // The dock: topmost like the island and the companion, but flat and in the lower half.
   public static int[] Dock(uint pid) {
     int[] dock = null;
@@ -161,7 +171,7 @@ function Open-Other([bool] $video) {
   @{ Job = $job; Window = [long](Receive-Job $job | Select-Object -First 1) }
 }
 function Close-Other($other) {
-  [Win]::Close($other.Window)
+  $null = [Win]::Close($other.Window)
   Wait-Job $other.Job -Timeout 20 | Out-Null
   Remove-Job $other.Job -Force
   Start-Sleep 3
@@ -176,6 +186,30 @@ function Test-DockOnTop {
   Start-Sleep 1
   Say "  $([Win]::Under($x, $y))"
   [Win]::Above($app.Id, $x, $y)
+}
+
+# The end of every run, whether it got through or not.
+function Close-Report {
+  $log = "$data\nobledesktop.log"
+  if (Test-Path $log) { Say '--- log'; Get-Content $log -Tail 60 | ForEach-Object { Say $_ } }
+  # Annotations stay readable in the check without downloading the artifact.
+  if ($env:GITHUB_ACTIONS) {
+    $report = (Get-Content "$Out/report.txt" -Raw).Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+    Write-Host "::notice title=Smoke test::$report"
+  }
+  if ($failures.Count) { Write-Host "::error title=Smoke test::$($failures -join ', ')"; exit 1 }
+}
+trap {
+  Say "  $($_.ScriptStackTrace)"
+  Check "the smoke test got to its end: $_" $false
+  try { Shot 'stopped' } catch { Say "  $_" }
+  Close-Report
+}
+
+# The runner greets with a message of Windows in the middle of the screen.
+foreach ($dialog in [Win]::Dialogs(0)) {
+  Say "  $([Win]::Describe($dialog, 'closed'))"
+  if (-not [Win]::Close($dialog)) { Say '  that is not allowed' }
 }
 
 $cursorKey = 'HKCU:\Control Panel\Cursors'
@@ -332,15 +366,12 @@ Check 'the empty desktop takes clicks' ([Win]::Under(4, 420) -like '*SHELLDLL_De
 Start-Sleep 3
 Shot '7-menu'
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-Start-Process $exe '--flyout desktop' -Wait
-Start-Sleep 5
+$null = Run '--flyout desktop' 5
 Shot '7-icons'
 Check 'the panel with the files of the desktop opens' (@([Win]::Of((App).Id) | Where-Object { $_ -like "*'desktop' visible=True*" }).Count -eq 1)
-Start-Process $exe '--quit' -Wait
-Start-Sleep 2
+$null = StopApp
 Check 'the icons are back after the end' ([Win]::IconsVisible())
-Start-Process $exe '--autostart'
-Start-Sleep 12
+StartApp
 Check 'the icons are hidden again' (-not [Win]::IconsVisible())
 
 Say '--- uninstall'
@@ -359,12 +390,4 @@ Check 'no autostart left' (-not ($run.PSObject.Properties.Name -contains 'NobleD
 Check 'the settings stay' ((Get-FileHash "$data\settings.json").Hash -eq $settingsBefore)
 foreach ($block in $afterUninstall) { try { & $block } catch { Check "after the uninstall: $_" $false } }
 
-$log = "$data\nobledesktop.log"
-if (Test-Path $log) { Say '--- log'; Get-Content $log -Tail 60 | ForEach-Object { Say $_ } }
-
-# Annotations stay readable in the check without downloading the artifact.
-if ($env:GITHUB_ACTIONS) {
-  $report = (Get-Content "$Out/report.txt" -Raw).Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
-  Write-Host "::notice title=Smoke test::$report"
-}
-if ($failures.Count) { Write-Host "::error title=Smoke test::$($failures -join ', ')"; exit 1 }
+Close-Report

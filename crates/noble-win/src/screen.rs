@@ -271,7 +271,7 @@ pub(crate) mod tests {
     use crate::appwindows::testing::{desktop_lock, pump, wait_until, TestWindow};
     use crate::desktop::{make_desk_window, make_overlay_window, set_click_through, set_visible};
     use crate::label::{self, Tone};
-    use noble_core::ocr::{layout, ScreenTextForm};
+    use noble_core::ocr::{factor, layout, OcrWord, ScreenTextForm};
     use windows::core::w;
     use windows::Win32::Foundation::{COLORREF, RECT};
     use windows::Win32::Graphics::Gdi::{
@@ -300,7 +300,7 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn paint(window: &TestWindow, [blue, green, red, _]: [u8; 4]) {
+    fn paint(window: &TestWindow, [blue, green, red, _]: [u8; 4]) {
         let area = RECT {
             right: 4000,
             bottom: 4000,
@@ -317,7 +317,7 @@ pub(crate) mod tests {
     }
 
     /// Above everything else the test machine shows.
-    fn topmost(area: Rect, colour: [u8; 4]) -> TestWindow {
+    pub(crate) fn topmost(area: Rect, colour: [u8; 4]) -> TestWindow {
         let window = TestWindow::new("NobleCapture", "Capture", area, WS_POPUP);
         move_to(&window, area);
         paint(&window, colour);
@@ -331,7 +331,7 @@ pub(crate) mod tests {
     }
 
     /// What a screenshot shows at the spot, once it is this colour. Otherwise the test fails.
-    fn assert_captured(colour: [u8; 4], when: &str) {
+    pub(crate) fn assert_captured(colour: [u8; 4], when: &str) {
         let mut seen = Vec::new();
         let is_right = wait_until(|| {
             pump();
@@ -480,24 +480,10 @@ pub(crate) mod tests {
         }
     }
 
-    /// Twice the size, with a mean between two pixels.
-    fn doubled(picture: &Picture) -> Picture {
-        let (width, height) = (picture.width as usize, picture.height as usize);
-        let at = |x: usize, y: usize, colour: usize| u16::from(picture.bgra[(y.min(height - 1) * width + x.min(width - 1)) * 4 + colour]);
-        let pixel = |index: usize| {
-            let (x, y) = (index / 4 % (2 * width), index / 4 / (2 * width));
-            let (left, top, colour) = (x / 2, y / 2, index % 4);
-            let sum = at(left, top, colour)
-                + at(left + x % 2, top, colour)
-                + at(left, top + y % 2, colour)
-                + at(left + x % 2, top + y % 2, colour);
-            (sum / 4) as u8
-        };
-        Picture {
-            width: picture.width * 2,
-            height: picture.height * 2,
-            bgra: (0..width * height * 16).map(pixel).collect(),
-        }
+    /// The app enlarges what it reads in the same way.
+    fn read(picture: &Picture, factor: f64, tag: &str) -> Result<(String, Vec<Vec<OcrWord>>)> {
+        let (width, height, bgra) = noble_image::scale_for_reading(picture.width, picture.height, picture.bgra.clone(), factor).unwrap();
+        crate::ocr::read(&Picture { width, height, bgra }, tag)
     }
 
     /// Set by the CI when a language for text recognition is installed.
@@ -540,20 +526,27 @@ pub(crate) mod tests {
             }
         });
         wait_for_screen();
-        let result = crate::ocr::read(&doubled(&grab(area).unwrap()), "");
+        let picture = grab(area).unwrap();
+        let usual = factor(picture.width, picture.height, 1.0, crate::ocr::max_side().unwrap());
+        let result = read(&picture, usual, "");
         if std::env::var_os("NOBLE_OCR").is_none() && crate::ocr::languages().unwrap().is_empty() {
             assert!(matches!(result, Err(crate::WinError::NoOcrLanguage)), "{result:?}");
             return;
         }
         let (tag, lines) = result.unwrap();
         let text = layout(&lines, &tag);
+        // Shows in the log whether another size would read more.
+        for factor in [1.0, 1.5, 2.0, 3.0, 4.0] {
+            let (_, lines) = read(&picture, factor, "").unwrap();
+            println!("{factor}: {:?}", layout(&lines, &tag).lines);
+        }
         assert_eq!(text.lines, "Invoice 4711\nTea 450\nMilk 120\nBread 380", "{tag}");
         assert_eq!(
             (text.form, text.table.as_str()),
             (ScreenTextForm::Table, "Invoice 4711\nTea\t450\nMilk\t120\nBread\t380")
         );
         assert!(crate::ocr::max_side().unwrap() >= 2_000);
-        let (fallback, _) = crate::ocr::read(&doubled(&grab(area).unwrap()), "xx-not-a-language").unwrap();
+        let (fallback, _) = read(&picture, usual, "xx-not-a-language").unwrap();
         assert!(!fallback.is_empty());
     }
 }

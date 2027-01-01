@@ -557,7 +557,7 @@ mod imp {
         use crate::clipboard::decode_png;
         use std::ffi::c_void;
         use std::path::PathBuf;
-        use std::time::Duration;
+        use std::time::{Duration, Instant};
         use windows::Win32::Graphics::Gdi::CreateDIBSection;
 
         fn system_file(name: &str) -> String {
@@ -646,11 +646,17 @@ mod imp {
             std::fs::create_dir_all(&folder).unwrap();
             // `TEMP` may be written in the short form with a tilde.
             let end = r"\noble Übung 100%25";
-            let find = || appwindows::shown_folders().into_iter().find(|(_, shown)| shown.ends_with(end));
+            let find = || {
+                let folders = appwindows::shown_folders().unwrap_or_default();
+                folders.into_iter().find(|(_, shown)| shown.ends_with(end))
+            };
             assert!(find().is_none());
             open_folder(&folder.to_string_lossy()).unwrap();
-            let in_time = wait_until_or(Duration::from_secs(20), || find().is_some());
-            assert!(in_time, "{:?}", appwindows::shown_folders());
+            // The first window of Explorer takes long on a fresh system.
+            let opened = Instant::now();
+            let in_time = wait_until_or(Duration::from_secs(60), || find().is_some());
+            println!("after {:?}", opened.elapsed());
+            assert!(in_time, "{:?} {:?}", appwindows::explorer_windows(), appwindows::list());
             let (hwnd, shown) = find().unwrap();
             assert!(Path::new(&shown).is_dir(), "{shown}");
             assert!(appwindows::list()

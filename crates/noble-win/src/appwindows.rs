@@ -146,7 +146,7 @@ pub fn place(hwnd: isize, state: WindowState, rect: Rect) -> Result<()> {
 
 /// Windows of Explorer with the folder each one shows, one line for each tab. Only folders on a drive.
 /// Asks Explorer, so it takes as long as Explorer does.
-pub fn shown_folders() -> Vec<(isize, String)> {
+pub fn shown_folders() -> Result<Vec<(isize, String)>> {
     imp::shown_folders()
 }
 
@@ -370,6 +370,8 @@ fn ctrl_chord(key: u16, held: &[u16]) -> Vec<(u16, bool)> {
     keys
 }
 
+#[cfg(all(windows, test))]
+pub(crate) use imp::explorer_windows;
 #[cfg(windows)]
 pub(crate) use imp::{bring_to_front, class_name, ex_style, focus_tray, process_id, window};
 
@@ -437,8 +439,8 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
-    pub fn shown_folders() -> Vec<(isize, String)> {
-        Vec::new()
+    pub fn shown_folders() -> Result<Vec<(isize, String)>> {
+        Err(WinError::Unsupported)
     }
 
     pub fn program_at(_: i32, _: i32) -> Option<String> {
@@ -765,24 +767,28 @@ mod imp {
         }
     }
 
-    pub fn shown_folders() -> Vec<(isize, String)> {
+    /// Every window Explorer knows, with the address it shows. An error for one that was closed in the
+    /// meantime.
+    pub(crate) fn explorer_windows() -> Result<Vec<windows::core::Result<(isize, String)>>> {
         let _com = crate::apps::Com::init();
         // SAFETY: COM is initialised, the id is a static value.
-        let Ok(windows) = (unsafe { CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_LOCAL_SERVER) }) else {
-            return Vec::new();
-        };
+        let windows: IShellWindows =
+            unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER) }.map_err(WinError::api("ShellWindows"))?;
         // SAFETY: as above.
-        let count = unsafe { windows.Count() }.unwrap_or_default();
-        let folder = |index: i32| {
+        let count = unsafe { windows.Count() }.map_err(WinError::api("IShellWindows"))?;
+        let describe = |index: i32| {
             // SAFETY: the interfaces are valid, and their texts are freed by `BSTR`.
             unsafe {
-                // Closed in the meantime, or something else than a window with a folder.
-                let window: IWebBrowser2 = windows.Item(&index.into()).ok()?.cast().ok()?;
-                let folder = folder_from(&window.LocationURL().ok()?.to_string())?;
-                Some((window.HWND().ok()?.0, folder))
+                let window: IWebBrowser2 = windows.Item(&index.into())?.cast()?;
+                Ok((window.HWND()?.0, window.LocationURL()?.to_string()))
             }
         };
-        (0..count).filter_map(folder).collect()
+        Ok((0..count).map(describe).collect())
+    }
+
+    pub fn shown_folders() -> Result<Vec<(isize, String)>> {
+        let windows = explorer_windows()?.into_iter().flatten();
+        Ok(windows.filter_map(|(hwnd, address)| Some((hwnd, folder_from(&address)?))).collect())
     }
 
     pub fn program_at(x: i32, y: i32) -> Option<String> {

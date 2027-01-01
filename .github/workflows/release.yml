@@ -42,7 +42,7 @@ jobs:
     name: Bauen und prüfen
     needs: version
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     permissions:
       contents: write
       id-token: write
@@ -71,6 +71,7 @@ jobs:
       - run: cargo test --workspace
       - run: npm run tauri build
       - name: Installieren, starten, entfernen
+        timeout-minutes: 40
         shell: pwsh
         run: pwsh tools/smoke.ps1 -Setup "target/release/bundle/nsis/$env:SETUP" -Out smoke
       - id: sum

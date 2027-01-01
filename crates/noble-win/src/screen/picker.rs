@@ -244,7 +244,7 @@ mod tests {
     use super::*;
     use crate::appwindows::testing::{desktop_lock, wait_until, TestWindow};
     use crate::desktop::focus;
-    use crate::screen::tests::{paint, BLUE};
+    use crate::screen::tests::{assert_captured, topmost, BLUE};
     use windows::Win32::Foundation::{HWND, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WS_POPUP};
 
@@ -292,8 +292,8 @@ mod tests {
     #[test]
     fn the_drawn_frame_is_what_comes_back() {
         let _desktop = desktop_lock();
-        let sheet = TestWindow::new("NobleSheet", "Sheet", Rect::new(200, 200, 300, 200), WS_POPUP);
-        paint(&sheet, BLUE);
+        let _sheet = topmost(Rect::new(200, 200, 300, 200), BLUE);
+        assert_captured(BLUE, "before the picture is taken");
         let picked = pick_with(|hand| {
             hand.mouse(WM_LBUTTONDOWN, (249, 239));
             hand.mouse(WM_LBUTTONUP, (251, 241));

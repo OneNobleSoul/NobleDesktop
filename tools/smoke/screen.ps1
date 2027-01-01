@@ -29,6 +29,9 @@ public static class Seen {
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, IntPtr extra);
 
+  // Event loops of Tauri. They count as visible, but are layered windows without content, so nobody ever sees them.
+  static readonly string[] Empty = { "io.github.onenoblesoul.nobledesktop-sic", "Tao Thread Event Target" };
+
   // Visible windows of these processes whose state is not the wanted one: 0x11 is missing in captures, 0 is not.
   public static List<string> Other(int[] pids, uint wanted) {
     var list = new List<string>();
@@ -41,6 +44,7 @@ public static class Seen {
       if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
       if (GetWindowDisplayAffinity(h, out affinity) && affinity == wanted) return true;
       var name = new StringBuilder(200); GetClassName(h, name, 200);
+      if (Array.IndexOf(Empty, name.ToString()) >= 0) return true;
       list.Add(string.Format("[{0}] affinity=0x{1:X} {2},{3} {4}x{5}", name, affinity, r.L, r.T, r.R - r.L, r.B - r.T));
       return true;
     }, IntPtr.Zero);
@@ -48,8 +52,13 @@ public static class Seen {
   }
 
   // Takes pictures of an area for some time. Returns how many there were, on how many something else than the
-  // colour was, and the most places with it.
-  public static int[] Watch(int x, int y, int w, int h, int colour, int milliseconds) {
+  // colour was, and the most places with it. Leaves out the places covered by other programs: left, top, right
+  // and bottom of each.
+  public static int[] Watch(int x, int y, int w, int h, int colour, int milliseconds, int[] covered) {
+    var skip = new bool[w * h];
+    for (int c = 0; c < covered.Length; c += 4)
+      for (int row = Math.Max(0, covered[c + 1] - y); row < Math.Min(h, covered[c + 3] - y); row++)
+        for (int i = Math.Max(0, covered[c] - x); i < Math.Min(w, covered[c + 2] - x); i++) skip[row * w + i] = true;
     var header = new Header { Size = 40, W = w, H = -h, Planes = 1, Bits = 32 };
     IntPtr screen = GetDC(IntPtr.Zero), memory = CreateCompatibleDC(screen), bits;
     IntPtr bitmap = CreateDIBSection(screen, ref header, 0, out bits, IntPtr.Zero, 0), before = SelectObject(memory, bitmap);
@@ -60,7 +69,7 @@ public static class Seen {
       if (!BitBlt(memory, 0, 0, w, h, screen, x, y, 0x40CC0020)) continue;
       Marshal.Copy(bits, pixels, 0, pixels.Length);
       int other = 0;
-      for (int row = 0; row < h; row += 4) for (int i = row * w; i < (row + 1) * w; i += 4) if ((pixels[i] & 0xFFFFFF) != colour) other++;
+      for (int row = 0; row < h; row += 4) for (int i = row * w; i < (row + 1) * w; i += 4) if ((pixels[i] & 0xFFFFFF) != colour && !skip[i]) other++;
       pictures++;
       if (other > 0) bad++;
       most = Math.Max(most, other);
@@ -103,12 +112,14 @@ function OpenSheet {
   Start-Sleep 2
   $script:sheet = Start-Process pwsh "-NoProfile -WindowStyle Hidden -File `"$file`"" -PassThru
   Start-Sleep 6
+  # A message of Windows itself stays in front of the sheet.
+  $script:covered = @(foreach ($dialog in [Win]::Dialogs((App).Id)) { Say "  $([Win]::Describe($dialog, 'covers the sheet'))"; [Win]::Place($dialog) })
 }
 function CloseSheet { $script:sheet | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
 # Starts a command and takes pictures of the sheet below its notes at once.
 function Watch([string] $arguments, [int] $seconds) {
   if ($arguments) { Start-Process $exe $arguments }
-  $result = [Seen]::Watch($area.X, $area.Y + 230, $area.Width, $area.Height - 230, $colour, 1000 * $seconds)
+  $result = [Seen]::Watch($area.X, $area.Y + 230, $area.Width, $area.Height - 230, $colour, 1000 * $seconds, $script:covered)
   Say "  '$arguments': $($result[0]) pictures, $($result[1]) with something else, at most $($result[2]) places"
   $result
 }

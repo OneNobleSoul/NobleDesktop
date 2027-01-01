@@ -2409,6 +2409,7 @@ dependencies = [
  "base64 0.22.1",
  "noble-core",
  "noble-hosts",
+ "noble-image",
  "png",
  "serde",
  "serde_json",

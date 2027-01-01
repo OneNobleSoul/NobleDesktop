@@ -78,6 +78,7 @@ windows = { workspace = true, features = [
 ] }
 
 [target.'cfg(windows)'.dev-dependencies]
+noble-image.workspace = true
 sha2.workspace = true
 
 [lints]
