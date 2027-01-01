@@ -336,11 +336,16 @@ mod imp {
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Shell::{DragQueryFileW, DROPFILES, HDROP};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, PostThreadMessageW, HWND_MESSAGE, MSG, WINDOW_EX_STYLE,
-        WM_CLIPBOARDUPDATE, WM_QUIT, WS_POPUP,
+        CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, PostThreadMessageW, SetTimer, HWND_MESSAGE, MSG,
+        WINDOW_EX_STYLE, WM_CLIPBOARDUPDATE, WM_QUIT, WM_TIMER, WS_POPUP,
     };
 
     const MAX_FILES: u32 = 1000;
+    /// How often the listener comes back to a clipboard that another program keeps open, about ten seconds together.
+    const RETRIES: u32 = 12;
+    /// Pause in between, in milliseconds.
+    const RETRY_PAUSE: u32 = 300;
+    const RETRY_TIMER: usize = 1;
     /// Marks everything we write.
     const OWN: PCWSTR = w!("NobleDesktop.OwnClip");
     const PNG: PCWSTR = w!("PNG");
@@ -434,24 +439,43 @@ mod imp {
         /// Runs until the thread receives `WM_QUIT`.
         fn run(&self, callback: &mut impl FnMut(ClipEvent)) {
             let mut seen = 0;
+            let (mut retries, mut source) = (0, String::new());
             let mut message = MSG::default();
             // SAFETY: the pointer is valid for the duration of the call. -1 reports an error.
             while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
-                if message.message != WM_CLIPBOARDUPDATE {
-                    // SAFETY: the message comes straight from the queue.
-                    unsafe { DispatchMessageW(&message) };
-                    continue;
+                match message.message {
+                    WM_CLIPBOARDUPDATE => {
+                        retries = RETRIES;
+                        // At once, because small tools end right after they have copied.
+                        source = owner().or_else(|| foreground().map(|f| f.process)).unwrap_or_default();
+                    }
+                    WM_TIMER => retries = retries.saturating_sub(1),
+                    _ => {
+                        // SAFETY: the message comes straight from the queue.
+                        unsafe { DispatchMessageW(&message) };
+                        continue;
+                    }
                 }
+                // SAFETY: the window belongs to this thread. Without a timer the call does nothing.
+                let _ = unsafe { KillTimer(Some(self.0 .0), RETRY_TIMER) };
                 // SAFETY: takes no arguments.
                 let version = unsafe { GetClipboardSequenceNumber() };
                 // Programs that write several formats one by one cause a message for each.
                 if version == seen && version != 0 {
                     continue;
                 }
-                seen = version;
-                let source_app = source_app();
-                if let Some(content) = read(self.0 .0) {
-                    callback(ClipEvent { content, source_app });
+                match read(self.0 .0, &source) {
+                    // Another program still has it open. Giving up here would lose the copy.
+                    Err(_) if retries > 0 => {
+                        // SAFETY: as above, and there is no function to call.
+                        unsafe { SetTimer(Some(self.0 .0), RETRY_TIMER, RETRY_PAUSE, None) };
+                    }
+                    found => {
+                        seen = version;
+                        if let Ok(Some(event)) = found {
+                            callback(event);
+                        }
+                    }
                 }
             }
         }
@@ -464,13 +488,11 @@ mod imp {
         }
     }
 
-    /// The program that owns the clipboard, or the active one when it copied without a window.
-    fn source_app() -> String {
+    /// The program that owns the clipboard. `None` when it copied without a window.
+    fn owner() -> Option<String> {
         // SAFETY: takes no arguments.
-        let owner = unsafe { GetClipboardOwner() }
-            .ok()
-            .and_then(|window| process_name(process_id(window)));
-        owner.or_else(|| foreground().map(|f| f.process)).unwrap_or_default()
+        let window = unsafe { GetClipboardOwner() }.ok()?;
+        process_name(process_id(window))
     }
 
     /// Access to the clipboard. Only one program can have it at a time.
@@ -556,19 +578,28 @@ mod imp {
         unsafe { RegisterClipboardFormatW(name) }
     }
 
-    /// `None` when there is nothing for the history.
-    fn read(window: HWND) -> Option<ClipContent> {
-        let clipboard = open_for_reading(window)?;
+    /// What another app copied, `None` when there is nothing for the history. `source` counts when the clipboard
+    /// has no owner any more. An error means that it is still in use.
+    fn read(window: HWND, source: &str) -> Result<Option<ClipEvent>> {
+        let Some(clipboard) = open_for_reading(window)? else {
+            return Ok(None);
+        };
+        // Another program may have copied while we waited. Now nobody can, so this name belongs to the content.
+        let source_app = owner().unwrap_or_else(|| source.to_owned());
         // Office offers a picture of copied text, so the picture comes last.
         let content = read_files(&clipboard).or_else(|| read_text(&clipboard));
         drop(clipboard);
-        content.or_else(|| read_image(window))
+        let content = match content {
+            None => read_image(window)?,
+            found => found,
+        };
+        Ok(content.map(|content| ClipEvent { content, source_app }))
     }
 
     /// `None` when the content is ours or marked as private.
-    fn open_for_reading(window: HWND) -> Option<Clipboard> {
-        let clipboard = Clipboard::open(window).ok()?;
-        (!clipboard.has(format(OWN)) && !is_private(&clipboard)).then_some(clipboard)
+    fn open_for_reading(window: HWND) -> Result<Option<Clipboard>> {
+        let clipboard = Clipboard::open(window)?;
+        Ok((!clipboard.has(format(OWN)) && !is_private(&clipboard)).then_some(clipboard))
     }
 
     fn is_private(clipboard: &Clipboard) -> bool {
@@ -606,28 +637,28 @@ mod imp {
 
     /// Only copies the picture while the clipboard is open. Decoding a big one takes a while, and
     /// no other program could paste in the meantime.
-    fn read_image(window: HWND) -> Option<ClipContent> {
-        let copy = |format: u32| {
+    fn read_image(window: HWND) -> Result<Option<ClipContent>> {
+        let copy = |format: u32| -> Result<Option<Vec<u8>>> {
             let clipboard = open_for_reading(window)?;
-            clipboard
-                .has(format)
-                .then(|| clipboard.bytes(format, 5 * MAX_PIXELS as usize))
-                .flatten()
+            Ok(clipboard
+                .filter(|c| c.has(format))
+                .and_then(|c| c.bytes(format, 5 * MAX_PIXELS as usize)))
         };
-        if let Some(mut png) = copy(format(PNG)) {
+        if let Some(mut png) = copy(format(PNG))? {
             if let Some((width, height, len)) = measure_png(&png) {
                 png.truncate(len);
-                return Some(ClipContent::Image { png, width, height });
+                return Ok(Some(ClipContent::Image { png, width, height }));
             }
         }
         // Windows converts between all bitmap formats, but the original has the better alpha channel.
-        let image = [CF_DIBV5, CF_DIB].into_iter().find_map(|f| decode_dib(&copy(u32::from(f.0))?))?;
-        let png = encode_png(&image).ok()?;
-        Some(ClipContent::Image {
-            png,
-            width: image.width,
-            height: image.height,
-        })
+        for format in [CF_DIBV5, CF_DIB] {
+            let Some(image) = copy(u32::from(format.0))?.and_then(|bytes| decode_dib(&bytes)) else {
+                continue;
+            };
+            let (width, height) = (image.width, image.height);
+            return Ok(encode_png(&image).ok().map(|png| ClipContent::Image { png, width, height }));
+        }
+        Ok(None)
     }
 
     pub fn write_text(text: &str) -> Result<()> {
@@ -687,6 +718,8 @@ mod imp {
         use std::sync::{Arc, Mutex};
 
         const TEXT: u32 = CF_UNICODETEXT.0 as u32;
+        /// Longer than the listener tries.
+        const PATIENCE: Duration = Duration::from_secs(20);
 
         /// Copies like any other program does, without our marker.
         fn foreign_copy(formats: &[(u32, &[u8])]) {
@@ -707,7 +740,7 @@ mod imp {
         }
 
         fn next(events: &Receiver<ClipEvent>) -> Option<ClipContent> {
-            events.recv_timeout(Duration::from_secs(2)).ok().map(|e| e.content)
+            events.recv_timeout(PATIENCE).ok().map(|e| e.content)
         }
 
         /// Copies a private text and a public one afterwards. Only the second may arrive.
@@ -729,7 +762,7 @@ mod imp {
             let _desktop = desktop_lock();
             let (_listener, events) = listen();
             foreign_copy(&[(TEXT, &encode_text("Grüße 👋"))]);
-            let event = events.recv_timeout(Duration::from_secs(2)).unwrap();
+            let event = events.recv_timeout(PATIENCE).unwrap();
             assert_eq!(event.content, ClipContent::Text("Grüße 👋".into()));
             assert!(event.source_app.starts_with("noble_win"), "{}", event.source_app);
         }
@@ -839,6 +872,43 @@ mod imp {
                 let bitmap = c.bytes(CF_DIBV5.0.into(), usize::MAX).unwrap();
                 assert_eq!(decode_dib(&bitmap), Some(sample()));
             });
+        }
+
+        /// Holds the clipboard open until the returned sender is dropped.
+        fn occupy() -> (mpsc::Sender<()>, JoinHandle<()>) {
+            let (opened, is_open) = mpsc::channel();
+            let (release, released) = mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                with_open_clipboard(|_| {
+                    opened.send(()).unwrap();
+                    let _ = released.recv();
+                });
+            });
+            is_open.recv().unwrap();
+            (release, thread)
+        }
+
+        #[test]
+        fn a_copy_arrives_after_another_program_kept_the_clipboard_open() {
+            let _desktop = desktop_lock();
+            let (sender, events) = mpsc::channel();
+            let (go_on, may_go_on) = mpsc::channel::<()>();
+            let _listener = spawn_listener(move |event| {
+                let _ = sender.send(event);
+                let _ = may_go_on.recv_timeout(PATIENCE);
+            })
+            .unwrap();
+            foreign_copy(&[(TEXT, &encode_text("first"))]);
+            assert_eq!(next(&events), Some(ClipContent::Text("first".into())));
+
+            // The listener is still busy with the first text, so it finds the clipboard occupied for the second.
+            foreign_copy(&[(TEXT, &encode_text("second"))]);
+            let (release, blocker) = occupy();
+            drop(go_on);
+            sleep(Duration::from_millis(1500));
+            drop(release);
+            blocker.join().unwrap();
+            assert_eq!(next(&events), Some(ClipContent::Text("second".into())));
         }
 
         #[test]
