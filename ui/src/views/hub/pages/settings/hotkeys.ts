@@ -1,5 +1,5 @@
-import type { Locale } from '$lib/state/i18n.svelte';
-import type { HotkeyAction } from '$lib/types';
+import { translator, type Locale } from '$lib/state/i18n.svelte';
+import type { HotkeyAction, Workspace } from '$lib/types';
 
 const MODIFIERS = ['Ctrl', 'Alt', 'Shift', 'Super'] as const;
 
@@ -31,19 +31,36 @@ export function hotkeyFrom(e: KeyInput): string | null {
   return [...MODIFIERS.filter((_, i) => held[i]), key].join('+');
 }
 
-export type HotkeyProblem = 'modifier' | 'windows' | { usedBy: HotkeyAction };
+/** `usedBy` is the name of an action or a workspace. */
+export type HotkeyProblem = 'modifier' | 'windows' | { usedBy: string };
 
 const reserved = new Set([
   'Ctrl+Alt+Delete', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+A', 'Ctrl+S', 'Ctrl+F', 'Ctrl+P', 'Ctrl+N', 'Ctrl+O', 'Ctrl+W', 'Ctrl+T',
   'Alt+F4', 'Alt+Space', 'Ctrl+Shift+T', 'Ctrl+Shift+N',
 ]);
 
-/** Why a combination should not be used, or null when it is fine. */
-export function hotkeyProblem(keys: string, action: HotkeyAction, all: Record<HotkeyAction, string>): HotkeyProblem | null {
+/** Why a combination should not be used, or null when it is fine. `is_accelerator` in noble-core is its twin. */
+export function hotkeyProblem(keys: string, usedBy: (keys: string) => string | null): HotkeyProblem | null {
   const parts = keys.split('+');
   const alone = /^F\d+$/.test(keys);
   if (!alone && !parts.some((p) => p === 'Ctrl' || p === 'Alt' || p === 'Super')) return 'modifier';
   if (reserved.has(keys) || parts.includes('Super')) return 'windows';
-  const other = (Object.keys(all) as HotkeyAction[]).find((id) => id !== action && all[id] === keys);
-  return other ? { usedBy: other } : null;
+  const name = usedBy(keys);
+  return name === null ? null : { usedBy: name };
+}
+
+export const actionName = translator({
+  palette: ['Schnellsuche', 'Quick search'], clipboard: ['Zwischenablage', 'Clipboard'], shelf: ['Dateiablage', 'File shelf'], mixer: ['Lautstärkemixer', 'Volume mixer'],
+  focus: ['Fokus', 'Focus'], nextLook: ['Nächster Look', 'Next look'], hideAll: ['Alles ausblenden', 'Hide everything'], quick: ['Schnelleinstellungen', 'Quick settings'],
+  board: ['Pinnwand', 'Board'], discreet: ['Diskret', 'Discreet mode'], screenText: ['Text vom Bildschirm', 'Text from the screen'],
+} satisfies Record<HotkeyAction, readonly [string, string]>);
+
+/** A file may hold the same keys in another order. */
+const sorted = (keys: string): string => keys.toLowerCase().split('+').sort().join('+');
+
+/** Name of the action or workspace that has a combination already. `own` is the one that asks, by action or id. */
+export function hotkeyOwner(keys: string, own: string, hotkeys: Record<HotkeyAction, string>, workspaces: Workspace[]): string | null {
+  const has = (other: string) => other !== '' && sorted(other) === sorted(keys);
+  const action = (Object.keys(hotkeys) as HotkeyAction[]).find((id) => id !== own && has(hotkeys[id]));
+  return action ? actionName(action) : (workspaces.find((w) => w.id !== own && has(w.hotkey))?.name ?? null);
 }

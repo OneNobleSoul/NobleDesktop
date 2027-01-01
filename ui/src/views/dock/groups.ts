@@ -60,11 +60,15 @@ const fileName = (path: string): string => (path.split(/[\\/]/).pop() ?? path).r
 /** Keeps the plus sign, which is all that tells Notepad++ from Notepad. */
 const squash = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}+]/gu, '');
 
+/** A pinned workspace starts several programs and has no windows of its own. */
+export const isWorkspace = (app: { target: string }): boolean => app.target.startsWith('workspace:');
+
 /** Identifies the program of a window. */
 export const windowKey = (w: AppWindow): string => (w.appId || w.exe || w.process).toLowerCase();
 
 /** True when a start menu entry or pinned app belongs to the program of a window. */
 export function belongs(app: { name: string; target: string }, w: AppWindow): boolean {
+  if (isWorkspace(app)) return false;
   const target = app.target.toLowerCase().replace(APPS_FOLDER, '');
   // Both sides know the id of a store app, so nothing has to be guessed.
   if (w.appId && target.includes('!')) return target === w.appId.toLowerCase();

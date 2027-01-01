@@ -13,9 +13,9 @@ pub async fn workspaces_list(app: AppHandle) -> Result<Vec<Workspace>> {
 }
 
 #[tauri::command]
-pub async fn workspace_capture(app: AppHandle, window: WebviewWindow) -> Result<Vec<WorkspaceDraftEntry>> {
+pub async fn workspace_capture(window: WebviewWindow) -> Result<Vec<WorkspaceDraftEntry>> {
     only_hub(&window)?;
-    blocking(move || workspaces::capture(&app)).await
+    blocking(|| Ok(workspaces::capture())).await
 }
 
 #[tauri::command]
@@ -43,7 +43,7 @@ pub async fn workspace_start(app: AppHandle, id: String) -> Result<()> {
 
 #[tauri::command]
 pub async fn workspace_undo(app: AppHandle) -> Result<()> {
-    workspaces::undo(&app)
+    blocking(move || workspaces::undo(&app)).await
 }
 
 #[tauri::command]

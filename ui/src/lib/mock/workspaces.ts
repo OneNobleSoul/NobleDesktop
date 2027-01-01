@@ -73,35 +73,40 @@ export function workspacesMock(
     tell();
     return structuredClone(workspace);
   };
-  const run = async ({ id, entries }: Workspace) => {
+  const run = async ({ entries }: Workspace) => {
     for (const e of entries) {
       await later(null, 700);
       go({ results: [...state.results, { entry: e.id, name: e.name, outcome: outcome(e) }] });
     }
-    go({ running: '', last: id, canUndo: true });
+    go({ running: '', canUndo: true });
   };
 
   return {
     workspaces_list: () => structuredClone(list),
     workspace_capture: () => later(structuredClone(open), 300),
     workspace_save: ({ workspace }) => {
+      const stored = workspace.id ? find(workspace.id) : undefined;
+      const name = workspace.name.trim();
+      if (!stored && list.length >= 20) throw new Error('there are 20 workspaces already');
+      if (!name || name.length > 60) throw new Error('the name must have 1 to 60 characters');
+      if (workspace.entries.length > 30) throw new Error('a workspace may have 30 entries');
       if (workspace.hotkey && list.some((w) => w.id !== workspace.id && w.hotkey === workspace.hotkey)) throw new Error('this hotkey is in use already');
-      const stored = list.find((w) => w.id === workspace.id);
-      return replace({ ...structuredClone(workspace), id: workspace.id || crypto.randomUUID(), confirmed: stored?.confirmed ?? true });
+      return replace({ ...structuredClone(workspace), name, id: workspace.id || crypto.randomUUID(), confirmed: stored?.confirmed ?? true });
     },
     workspace_confirm: ({ id }) => replace({ ...find(id), confirmed: true }),
     workspace_remove: ({ id }) => {
       list = list.filter((w) => w.id !== id);
       tell();
+      if (state.last === id) go({ last: '', results: [] });
     },
     workspace_start: ({ id }) => {
       const workspace = find(id);
       if (state.running) throw new Error('another workspace is being set up');
       if (!workspace.confirmed) {
-        emit('hub:page', { page: 'workspaces', tab: null });
+        emit('hub:page', { page: 'workspaces', tab: id });
         throw new Error('unconfirmed');
       }
-      go({ running: id, results: [], canUndo: false });
+      go({ running: id, last: id, results: [], canUndo: false });
       void run(workspace);
     },
     workspace_undo: () => {

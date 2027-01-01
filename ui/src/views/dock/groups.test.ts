@@ -22,6 +22,9 @@ describe('belongs', () => {
     expect(belongs(pin('Chrome', 'C:\\Other\\chrome.exe'), win(1, 'chrome.exe'))).toBe(false);
     expect(belongs(pin('Anything'), win(1, 'ApplicationFrameHost.exe'))).toBe(false);
   });
+  it('gives no windows to a workspace, whatever its name', () => {
+    expect(belongs(pin('Chrome', 'workspace:00ff'), win(1, 'chrome.exe'))).toBe(false);
+  });
   it('compares exe paths without case', () => {
     expect(belongs(pin('X', 'c:\\apps\\TOOL.exe'), win(1, 'tool.exe'))).toBe(true);
   });
