@@ -37,7 +37,7 @@
     noneText: ['Versuch ein anderes Wort oder nimm den Filter heraus.', 'Try another word or remove the filter.'],
     reset: ['Filter zurücksetzen', 'Clear filter'],
     failed: ['Die Looks lassen sich nicht laden', 'The looks cannot be loaded'],
-    retry: ['Nochmal versuchen', 'Try again'],
+    retry: ['Noch einmal', 'Try again'],
   });
 
   const OWN = 'own:';

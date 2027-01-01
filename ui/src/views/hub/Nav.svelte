@@ -55,10 +55,10 @@
 </nav>
 
 <style>
-  nav { grid-area: nav; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-height: 0; padding: 4px 0 12px 12px; }
+  nav { grid-area: nav; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 10px; min-height: 0; padding: 4px 0 12px 12px; }
   .list { display: flex; flex-direction: column; min-height: 0; padding: 0 10px 0 2px; }
   .scroll { display: flex; flex: 1; flex-direction: column; gap: 14px; min-height: 0; padding: 2px 0; overflow-y: auto; scrollbar-width: none; }
-  .group { display: grid; gap: 1px; }
+  .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .last { padding-top: 8px; box-shadow: 0 -1px var(--line); }
   h2 { padding: 0 10px 4px; font-size: 12px; color: rgb(var(--text-rgb) / 0.66); }
   button { display: flex; align-items: center; gap: 11px; border: 0; border-radius: var(--r-small); background: transparent; text-align: left; }

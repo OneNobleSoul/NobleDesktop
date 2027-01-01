@@ -73,3 +73,9 @@ it('opens the desktop panel only while the icons are hidden', () => {
   expect(find('desktop')!.run()).toBe('stay');
   expect(calls).toContainEqual(['flyout_toggle', { id: 'desktop' }]);
 });
+
+it('leaves updates and the report to the hub', async () => {
+  await find('update')!.run();
+  await find('report')!.run();
+  expect(calls).toEqual([['open_hub', { page: 'about', tab: 'check' }], ['open_hub', { page: 'about', tab: 'report' }]]);
+});

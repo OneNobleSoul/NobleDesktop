@@ -84,7 +84,7 @@ it('says what a remark means', () => {
 });
 
 it('only warns about parts that are chosen', () => {
-  const remarks = [note('services', 1), note('widgets', 1), note('damaged', 1)];
+  const remarks = [note('services', 1), note('iconsHidden', 1), note('pointerChanged', 1), note('widgets', 1), note('damaged', 1)];
   expect(remarksFor(remarks, ['widgets']).map((r) => r.id)).toEqual(['widgets', 'damaged']);
 });
 

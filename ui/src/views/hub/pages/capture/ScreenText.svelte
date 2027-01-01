@@ -23,8 +23,8 @@
     loading: ['Sprachen werden gesucht', 'Looking for languages'],
     none: ['In Windows ist keine Sprache mit Texterkennung installiert. Füge in den Einstellungen von Windows eine Sprache hinzu und wähle dabei „Optische Zeichenerkennung“.', 'No language with text recognition is installed in Windows. Add a language in the settings of Windows and include “Optical character recognition”.'],
     settings: ['Einstellungen öffnen', 'Open settings'],
-    failed: ['Die Sprachen lassen sich gerade nicht lesen.', 'The languages cannot be read right now.'], again: ['Erneut versuchen', 'Try again'],
-    discreet: ['Im diskreten Modus lässt sich Text aus Fenstern von NobleDesktop nicht auswählen.', 'In discreet mode, text in NobleDesktop windows cannot be selected.'],
+    failed: ['Die Sprachen lassen sich gerade nicht lesen.', 'The languages cannot be read right now.'], again: ['Noch einmal', 'Try again'],
+    discreet: ['Im Diskret-Modus lässt sich Text aus Fenstern von NobleDesktop nicht auswählen.', 'In discreet mode, text in NobleDesktop windows cannot be selected.'],
   });
 
   let languages = $state.raw<OcrLanguage[] | null>(null);

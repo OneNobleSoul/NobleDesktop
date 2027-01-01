@@ -346,7 +346,7 @@ export type BackupNoteId =
   // Left out of the file
   | 'mediaMissing' | 'calendars'
   // Worth knowing before the import. `items` are names, or module ids for `modulesOn`.
-  | 'services' | 'modulesOn' | 'weatherOn' | 'turboApps' | 'guardCloses' | 'secretsRecorded' | 'taskbarHidden' | 'widgets' | 'workspaces' | 'unknownParts' | 'damaged'
+  | 'services' | 'modulesOn' | 'weatherOn' | 'turboApps' | 'guardCloses' | 'secretsRecorded' | 'taskbarHidden' | 'iconsHidden' | 'pointerChanged' | 'widgets' | 'workspaces' | 'unknownParts' | 'damaged'
   // What the import could not take over
   | 'paths' | 'hotkeys' | 'monitors' | 'pictures' | 'kept';
 /** `items` are at most 20 names, and can be empty. */

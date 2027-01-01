@@ -7,6 +7,7 @@
   import { update } from '$lib/state/update.svelte';
   import type { UpdateStep } from '$lib/types';
   import Section from '../../parts/Section.svelte';
+  import { hub } from '../../state/hub.svelte';
 
   const t = translator({
     title: ['Updates', 'Updates'],
@@ -42,6 +43,12 @@
       isNothing = true;
     }
   }
+  $effect(() => {
+    // Chosen in the quick search.
+    if (hub.tabs.about !== 'check') return;
+    delete hub.tabs.about;
+    void attempt(check);
+  });
   const visit = () => void attempt(() => call('open_url', { url: update.page }));
 </script>
 

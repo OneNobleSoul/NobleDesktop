@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
+  import { keepFocus } from './focus.svelte';
 
   interface Props extends HTMLButtonAttributes {
     variant?: 'primary' | 'soft' | 'ghost' | 'danger';
@@ -8,9 +9,11 @@
     children: Snippet;
   }
   let { variant = 'soft', size = 'md', children, type = 'button', class: extra = '', ...rest }: Props = $props();
+  let button: HTMLButtonElement;
+  keepFocus(() => button, () => rest.disabled);
 </script>
 
-<button {type} class={['btn', variant, size, extra]} {...rest}>{@render children()}</button>
+<button bind:this={button} {type} class={['btn', variant, size, extra]} {...rest}>{@render children()}</button>
 
 <style>
   .btn {

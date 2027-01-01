@@ -46,6 +46,8 @@ const named = translator({
   guardCloses: ['Der Wächter darf Tabs schließen.', 'The guard may close tabs.'],
   secretsRecorded: ['Passwörter werden in der Zwischenablage gespeichert.', 'Passwords are kept in the clipboard history.'],
   taskbarHidden: ['Die Windows-Taskleiste wird ausgeblendet.', 'The Windows taskbar will be hidden.'],
+  iconsHidden: ['Die Desktop-Symbole werden ausgeblendet, die Dateien bleiben.', 'The desktop icons will be hidden, the files stay.'],
+  pointerChanged: ['Windows bekommt einen anderen Mauszeiger.', 'Windows gets another mouse pointer.'],
   widgets: ['Eigene Widgets sind kleine Programme anderer: {items}', 'Custom widgets are small programs by other people: {items}'],
   workspaces: ['Diese Arbeitsbereiche fragen vor dem ersten Start: {items}', 'These workspaces ask before their first start: {items}'],
   unknownParts: ['Aus einer neueren Version, wird übersprungen: {items}', 'From a newer version, skipped: {items}'],
@@ -68,6 +70,7 @@ export function noteText({ id, count, items }: BackupNote): string {
 /** Parts a remark is about. The others count for every import. */
 const about: Partial<Record<BackupNoteId, BackupPart>> = {
   services: 'settings', modulesOn: 'settings', weatherOn: 'settings', turboApps: 'settings', guardCloses: 'settings', secretsRecorded: 'settings', taskbarHidden: 'settings',
+  iconsHidden: 'settings', pointerChanged: 'settings',
   widgets: 'widgets', workspaces: 'workspaces',
 };
 

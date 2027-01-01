@@ -7,6 +7,7 @@
   import X from '@lucide/svelte/icons/x';
   import Button from '$lib/components/Button.svelte';
   import Field from '$lib/components/Field.svelte';
+  import { takeFocus } from '$lib/components/focus.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import Select from '$lib/components/Select.svelte';
@@ -159,8 +160,7 @@
   </div>
   {#if address !== null && !isFull}
     <form class="page" onsubmit={(e) => { e.preventDefault(); addPage(); }}>
-      <!-- svelte-ignore a11y_autofocus -->
-      <TextField bind:value={address} label={t('address')} placeholder="example.org" error={addressProblem} maxlength={2048} autofocus />
+      <TextField bind:value={address} label={t('address')} placeholder="example.org" error={addressProblem} maxlength={2048} {@attach takeFocus} />
       <Button type="submit">{t('add')}</Button>
     </form>
   {/if}

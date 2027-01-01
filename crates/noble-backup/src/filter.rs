@@ -3,7 +3,7 @@
 use crate::names::{is_media_name, media_extension};
 use crate::{BackupNote, Here, NoteId};
 use noble_core::looks::{map_files, parse_look, BACKUP_PREFIX};
-use noble_core::model::{Appearance, GuardAction, Look, MessageService, ModuleId, Settings};
+use noble_core::model::{Appearance, CursorShape, GuardAction, Look, MessageService, ModuleId, Settings};
 use noble_core::sanitize::sanitize_appearance;
 use noble_core::store::settings_from;
 use noble_core::workspaces::{self, Workspace};
@@ -367,6 +367,16 @@ pub fn remarks(current: &Settings, new: &Settings, notes: &mut Notes) {
         NoteId::TaskbarHidden,
         usize::from(new.dock.hide_taskbar && !current.dock.hide_taskbar),
     );
+    notes.count(
+        NoteId::IconsHidden,
+        usize::from(new.desktop.hide_icons && !current.desktop.hide_icons),
+    );
+    let pointer = |settings: &Settings| match is_on(settings, &ModuleId::Cursor) {
+        true => settings.appearance.cursor.shape,
+        false => CursorShape::System,
+    };
+    let changes = pointer(new) != CursorShape::System && pointer(new) != pointer(current);
+    notes.count(NoteId::PointerChanged, usize::from(changes));
 }
 
 #[cfg(test)]
@@ -595,6 +605,8 @@ mod tests {
             "guard": { "action": "closeTab" },
             "clipboard": { "skipSecrets": false },
             "dock": { "hideTaskbar": true },
+            "desktop": { "hideIcons": true },
+            "appearance": { "cursor": { "shape": "heart" } },
         }));
         let mut notes = Notes::default();
         remarks(&current, &new, &mut notes);
@@ -603,7 +615,13 @@ mod tests {
         assert_eq!(items(NoteId::Services).as_deref(), Some("Matrix (matrix.example.org)"));
         assert_eq!(items(NoteId::ModulesOn).as_deref(), Some("guard"));
         assert_eq!(items(NoteId::TurboApps).as_deref(), Some("game.exe"));
-        for id in [NoteId::GuardCloses, NoteId::SecretsRecorded, NoteId::TaskbarHidden] {
+        for id in [
+            NoteId::GuardCloses,
+            NoteId::SecretsRecorded,
+            NoteId::TaskbarHidden,
+            NoteId::IconsHidden,
+            NoteId::PointerChanged,
+        ] {
             assert_eq!(count(&notes, id), 1, "{id:?}");
         }
         let mut same = Notes::default();

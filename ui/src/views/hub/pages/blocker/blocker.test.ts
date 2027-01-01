@@ -57,7 +57,7 @@ it('can be asked again when the hosts file cannot be read', async () => {
   expect(text).not.toContain('Nichts gesperrt');
   expect(text).not.toContain(PATH);
   backend.state = () => Promise.resolve(state(['example.org'], true));
-  button('Nochmal versuchen')!.click();
+  button('Noch einmal')!.click();
   expect(await settle()).toContain('Eine Seite gesperrt');
 });
 

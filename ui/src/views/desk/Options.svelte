@@ -4,6 +4,7 @@
   import X from '@lucide/svelte/icons/x';
   import Button from '$lib/components/Button.svelte';
   import Field from '$lib/components/Field.svelte';
+  import { returnFocus } from '$lib/components/focus.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import Select from '$lib/components/Select.svelte';
@@ -15,7 +16,6 @@
   import { widgetDef, widgetName } from '$lib/widgets/registry';
   import type { Editor } from './editor.svelte';
   import { panelSpot } from './layout';
-  import { returnFocus } from './returnFocus.svelte';
 
   interface Props { widget: WidgetInstance; rect: Rect; area: Rect; monitors: MonitorInfo[]; editor: Editor }
   let { widget, rect, area, monitors, editor }: Props = $props();

@@ -188,6 +188,8 @@ it('asks for updates only after the end of the welcome, as the switch shows it',
   await press('Weiter');
   await press('Weiter');
   expect(button('Nach Updates suchen').getAttribute('aria-checked')).toBe('true');
+  // The list above it scrolls in a small window, and what is out of sight is no question.
+  expect(button('Nach Updates suchen').closest('.body')).toBeNull();
   await press('Nach Updates suchen');
   await press('Nach Updates suchen');
   expect(called('patch_settings')).toEqual([]);

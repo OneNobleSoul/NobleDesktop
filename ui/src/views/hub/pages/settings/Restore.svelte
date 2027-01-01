@@ -17,7 +17,7 @@
     all: ['Alles zurücksetzen', 'Put everything back'], done: ['Windows ist wieder wie vorher', 'Windows is back to how it was'],
     allText: ['Mauszeiger, Taskleiste und alle anderen Einträge der Liste bekommen ihren alten Wert zurück. Deine Looks, Notizen und Aufgaben bleiben.', 'Pointer, taskbar and all other entries of the list get their old value back. Your looks, notes and tasks stay.'],
     none: ['Windows ist unverändert', 'Windows is unchanged'], noneText: ['Sobald NobleDesktop etwas umstellt, steht es hier.', 'As soon as NobleDesktop changes something, it is listed here.'],
-    failed: ['Die Liste lässt sich nicht laden', 'The list cannot be loaded'], retry: ['Nochmal versuchen', 'Try again'],
+    failed: ['Die Liste lässt sich nicht laden', 'The list cannot be loaded'], retry: ['Noch einmal', 'Try again'],
   });
 
   let entries = $state.raw<RestoreEntry[] | null>(null);

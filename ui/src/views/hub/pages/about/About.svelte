@@ -10,6 +10,7 @@
   import { translator } from '$lib/state/i18n.svelte';
   import ReportDialog from '../../parts/ReportDialog.svelte';
   import Section from '../../parts/Section.svelte';
+  import { hub } from '../../state/hub.svelte';
   import Updates from './Updates.svelte';
 
   const t = translator({
@@ -25,13 +26,19 @@
     system: ['Windows-Build {build}', 'Windows build {build}'],
   });
   let reporting = $state(false);
+  $effect(() => {
+    // Chosen in the quick search.
+    if (hub.tabs.about !== 'report') return;
+    delete hub.tabs.about;
+    reporting = true;
+  });
   const visit = (url: string) => void attempt(() => call('open_url', { url }));
 </script>
 
 <div class="about">
   <header>
     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16V4l14 12V4" /></svg>
-    <h1>NobleDesktop</h1>
+    <h1 tabindex="-1">NobleDesktop</h1>
     <span class="selectable">{t('version', { v: app.env.version })}{#if app.env.osBuild}, {t('system', { build: app.env.osBuild })}{/if}</span>
     <p>{t('lead')}</p>
     <div>
@@ -54,7 +61,7 @@
   .about { display: grid; align-content: start; gap: 56px; max-width: 1080px; margin: 0 auto; padding: 64px 40px 48px; }
   header { display: grid; justify-items: start; gap: 10px; }
   header svg { width: 58px; margin: 0 0 14px -4px; fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-  h1 { font: 760 clamp(44px, 7cqi, 76px) / 1 var(--font-display); letter-spacing: -0.03em; }
+  h1 { font: 760 clamp(44px, 7cqi, 76px) / 1 var(--font-display); letter-spacing: -0.03em; outline: none; }
   span { color: var(--muted); font-variant-numeric: tabular-nums; }
   header p { max-width: 54ch; margin: 10px 0 14px; font-size: 18px; line-height: 1.5; text-wrap: pretty; }
   header div { display: flex; flex-wrap: wrap; gap: 8px; }

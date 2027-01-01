@@ -17,7 +17,7 @@
     title: ['Sicherung', 'Backup'],
     hint: ['Alles, was du in NobleDesktop angelegt hast, in einer Datei. Zum Aufheben oder für einen neuen PC.', 'Everything you made in NobleDesktop in one file. To keep, or for a new PC.'],
     last: ['Letzte Sicherung: {when}', 'Last backup: {when}'], never: ['Noch keine Sicherung', 'No backup yet'],
-    unknown: ['Der Stand der Sicherungen lässt sich nicht laden', 'The state of the backups cannot be loaded'], again: ['Nochmal versuchen', 'Try again'],
+    unknown: ['Der Stand der Sicherungen lässt sich nicht laden', 'The state of the backups cannot be loaded'], again: ['Noch einmal', 'Try again'],
     create: ['Sicherung erstellen', 'Create backup'], restore: ['Sicherung einspielen', 'Import backup'],
     imported: ['Sicherung eingespielt: {numbers}.', 'Backup imported: {numbers}.'], nothing: ['Sicherung eingespielt. Es war schon alles da.', 'Backup imported. Everything was here already.'],
     undone: ['Rückgängig gemacht. Der Stand von vor dem Einspielen ist wieder da.', 'Undone. The state from before the import is back.'],

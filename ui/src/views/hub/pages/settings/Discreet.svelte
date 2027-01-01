@@ -40,7 +40,7 @@
     wallpaper: ['Der Hintergrund von NobleDesktop. Er gehört für Windows zum Desktop.', 'The wallpaper of NobleDesktop. To Windows it is part of the desktop.'],
     photo: ['Alles, wenn jemand den Bildschirm fotografiert oder ein Beamer angeschlossen ist.', 'Everything, if someone takes a photo of the screen or a projector is connected.'],
     malware: ['Gegen Schadsoftware auf diesem PC hilft der Modus nicht.', 'The mode does not help against malware on this PC.'],
-    failed: ['Der Zustand lässt sich gerade nicht lesen.', 'The state cannot be read right now.'], again: ['Erneut versuchen', 'Try again'],
+    failed: ['Der Zustand lässt sich gerade nicht lesen.', 'The state cannot be read right now.'], again: ['Noch einmal', 'Try again'],
   });
   /** Since this build a program can leave its windows out. */
   const FIRST_BUILD = 19041;

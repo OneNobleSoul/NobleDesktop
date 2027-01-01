@@ -23,7 +23,7 @@
     waiting: ['Kommt gleich dran', 'Up next'], running: ['Wird geladen', 'Downloading'], converting: ['Wird fertiggestellt', 'Finishing'], done: ['Fertig', 'Done'],
     cancelled: ['Abgebrochen', 'Cancelled'], failed: ['Hat nicht geklappt', 'Did not work'], interrupted: ['Unterbrochen', 'Interrupted'],
     kept: ['Das Original liegt trotzdem im Ordner.', 'The original is in the folder nevertheless.'],
-    cancel: ['{title} abbrechen', 'Cancel {title}'], open: ['Öffnen', 'Open'], reveal: ['Im Ordner zeigen', 'Show in folder'], retry: ['Nochmal versuchen', 'Try again'],
+    cancel: ['{title} abbrechen', 'Cancel {title}'], open: ['Öffnen', 'Open'], reveal: ['Im Ordner zeigen', 'Show in folder'], retry: ['Noch einmal', 'Try again'],
     speed: ['{speed} pro Sekunde', '{speed} per second'],
   });
 

@@ -30,7 +30,7 @@
     empty: ['Dein Desktop ist leer', 'Your desktop is empty'], emptyText: ['Was du auf den Desktop legst, findest du hier.', 'You find here what you put on the desktop.'],
     none: ['Nichts gefunden', 'Nothing found'], noneText: ['Auf dem Desktop heißt nichts so.', 'Nothing on the desktop has this name.'],
     reading: ['Der Desktop wird gelesen.', 'Reading the desktop.'],
-    failed: ['Der Desktop lässt sich nicht lesen', 'The desktop cannot be read'], again: ['Erneut versuchen', 'Try again'],
+    failed: ['Der Desktop lässt sich nicht lesen', 'The desktop cannot be read'], again: ['Noch einmal', 'Try again'],
   });
   const COLUMNS = 6;
   const PAGE = 90;

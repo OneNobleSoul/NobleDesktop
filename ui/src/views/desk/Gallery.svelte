@@ -2,12 +2,12 @@
   // All widgets to choose from, drawn live with sample content.
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
+  import { returnFocus } from '$lib/components/focus.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import { local, translator } from '$lib/state/i18n.svelte';
   import type { WidgetInstance } from '$lib/types';
   import { allWidgets, type WidgetDef } from '$lib/widgets/registry';
   import WidgetFrame from '$lib/widgets/WidgetFrame.svelte';
-  import { returnFocus } from './returnFocus.svelte';
 
   interface Props { onpick: (kind: string) => void; onclose: () => void }
   let { onpick, onclose }: Props = $props();

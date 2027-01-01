@@ -67,6 +67,10 @@ pub enum NoteId {
     SecretsRecorded,
     /// Preview: the taskbar would be hidden.
     TaskbarHidden,
+    /// Preview: the icons on the desktop would be hidden.
+    IconsHidden,
+    /// Preview: Windows would get another mouse pointer.
+    PointerChanged,
     /// Preview: widgets with author and version.
     Widgets,
     /// Preview: workspaces that ask before their first start.

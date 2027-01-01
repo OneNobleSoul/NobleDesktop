@@ -22,7 +22,7 @@
     title: ['Sicherung erstellen', 'Create backup'],
     open: ['Die Datei ist nicht verschlüsselt. Wer sie hat, kann deine Notizen lesen.', 'The file is not encrypted. Anyone who has it can read your notes.'],
     without: ['Nicht dabei: Kalenderlinks, Zwischenablage, Ablage, Anmeldungen bei Nachrichtendiensten und Downloads.', 'Not included: calendar links, clipboard, shelf, sign-ins of message services and downloads.'],
-    loading: ['Inhalte werden gezählt', 'Counting the contents'], again: ['Nochmal versuchen', 'Try again'],
+    loading: ['Inhalte werden gezählt', 'Counting the contents'], again: ['Noch einmal', 'Try again'],
     sum: ['Zusammen {size}', '{size} in total'], where: ['Wähle einen Ort für die Datei.', 'Choose a place for the file.'],
     save: ['Speichern unter', 'Save as'], cancel: ['Abbrechen', 'Cancel'],
     done: ['Sicherung gespeichert, {size}', 'Backup saved, {size}'], show: ['Im Ordner zeigen', 'Show in folder'], close: ['Fertig', 'Done'],
@@ -76,13 +76,13 @@
   {#snippet actions()}
     {#if created}
       <Button onclick={() => void attempt(() => call('reveal_path', { path: created!.path }))}>{t('show')}</Button>
-      <Button variant="primary" onclick={onclose}>{t('close')}</Button>
+      <Button autofocus variant="primary" onclick={onclose}>{t('close')}</Button>
     {:else}
       {#if saving.problem}<small role="alert" class="problem">{saving.problem}</small>
       {:else if parts.length && !saving.isBusy}<small>{t('sum', { size: formatBytes(size) })}</small>{/if}
       <Button variant="ghost" onclick={cancel}>{t('cancel')}</Button>
       {#if loading.problem}<Button variant="primary" onclick={() => void load()}>{t('again')}</Button>
-      {:else if !saving.isBusy}<Button variant="primary" disabled={!chosen.length} onclick={() => void save()}>{t('save')}</Button>{/if}
+      {:else if !saving.isBusy}<Button autofocus variant="primary" disabled={!chosen.length} onclick={() => void save()}>{t('save')}</Button>{/if}
     {/if}
   {/snippet}
 </Modal>

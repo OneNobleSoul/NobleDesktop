@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { returnFocus } from './focus.svelte';
   import Toaster from './Toaster.svelte';
 
   interface Props {
@@ -12,13 +13,23 @@
   }
   let { title, wide = false, onclose, children, actions }: Props = $props();
   let dialog: HTMLDialogElement;
+  /** A text that is marked with the mouse can end beside the dialog, and that must not close it. */
+  let pressedBeside = false;
+  returnFocus();
   $effect(() => {
     dialog.showModal();
     return () => dialog.close();
   });
 </script>
 
-<dialog bind:this={dialog} class={{ wide }} aria-label={title} oncancel={(e) => { e.preventDefault(); onclose(); }} onclick={(e) => e.target === dialog && onclose()}>
+<dialog
+  bind:this={dialog}
+  class={{ wide }}
+  aria-label={title}
+  oncancel={(e) => { e.preventDefault(); onclose(); }}
+  onpointerdown={(e) => (pressedBeside = e.target === dialog)}
+  onclick={(e) => pressedBeside && e.target === dialog && onclose()}
+>
   <div class="inner">
     <h2>{title}</h2>
     <div class="body">{@render children()}</div>

@@ -22,7 +22,7 @@
 <div class="page">
   <header>
     <div class="heading">
-      <h1>{title}</h1>
+      <h1 tabindex="-1">{title}</h1>
       {#if lead}<p>{lead}</p>{/if}
     </div>
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
@@ -41,7 +41,7 @@
   .page:has(> :global(.split)) { max-width: 1600px; }
   header { display: flex; align-items: flex-start; gap: 24px; }
   .heading { display: grid; gap: 6px; flex: 1; min-width: 0; }
-  h1 { font: 720 34px/1.1 var(--font-display); letter-spacing: -0.015em; }
+  h1 { font: 720 34px/1.1 var(--font-display); letter-spacing: -0.015em; outline: none; }
   p { max-width: 64ch; color: var(--muted); font-size: 15px; text-wrap: pretty; }
   .actions, .switch { display: flex; align-items: center; gap: 8px; min-height: 38px; }
   .switch { gap: 12px; font-weight: 600; color: var(--muted); }

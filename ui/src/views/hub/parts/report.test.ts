@@ -20,8 +20,9 @@ const settle = async () => {
   await new Promise((done) => setTimeout(done));
   flushSync();
 };
+const onclose = vi.fn();
 const open = async () => {
-  dialog = mount(ReportDialog, { target: document.body, props: { onclose: () => {} } });
+  dialog = mount(ReportDialog, { target: document.body, props: { onclose } });
   await settle();
 };
 const button = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === label)!;
@@ -31,6 +32,11 @@ const press = async (label: string) => {
 };
 const note = () => document.querySelector('[role="status"]')!.textContent;
 const field = () => document.querySelector('textarea');
+const write = (text: string) => {
+  field()!.value = text;
+  field()!.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+};
 
 beforeEach(() => {
   setLanguage('en');
@@ -38,6 +44,7 @@ beforeEach(() => {
   backend.answers = { report_build: () => 'the report' };
   backend.calls.length = 0;
   clipboard.mockClear();
+  onclose.mockClear();
   vi.stubGlobal('navigator', { language: 'en', clipboard: { writeText: clipboard } });
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
@@ -53,9 +60,7 @@ it('passes on what the user has made of it, and only after a click', async () =>
   expect(backend.calls).toEqual([['report_build', { renderer: '' }]]);
   expect(clipboard).not.toHaveBeenCalled();
   expect(field()!.value).toBe('the report');
-  field()!.value = 'less';
-  field()!.dispatchEvent(new Event('input', { bubbles: true }));
-  flushSync();
+  write('less');
   await press('Report on GitHub');
   expect(clipboard).toHaveBeenCalledWith('less');
   const { url } = backend.calls.at(-1)![1] as { url: string };
@@ -114,4 +119,21 @@ it('offers another try when there is no report', async () => {
   backend.answers.report_build = () => 'second';
   await press('Try again');
   expect(field()!.value).toBe('second');
+});
+
+it('asks before changes are lost, unless they are kept somewhere', async () => {
+  await open();
+  await press('Close');
+  expect(onclose).toHaveBeenCalledTimes(1);
+  write('mine');
+  await press('Close');
+  expect(onclose).toHaveBeenCalledTimes(1);
+  await press('Cancel');
+  expect(field()!.value).toBe('mine');
+  await press('Close');
+  await press('Discard');
+  expect(onclose).toHaveBeenCalledTimes(2);
+  await press('Copy');
+  await press('Close');
+  expect(onclose).toHaveBeenCalledTimes(3);
 });

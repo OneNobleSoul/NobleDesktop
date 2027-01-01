@@ -90,7 +90,7 @@
     {#if importing.problem}<small role="alert" class="problem">{importing.problem}</small>{:else if parts.length}<small>{t('restart')}</small>{/if}
     <Button variant="ghost" onclick={cancel}>{t('cancel')}</Button>
     {#if opening.problem || (preview && !parts.length)}<Button variant="primary" onclick={() => void choose()}>{t('other')}</Button>
-    {:else if parts.length && !importing.isBusy}<Button variant="primary" disabled={!wanted.length} onclick={() => void run()}>{t('run')}</Button>{/if}
+    {:else if parts.length && !importing.isBusy}<Button autofocus={!!importing.problem} variant="primary" disabled={!wanted.length} onclick={() => void run()}>{t('run')}</Button>{/if}
   {/snippet}
 </Modal>
 

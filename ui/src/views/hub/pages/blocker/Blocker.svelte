@@ -22,7 +22,7 @@
     ready1: ['Eine Seite steht auf der Liste und ist noch erreichbar.', 'One site is on the list and can still be reached.'],
     pending: ['Deine Änderungen gelten erst, wenn du sie übernimmst.', 'Your changes only count once you apply them.'],
     block: ['Liste sperren', 'Block the list'], apply: ['Übernehmen', 'Apply'], release: ['Alles freigeben', 'Release all'], waiting: ['Windows fragt nach', 'Windows is asking'],
-    unknown: ['Stand unbekannt', 'Status unknown'], unknownText: ['Die hosts-Datei von Windows lässt sich gerade nicht lesen.', 'The hosts file of Windows cannot be read right now.'], retry: ['Nochmal versuchen', 'Try again'],
+    unknown: ['Stand unbekannt', 'Status unknown'], unknownText: ['Die hosts-Datei von Windows lässt sich gerade nicht lesen.', 'The hosts file of Windows cannot be read right now.'], retry: ['Noch einmal', 'Try again'],
     loading: ['Einen Moment', 'One moment'],
     applied: ['Die Sperre ist aktualisiert. Offene Tabs bitte neu laden.', 'The block is up to date. Please reload open tabs.'],
     presets: ['Vorlagen', 'Presets'],

@@ -20,13 +20,14 @@
     dialogs.push(me);
     return () => dialogs.splice(dialogs.indexOf(me), 1);
   });
+  const rise = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 16);
   const isFront = $derived(inDialog ? dialogs.at(-1) === me : !dialogs.length);
 </script>
 
 <div class="stack" role="status" aria-live="polite">
   {#if isFront}
     {#each toasts as t (t.id)}
-      <div class={['toast', { error: t.tone === 'error' }]} transition:fly={{ y: 16, duration: 180 }}>
+      <div class={['toast', { error: t.tone === 'error' }]} transition:fly={{ y: rise(), duration: 180 }}>
         <span>{t.text}</span>
         {#if t.action}<button type="button" onclick={() => { t.action?.run(); dismiss(t.id); }}>{t.action.label}</button>{/if}
       </div>

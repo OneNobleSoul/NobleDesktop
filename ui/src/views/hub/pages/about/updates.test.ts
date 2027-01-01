@@ -4,6 +4,7 @@ import { toasts } from '$lib/components/toast.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
 import { update } from '$lib/state/update.svelte';
 import type { UpdateState } from '$lib/types';
+import { open } from '../../state/hub.svelte';
 import Updates from './Updates.svelte';
 
 const backend = vi.hoisted(() => ({ calls: [] as [string, unknown][], error: '' }));
@@ -45,6 +46,15 @@ it('asks nobody by itself and says what it knows', () => {
   show({ ...nothing, checkedAt: new Date(2026, 11, 30, 9, 5).getTime() });
   expect(status()).toMatch(/^Du hast die neueste Version\. Zuletzt geprüft: 30\.12\.2026, 09:05/);
   expect(backend.calls).toEqual([]);
+});
+
+it('asks once when the quick search opens the page for that', async () => {
+  open('about', { tab: 'check' });
+  await new Promise((done) => setTimeout(done));
+  expect(backend.calls).toEqual([['update_check', undefined]]);
+  open('about');
+  await new Promise((done) => setTimeout(done));
+  expect(backend.calls).toHaveLength(1);
 });
 
 it('installs only what has a signature, otherwise it shows the page', async () => {

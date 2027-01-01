@@ -8,6 +8,7 @@
   import { REPO } from '$lib/repo';
   import { app } from '$lib/state/app.svelte';
   import { translator } from '$lib/state/i18n.svelte';
+  import Confirm from './Confirm.svelte';
 
   interface Props { onclose: () => void }
   let { onclose }: Props = $props();
@@ -22,11 +23,15 @@
     failed: ['Der Bericht ließ sich nicht erstellen.', 'The report could not be created.'], again: ['Noch einmal', 'Try again'],
     problem: ['Das hat nicht geklappt: {error}', 'That did not work: {error}'],
     copy: ['Kopieren', 'Copy'], copied: ['Bericht kopiert', 'Report copied'], save: ['Speichern', 'Save'], saved: ['Bericht gespeichert', 'Report saved'],
-    github: ['Auf GitHub melden', 'Report on GitHub'],
+    github: ['Auf GitHub melden', 'Report on GitHub'], close: ['Schließen', 'Close'],
+    discard: ['Bericht verwerfen?', 'Discard the report?'], discardText: ['Was du daran geändert hast, ist danach weg.', 'What you have changed in it is gone afterwards.'], discardDo: ['Verwerfen', 'Discard'],
     paste: ['Bericht kopiert. Füge ihn auf der Seite ein. Dort kann ihn jeder lesen.', 'Report copied. Paste it on the page. Everyone can read it there.'],
   });
 
   let report = $state('');
+  /** The report as it was made, copied or saved last. */
+  let kept = '';
+  let leaving = $state(false);
   let step = $state<'building' | 'ready' | 'failed'>('building');
   let isSaving = $state(false);
   /** Next to the buttons, because it stays there while the user goes on. */
@@ -61,7 +66,7 @@
   async function build(): Promise<string> {
     step = 'building';
     try {
-      report = await call('report_build', { renderer: renderer() });
+      kept = report = await call('report_build', { renderer: renderer() });
       step = 'ready';
     } catch (e) {
       step = 'failed';
@@ -73,12 +78,16 @@
 
   async function copy(): Promise<string> {
     await navigator.clipboard.writeText(report);
+    kept = report;
     return t('copied');
   }
   async function save(): Promise<string> {
     isSaving = true;
     try {
-      return (await call('report_save', { text: report })) ? t('saved') : '';
+      const text = report;
+      if (!(await call('report_save', { text }))) return '';
+      kept = text;
+      return t('saved');
     } finally {
       isSaving = false;
     }
@@ -90,9 +99,10 @@
     await call('open_url', { url: `${REPO}/issues/new?${where}` });
     return t('paste');
   }
+  const close = () => (report === kept ? onclose() : (leaving = true));
 </script>
 
-<Modal title={t('title')} wide {onclose}>
+<Modal title={t('title')} wide onclose={close}>
   <p>{t('text')}</p>
   {#if step === 'failed'}
     <div>{t('failed')}<Button size="sm" onclick={() => void run(build)}>{t('again')}</Button></div>
@@ -101,11 +111,13 @@
   {/if}
   {#snippet actions()}
     <small role="status">{note}</small>
+    <Button variant="ghost" onclick={close}>{t('close')}</Button>
     <Button disabled={!report} onclick={() => void run(copy)}>{t('copy')}</Button>
     <Button disabled={!report || isSaving} onclick={() => void run(save)}>{t('save')}</Button>
     <Button variant="primary" disabled={!report} onclick={() => void run(publish)}>{t('github')}</Button>
   {/snippet}
 </Modal>
+{#if leaving}<Confirm title={t('discard')} text={t('discardText')} confirm={t('discardDo')} danger onconfirm={onclose} onclose={() => (leaving = false)} />{/if}
 
 <style>
   p { margin-bottom: 14px; color: var(--muted); text-wrap: pretty; }

@@ -21,7 +21,7 @@ const preview: BackupPreview = {
   leftOut: [note('calendars', 2), note('mediaMissing', 1)],
   remarks: [
     note('services', 1, 'Matrix (matrix.example.org)'), note('modulesOn', 2, 'messages', 'notifications'), note('weatherOn', 1), note('turboApps', 2, 'discord.exe', 'steam.exe'),
-    note('guardCloses', 1), note('secretsRecorded', 1), note('taskbarHidden', 1), note('widgets', 2, 'Sanduhr 1.2 (Mira)', 'Gezeiten 0.4'), note('workspaces', 3, 'Coden', 'Schreiben', 'Pentest'), note('damaged', 1),
+    note('guardCloses', 1), note('secretsRecorded', 1), note('taskbarHidden', 1), note('iconsHidden', 1), note('pointerChanged', 1), note('widgets', 2, 'Sanduhr 1.2 (Mira)', 'Gezeiten 0.4'), note('workspaces', 3, 'Coden', 'Schreiben', 'Pentest'), note('damaged', 1),
   ],
 };
 /** As much as a backup can say, with names that are one long word. */

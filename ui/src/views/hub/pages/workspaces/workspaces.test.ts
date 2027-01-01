@@ -154,6 +154,22 @@ it('does not lose changes without asking', async () => {
   expect(document.querySelector('dialog')).toBeNull();
 });
 
+it('puts the cursor into the field for a web page and the focus back afterwards', async () => {
+  await show([]);
+  await press('Selbst zusammenstellen');
+  document.querySelector('dialog')!.open = true;
+  button('Webseite').focus();
+  await press('Webseite');
+  const address = document.querySelector<HTMLInputElement>('.page input')!;
+  expect(document.activeElement).toBe(address);
+  address.value = 'example.org';
+  address.dispatchEvent(new Event('input', { bubbles: true }));
+  address.form!.requestSubmit();
+  await settle();
+  expect(document.querySelectorAll('dialog li')).toHaveLength(1);
+  expect(document.activeElement).toBe(button('Webseite'));
+});
+
 it('keeps a dialog open with what went wrong', async () => {
   await show([workspace('Coden')]);
   backend.answers.workspace_save = () => Promise.reject(new Error('these start parameters do not work'));

@@ -28,7 +28,7 @@
     press: ['Drücke {keys} und ziehe einen Rahmen um den Text.', 'Press {keys} and drag a frame around the text.'],
     drag: ['Ziehe einen Rahmen um den Text, den du brauchst.', 'Drag a frame around the text you need.'],
     select: ['Jetzt auswählen', 'Select now'],
-    failed: ['Der Text lässt sich nicht laden.', 'The text cannot be loaded.'], again: ['Erneut versuchen', 'Try again'],
+    failed: ['Der Text lässt sich nicht laden.', 'The text cannot be loaded.'], again: ['Noch einmal', 'Try again'],
   });
 
   let last = $state.raw<ScreenTextResult | null>();

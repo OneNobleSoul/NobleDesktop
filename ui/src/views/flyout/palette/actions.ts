@@ -153,10 +153,10 @@ export function actions({ focus, turbo, looks, discreet, workspaces, appointment
       action('media-next', t('mediaNext'), SkipForward, () => call('media_control', { action: 'next' }), { keywords: 'song skip lied music musik' }),
     ] : []),
     ...(enabled('messages') ? settings.messages.filter((m) => m.enabled).map((m) => action(`message-${m.id}`, t('message', { name: m.name }), MessageCircle, () => call('messages_open', { id: m.id }), { keywords: 'nachrichten chat messages' })) : []),
-    // The page shows what was found. When GitHub does not answer, the palette stays and says so.
-    action('update', t('update'), RefreshCw, () => call('update_check').then(() => call('open_hub', { page: 'about' })), { keywords: 'neue version new aktualisieren upgrade' }),
+    // The page asks GitHub and shows the report. Only the hub may do either.
+    action('update', t('update'), RefreshCw, () => call('open_hub', { page: 'about', tab: 'check' }), { keywords: 'neue version new aktualisieren upgrade' }),
     action('backup', t('backup'), Archive, () => call('open_hub', { page: 'settings', tab: 'restore' }), { keywords: 'sichern export import umzug restore' }),
-    action('report', t('report'), Bug, () => call('open_hub', { page: 'settings', tab: 'restore' }), { keywords: 'fehler absturz bericht bug crash error' }),
+    action('report', t('report'), Bug, () => call('open_hub', { page: 'about', tab: 'report' }), { keywords: 'fehler absturz bericht bug crash error' }),
   ];
 }
 
