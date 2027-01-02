@@ -1305,8 +1305,8 @@ mod imp {
         use std::process::{Child, Command};
         use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
         use windows::Win32::UI::WindowsAndMessaging::{
-            SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-            SW_HIDE, SW_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+            SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, HWND_BOTTOM, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SW_HIDE, SW_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
         };
 
         /// Another copy of the test program that only shows a window, see [`foreign_window`].
@@ -1682,9 +1682,12 @@ mod imp {
             view.show();
             place(view.0, program.0);
             assert!(is_covered(&screen) && is_covered_over(view.id(), &screen));
-            assert!(!is_above_programs(view.id()));
             place(program.0, view.0);
             assert!(is_covered(&screen) && !is_covered_over(view.id(), &screen));
+            // Behind everything else that is open on this PC.
+            place(view.0, HWND_BOTTOM);
+            assert!(!is_above_programs(view.id()));
+            place(program.0, HWND_BOTTOM);
             assert!(is_above_programs(view.id()));
             minimize(program.id()).unwrap();
             pump();
