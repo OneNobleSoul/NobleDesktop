@@ -10,6 +10,7 @@
   const views: Record<string, () => Promise<{ default: Component }>> = {
     hub: () => import('./views/hub/Hub.svelte'),
     desk: () => import('./views/desk/Desk.svelte'),
+    den: () => import('./views/overlay/Den.svelte'),
     dock: () => import('./views/dock/Dock.svelte'),
     flyout: () => import('./views/flyout/Flyout.svelte'),
     overlay: () => import('./views/overlay/Overlay.svelte'),

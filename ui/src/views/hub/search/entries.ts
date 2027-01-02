@@ -40,7 +40,7 @@ const places: Entry[] = [
   e('companion', 'animal', 'Tier aussuchen', 'Choose an animal', 'Katze Hund Fuchs Haustier', 'cat dog fox pet'),
   e('companion', 'character', 'Name, Verhalten und Größe des Begleiters', 'Name, behaviour and size of the companion', 'lebhaft ruhig', 'lively calm'),
   e('companion', 'wear', 'Hut, Brille, Schal und Schlafplatz', 'Hat, glasses, scarf and bed', 'anziehen Kleidung Accessoires Halsband Mütze Krone Korb Kissen Karton Weihnachten', 'dress clothes accessories collar crown basket cushion box christmas'),
-  e('companion', 'where', 'Begleiter auf anderen Bildschirmen', 'Companion on other screens', 'Monitor wechseln Fenster klettern', 'monitor switch windows climb'),
+  e('companion', 'where', 'Begleiter auf anderen Bildschirmen', 'Companion on other screens', 'Monitor wechseln Fenster klettern dahinter Hintergrund wach Spiel Akku', 'monitor switch windows climb behind background awake game battery'),
   e('companion', 'play', 'Mit dem Begleiter spielen', 'Play with the companion', 'Ball Wolle Leckerli füttern Laserpointer', 'ball yarn treat feed laser pointer'),
   e('dock', 'place', 'Dock: Seite und Größe', 'Dock: side and size', 'unten links rechts Vergrößerung Lupe', 'bottom left right magnify'),
   e('dock', 'pinned', 'Programme im Dock', 'Programs in the dock', 'anheften Reihenfolge Symbole', 'pin order icons'),

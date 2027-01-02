@@ -3,6 +3,7 @@
   // and the overlay closes it.
   import { untrack, type Component } from 'svelte';
   import Check from '@lucide/svelte/icons/check';
+  import CircleOff from '@lucide/svelte/icons/circle-off';
   import Cookie from '@lucide/svelte/icons/cookie';
   import Crosshair from '@lucide/svelte/icons/crosshair';
   import Monitor from '@lucide/svelte/icons/monitor';
@@ -15,13 +16,15 @@
   import { EDGE, menuSpot } from './menu-place';
 
   interface Props {
-    /** The body of the animal. */
+    /** The animal or its ball. */
     at: Rect;
     /** Size of the window. */
     width: number;
     height: number;
     name: string;
     asleep: boolean;
+    /** A ball is on the screen. */
+    ball: boolean;
     laser: boolean;
     /** The monitors it can go to. */
     monitors: { index: number; label: string }[];
@@ -31,10 +34,11 @@
     /** Place on the screen while the menu is open. */
     rect?: Rect;
   }
-  let { at, width, height, name, asleep, laser, monitors, onact, onsend, onsettings, rect = $bindable() }: Props = $props();
+  let { at, width, height, name, asleep, ball, laser, monitors, onact, onsend, onsettings, rect = $bindable() }: Props = $props();
 
   const t = translator({
     ball: ['Ball werfen', 'Throw the ball'],
+    putAway: ['Ball wegräumen', 'Put the ball away'],
     treat: ['Leckerli geben', 'Give a treat'],
     laser: ['Laserpointer', 'Laser pointer'],
     sleep: ['Schlafen legen', 'Take a nap'],
@@ -47,6 +51,7 @@
   let h = $state(0);
   // The animal goes on moving. The menu stays, so no entry slips away under the pointer.
   const anchor = untrack(() => at);
+  const withBall = untrack(() => ball);
   const spot = $derived(menuSpot(anchor, w, h, width, height));
   $effect(() => {
     rect = w > 0 ? { x: spot.x, y: spot.y, w, h } : undefined;
@@ -76,6 +81,7 @@
 >
   <p>{name}</p>
   {@render row(Volleyball, t('ball'), () => onact('ball'))}
+  {#if withBall}{@render row(CircleOff, t('putAway'), () => onact('putAway'))}{/if}
   {@render row(Cookie, t('treat'), () => onact('treat'))}
   {@render row(Crosshair, t('laser'), () => onact('laser'), laser)}
   <hr />

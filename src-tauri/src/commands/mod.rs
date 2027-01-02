@@ -84,6 +84,7 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         desktop::companion_carry,
         desktop::companion_do,
         desktop::companion_nap,
+        desktop::companion_front,
         desktop::dock_resize,
         desktop::focus_window,
         desktop::set_edit_mode,

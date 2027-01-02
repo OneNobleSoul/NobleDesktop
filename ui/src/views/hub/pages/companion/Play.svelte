@@ -1,5 +1,6 @@
 <script lang="ts">
   // The games from the menu of the animal, for everybody who looks for them here.
+  import CircleOff from '@lucide/svelte/icons/circle-off';
   import Cookie from '@lucide/svelte/icons/cookie';
   import Crosshair from '@lucide/svelte/icons/crosshair';
   import Moon from '@lucide/svelte/icons/moon';
@@ -15,9 +16,9 @@
   const t = translator({
     title: ['Spielen', 'Play'],
     lead: ['Geht auch direkt am Tier: Rechtsklick öffnet sein Menü. Den Ball kannst du mit der Maus werfen.', 'Also works on the animal itself: a right-click opens its menu. You can throw the ball with the mouse.'],
-    ball: ['Ball werfen', 'Throw the ball'], treat: ['Leckerli geben', 'Give a treat'], laser: ['Laserpointer', 'Laser pointer'], nap: ['Schlafen legen oder wecken', 'Take a nap or wake up'],
+    ball: ['Ball werfen', 'Throw the ball'], putAway: ['Ball wegräumen', 'Put the ball away'], treat: ['Leckerli geben', 'Give a treat'], laser: ['Laserpointer', 'Laser pointer'], nap: ['Schlafen legen oder wecken', 'Take a nap or wake up'],
   });
-  const games = [['ball', Volleyball], ['treat', Cookie], ['laser', Crosshair], ['nap', Moon]] as const;
+  const games = [['ball', Volleyball], ['putAway', CircleOff], ['treat', Cookie], ['laser', Crosshair], ['nap', Moon]] as const;
   const play = (act: CompanionAct) => attempt(() => call('companion_do', { act }));
 </script>
 

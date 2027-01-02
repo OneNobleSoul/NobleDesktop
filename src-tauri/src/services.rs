@@ -111,7 +111,7 @@ impl Pointer {
             .webview_windows()
             .into_iter()
             .filter(|(label, _)| {
-                ["desk-", "overlay-", "wallpaper-"].iter().any(|p| label.starts_with(p))
+                ["desk-", "den-", "overlay-", "wallpaper-"].iter().any(|p| label.starts_with(p))
                     || [windows::DOCK, ISLAND, windows::FLYOUT, windows::RECORDER].contains(&label.as_str())
             })
             .collect();
@@ -146,13 +146,13 @@ impl Pointer {
                 }
             }
             let near = x >= -64.0 && y >= -64.0 && x <= f64::from(area.w) / scale + 64.0 && y <= f64::from(area.h) / scale + 64.0;
-            let follows = label.starts_with("overlay-") || label.starts_with("wallpaper-");
+            let follows = companion::is_stage(&label) || label.starts_with("wallpaper-");
             let (x, y, tell) = if near {
                 self.away.remove(&label);
                 (x, y, tell)
             } else {
                 let is_due = self.away.get(&label).is_none_or(|at| at.elapsed() >= AWAY);
-                let tell = label.starts_with("overlay-") && is_due;
+                let tell = companion::is_stage(&label) && is_due;
                 if tell {
                     self.away.insert(label.clone(), Instant::now());
                 }
@@ -264,9 +264,10 @@ impl Desktop {
     fn step(&mut self, app: &AppHandle) -> Duration {
         let settings = app.state::<AppState>().settings();
         self.ticks = self.ticks.wrapping_add(1);
-        // A sleeping companion stays in its corner and needs no window edges.
+        // A sleeping companion stays in its corner and needs no window edges, and neither does one behind them.
         let roams = enabled(&settings, ModuleId::Companion)
             && settings.companion.climb
+            && !settings.companion.behind
             && settings.appearance.companion.behavior != CompanionBehavior::Sleep;
         if roams {
             self.platforms(app);
@@ -370,6 +371,13 @@ impl Desktop {
             if before != Some(paused) || again {
                 let _ = app.emit_to(label.as_str(), "visuals:paused", paused);
             }
+            if companion::is_stage(&label) {
+                let rests = if settings.companion.awake { covered || hidden } else { paused };
+                let before = lock(&state.runtime).resting.insert(label.clone(), rests);
+                if before != Some(rests) || again {
+                    let _ = app.emit_to(label.as_str(), "companion:rests", rests);
+                }
+            }
         }
         let in_game = settings.games.turbo && crate::games::running(app).is_some();
         let wanted = in_game || settings.turbo.auto_fullscreen && fullscreen.contains(&true);
@@ -400,14 +408,17 @@ impl Desktop {
             && app.webview_windows().iter().any(|(label, window)| {
                 let hwnd = handle(window);
                 (label.starts_with("wallpaper-") && !noble_win::desktop::is_attached(hwnd))
-                    || (label.starts_with("desk-") && !noble_win::desktop::is_desk_window(hwnd) && crate::discreet::guard(window).is_ok())
+                    || ((label.starts_with("desk-") || label.starts_with("den-"))
+                        && !noble_win::desktop::is_desk_window(hwnd)
+                        && crate::discreet::guard(window).is_ok())
             });
         // When Explorer ends it takes these windows along.
         let missing = cfg!(windows)
             && !lock(&app.state::<AppState>().runtime).hidden
-            && [(ModuleId::Wallpaper, "wallpaper-0"), (ModuleId::Widgets, "desk-0")]
+            && ([(ModuleId::Wallpaper, "wallpaper-0"), (ModuleId::Widgets, "desk-0")]
                 .into_iter()
-                .any(|(module, label)| enabled(settings, module) && app.get_webview_window(label).is_none());
+                .any(|(module, label)| enabled(settings, module) && app.get_webview_window(label).is_none())
+                || companion::is_lost(app, settings));
         // A new taskbar means that Explorer was restarted. It has forgotten the edge of the dock.
         let taskbar = noble_win::taskbar::id();
         let before = if taskbar == 0 {

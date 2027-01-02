@@ -265,7 +265,7 @@ export interface Commands {
   /** Areas of the calling window that accept the mouse. Everything else is click-through. */
   set_hit_regions: [{ regions: Rect[] }, void];
 
-  // Companion. Every monitor has an overlay, and one of them has the animal.
+  // Companion. Every monitor has an overlay, and a den if the animal lives behind the windows. One of them has the animal.
   companion_place: [None, CompanionPlace];
   /** It has walked off the screen of this overlay. False when it cannot go there and has to come back. */
   companion_go: [{ to: number; arrival: Arrival }, boolean];
@@ -274,6 +274,8 @@ export interface Commands {
   companion_do: [{ act: CompanionAct }, void];
   /** The user has put it to bed, or it was woken. */
   companion_nap: [{ on: boolean }, void];
+  /** Puts a den in front of all programs for a while. */
+  companion_front: [{ on: boolean }, void];
   /** Gives the keyboard to the calling desk window or the island. A click does not do that there. */
   focus_window: [None, void];
   /** Dock only: visible size, so the window and the reserved screen edge fit. */
@@ -351,6 +353,8 @@ export interface Events {
   'hotkeys:taken': string[];
   /** True when live visuals should stop (fullscreen app, battery, turbo, covered). Repeated every few seconds. */
   'visuals:paused': boolean;
+  /** The same for the companion, which may be awake while the rest stands still. */
+  'companion:rests': boolean;
   /** A monitor came, went or changed. Ask for `get_env` again. */
   monitors: null;
   /** The animal is on this monitor now. All overlays hear it. */

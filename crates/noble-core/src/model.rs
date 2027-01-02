@@ -547,6 +547,10 @@ pub struct CompanionSettings {
     pub everywhere: bool,
     /// It jumps onto windows. Otherwise it stays on the ground.
     pub climb: bool,
+    /// It lives on the desktop, and programs cover it.
+    pub behind: bool,
+    /// It goes on in turbo and on battery, and beside a fullscreen program on its monitor.
+    pub awake: bool,
     /// It puts on a hat on a few days of the year, unless it wears one already.
     pub seasonal: bool,
 }
@@ -556,6 +560,8 @@ impl Default for CompanionSettings {
             monitor: 0,
             everywhere: false,
             climb: true,
+            behind: false,
+            awake: false,
             seasonal: true,
         }
     }

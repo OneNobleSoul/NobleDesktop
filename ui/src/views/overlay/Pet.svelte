@@ -45,6 +45,7 @@
   const EVERYWHERE: Rect = { x: -100_000, y: -100_000, w: 200_000, h: 200_000 };
   const look = $derived(app.settings.appearance.companion);
   const habits = $derived(app.settings.companion);
+  const climbs = $derived(habits.climb && !habits.behind);
   const size = $derived(Math.round(BASE_SIZE * look.size));
   const screens = $derived(app.env.monitors);
   const others = $derived(screens.flatMap((s, i) => (i === monitor ? [] : [{ index: i, label: t('screen', { n: i + 1 }) + (s.name ? ` (${s.name})` : '') }])));
@@ -61,6 +62,8 @@
   let held = $state(false);
   let ballHeld = $state(false);
   let menuRect = $state.raw<Rect>();
+  /** What the menu was opened on. */
+  let clicked = $state.raw<Rect>();
   let ball = $state.raw<Rect>();
   const bed = $derived(pose === 'sleep' && look.bed !== 'none' ? look.bed : undefined);
   const lift = $derived(bed ? (bedLift(bed) / 200) * size : 0);
@@ -115,10 +118,14 @@
   });
   $effect(() => {
     // Window edges only arrive while it roams. Old ones would leave it standing in the air.
-    if (look.behavior !== 'sleep' && habits.climb) return;
+    if (look.behavior !== 'sleep' && climbs) return;
     brain.setPlatforms([]);
     if (untrack(() => paused)) brain.nap();
     untrack(show);
+    loop.kick();
+  });
+  $effect(() => {
+    brain.wakeful = habits.awake;
     loop.kick();
   });
   $effect(() => {
@@ -151,6 +158,9 @@
       return () => loop.stop();
     }
     menu = false;
+    // Nobody could take them away while it rests.
+    ballHeld = false;
+    play.clear();
     brain.nap();
     show();
   });
@@ -167,7 +177,7 @@
     void call('media_state').then((m) => brain.setMusic(m.playing), () => {});
     const offs = [
       on('platforms', (list) => {
-        if (!habits.climb) return;
+        if (!climbs) return;
         brain.setPlatforms(list);
         if (paused) brain.nap();
         show();
@@ -225,6 +235,8 @@
   }
   brain.onleft = () => void cross();
   brain.onnap = (on) => void call('companion_nap', { on }).catch(() => {});
+  // A new one is awake, also after a nap in another window.
+  brain.onnap(false);
   brain.onwander = () => {
     const pick = others[Math.floor(Math.random() * others.length)];
     if (pick) depart(pick.index, false);
@@ -312,8 +324,9 @@
 
   // Menu and games ----------------------------------------------------------------
 
-  function toggleMenu(e: MouseEvent): void {
+  function toggleMenu(e: MouseEvent, on: Rect | undefined): void {
     e.preventDefault();
+    clicked = on;
     menu = !menu;
     loop.kick();
   }
@@ -321,6 +334,12 @@
   function act(what: CompanionAct): void {
     menu = false;
     if (paused) return;
+    if (what === 'putAway') {
+      ballHeld = false;
+      touch(() => play.putAway());
+      show();
+      return;
+    }
     if (!sent) brain.stay();
     // Without motion nothing can be hunted, but it is glad about it.
     if (prefersReducedMotion.current && what !== 'nap') brain.pet(60);
@@ -346,12 +365,20 @@
   $effect(() => {
     brain.waiting = menu;
   });
+  /** Behind the windows its menu could not be read, and it would vanish from the hand. */
+  const front = $derived(habits.behind && (menu || held));
+  $effect(() => {
+    if (!front) return;
+    const bring = (on: boolean) => void call('companion_front', { on }).catch(() => {});
+    bring(true);
+    return () => bring(false);
+  });
   /** The window never hears a click beside the menu, so it closes once the mouse has gone away. */
   const MENU_MS = 900;
   const MENU_PX = 50;
   let away: ReturnType<typeof setTimeout> | undefined;
   function leaveMenu(px: number, py: number): void {
-    const near = [area, menuRect].some((r) => r && px > r.x - MENU_PX && py > r.y - MENU_PX && px < r.x + r.w + MENU_PX && py < r.y + r.h + MENU_PX);
+    const near = [area, ball, menuRect].some((r) => r && px > r.x - MENU_PX && py > r.y - MENU_PX && px < r.x + r.w + MENU_PX && py < r.y + r.h + MENU_PX);
     if (!menu || near) {
       clearTimeout(away);
       away = undefined;
@@ -396,7 +423,7 @@
   onpointercancel={release}
   onclick={(e) => touch(() => brain.pet(e.detail === 0 ? 60 : 25))}
   ondblclick={() => touch(() => brain.jumpForJoy())}
-  oncontextmenu={toggleMenu}
+  oncontextmenu={(e) => toggleMenu(e, area)}
 ></button>
 {#if ball}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -409,17 +436,18 @@
     onpointermove={moveBall}
     onpointerup={releaseBall}
     onpointercancel={releaseBall}
-    oncontextmenu={toggleMenu}
+    oncontextmenu={(e) => toggleMenu(e, ball)}
   ></div>
 {/if}
 <Floaters bind:this={floaters} />
 {#if menu}
   <CompanionMenu
-    at={area}
+    at={clicked ?? area}
     {width}
     {height}
     name={look.name}
     asleep={pose === 'sleep'}
+    ball={ball !== undefined}
     laser={hunting}
     monitors={others}
     onact={act}

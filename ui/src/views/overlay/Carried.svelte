@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The animal in the hand of the user while it is still at home on the monitor it comes from.
+  // The animal in the hand of the user while it is still at home on the monitor it comes from. Always in the
+  // overlay, because a monitor may have no den.
   import Companion from '$lib/companion/Companion.svelte';
   import { on } from '$lib/ipc';
   import { app } from '$lib/state/app.svelte';

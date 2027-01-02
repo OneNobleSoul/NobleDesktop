@@ -15,7 +15,7 @@
 
 <div class="overlay">
   {#if effects}<EffectLayer {paused} />{/if}
-  <CompanionLayer {monitor} {paused} />
+  <CompanionLayer {monitor} />
   <Toaster />
 </div>
 

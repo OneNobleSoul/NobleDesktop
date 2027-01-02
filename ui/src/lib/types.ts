@@ -69,7 +69,7 @@ export interface Wear { head: HeadWear; face: FaceWear; neck: NeckWear }
 export interface Arrival { side: 'left' | 'right' | 'hand'; x?: number; y?: number; vx?: number; vy?: number }
 export interface CompanionPlace { monitor: number; arrival: Arrival | null }
 /** Something the user can do with it. */
-export type CompanionAct = 'ball' | 'treat' | 'laser' | 'nap';
+export type CompanionAct = 'ball' | 'putAway' | 'treat' | 'laser' | 'nap';
 export interface Cursor { shape: CursorShape; color: string; size: number }
 export interface DockStyle { edge: DockEdge; iconSize: number; magnify: boolean; showClock: boolean }
 export interface WidgetInstance {
@@ -127,7 +127,7 @@ export interface Settings {
   /** The icons of Windows. The files stay where they are. */
   desktop: { hideIcons: boolean };
   /** Habits of the companion that stay the same with every look. */
-  companion: { monitor: number; everywhere: boolean; climb: boolean; seasonal: boolean };
+  companion: { monitor: number; everywhere: boolean; climb: boolean; behind: boolean; awake: boolean; seasonal: boolean };
   clipboard: { maxEntries: number; retentionDays: number; excludedApps: string[]; skipSecrets: boolean; captureImages: boolean };
   focus: { workMin: number; breakMin: number; longBreakMin: number; rounds: number; sprintMin: number; sprintBreakMin: number; deepMin: number; sound: boolean };
   guard: { keywords: string[]; processes: string[]; action: GuardAction; graceSec: number; onlyDuringFocus: boolean };

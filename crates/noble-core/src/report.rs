@@ -292,12 +292,17 @@ pub fn sections(settings: &Settings, numbers: &Numbers) -> Vec<(&'static str, Ve
                     id(&look.effects.kind)
                 ),
                 format!(
-                    "companion {} {}, screen {}{}{}, cursor {} {} px",
+                    "companion {} {}, screen {}{}{}{}, cursor {} {} px",
                     built_in(SKINS, &look.companion.skin),
                     id(&look.companion.behavior),
                     settings.companion.monitor + 1,
                     if settings.companion.everywhere { " and all others" } else { "" },
-                    if settings.companion.climb { "" } else { ", does not climb" },
+                    match (settings.companion.behind, settings.companion.climb) {
+                        (true, _) => ", behind the windows",
+                        (false, true) => "",
+                        (false, false) => ", does not climb",
+                    },
+                    if settings.companion.awake { ", always awake" } else { "" },
                     id(&look.cursor.shape),
                     look.cursor.size
                 ),

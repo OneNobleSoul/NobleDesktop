@@ -2,6 +2,7 @@
 import Archive from '@lucide/svelte/icons/archive';
 import Bug from '@lucide/svelte/icons/bug';
 import CalendarClock from '@lucide/svelte/icons/calendar-clock';
+import CircleOff from '@lucide/svelte/icons/circle-off';
 import ClipboardList from '@lucide/svelte/icons/clipboard-list';
 import Cookie from '@lucide/svelte/icons/cookie';
 import Crosshair from '@lucide/svelte/icons/crosshair';
@@ -63,6 +64,7 @@ const t = translator({
   media: ['Musik anhalten oder fortsetzen', 'Pause or resume music'],
   mediaNext: ['Nächster Titel', 'Next track'],
   ball: ['Ball für {name} werfen', 'Throw a ball for {name}'],
+  putAway: ['Ball wegräumen', 'Put the ball away'],
   treat: ['{name} ein Leckerli geben', 'Give {name} a treat'],
   laser: ['Laserpointer für {name}', 'Laser pointer for {name}'],
   nap: ['{name} schlafen legen oder wecken', 'Put {name} to bed or wake it up'],
@@ -159,7 +161,7 @@ export function actions({ focus, turbo, looks, discreet, workspaces, appointment
       action('media-toggle', t('media'), Play, () => call('media_control', { action: 'playPause' }), { keywords: 'play pause spotify song' }),
       action('media-next', t('mediaNext'), SkipForward, () => call('media_control', { action: 'next' }), { keywords: 'song skip lied music musik' }),
     ] : []),
-    ...(enabled('companion') ? ([['ball', Volleyball, 'wolle spielen yarn play'], ['treat', Cookie, 'füttern feed'], ['laser', Crosshair, 'spielen play'], ['nap', Moon, 'schlaf sleep nap']] as const).map(([act, glyph, keywords]) =>
+    ...(enabled('companion') ? ([['ball', Volleyball, 'wolle spielen yarn play'], ['putAway', CircleOff, 'wolle entfernen aufräumen yarn remove tidy'], ['treat', Cookie, 'füttern feed'], ['laser', Crosshair, 'spielen play'], ['nap', Moon, 'schlaf sleep nap']] as const).map(([act, glyph, keywords]) =>
       action(`companion-${act}`, t(act, { name: settings.appearance.companion.name }), glyph, () => call('companion_do', { act }), { keywords: `katze tier begleiter cat pet companion ${keywords}` })) : []),
     ...(enabled('messages') ? settings.messages.filter((m) => m.enabled).map((m) => action(`message-${m.id}`, t('message', { name: m.name }), MessageCircle, () => call('messages_open', { id: m.id }), { keywords: 'nachrichten chat messages' })) : []),
     // The page asks GitHub and shows the report. Only the hub may do either.

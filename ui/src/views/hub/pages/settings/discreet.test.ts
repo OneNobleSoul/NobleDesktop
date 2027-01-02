@@ -47,6 +47,7 @@ afterEach(async () => {
 
 it('names every kind of window once', () => {
   expect(windowNames(['desk-1', 'desk-2', 'overlay-0', 'message-own-3', 'hub'])).toBe('Widgets, Companion and effects, Messages, this window');
+  expect(windowNames(['den-0', 'den-1'])).toBe('Companion');
   expect(windowNames(['something-new'])).toBe('');
 });
 

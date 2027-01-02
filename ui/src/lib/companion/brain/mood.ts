@@ -8,6 +8,8 @@ export interface Mood {
   /** Nobody has touched mouse or keyboard for a while. */
   alone: boolean;
   night: boolean;
+  /** It never sleeps on its own. */
+  wakeful: boolean;
   /** Seconds since the last sleep. */
   awake: number;
   /** A window is in reach. */
@@ -18,7 +20,9 @@ export interface Mood {
 
 const WISHES: readonly Wish[] = ['walk', 'run', 'climb', 'travel', 'sit', 'loaf', 'groom', 'scratch', 'roll', 'stretch', 'alert', 'sleep'];
 
-export function weight(wish: Wish, m: Mood): number {
+export function weight(wish: Wish, mood: Mood): number {
+  if (mood.wakeful && wish === 'sleep') return 0;
+  const m = mood.wakeful ? { ...mood, alone: false, night: false } : mood;
   if (m.alone) return wish === 'sleep' ? 5 : wish === 'loaf' ? 2 : 0;
   if (m.calm) return { walk: 0.25, run: 0, climb: 0, travel: 0, sit: 1.5, loaf: 4, groom: 0.7, scratch: 0.3, roll: 0, stretch: 0.2, alert: 0, sleep: 2.5 }[wish];
   const tired = Math.min(1, m.awake / 900);

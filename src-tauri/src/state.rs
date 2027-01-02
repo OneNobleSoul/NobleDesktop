@@ -163,6 +163,8 @@ pub struct Runtime {
     pub immersed: Vec<bool>,
     /// Windows that were told to stand still, or not to, by label.
     pub paused: HashMap<String, bool>,
+    /// The same for the companion in these windows, which may be awake while the rest stands still.
+    pub resting: HashMap<String, bool>,
     pub companion: crate::companion::Whereabouts,
     /// The game that runs.
     pub game: Option<crate::games::Running>,

@@ -84,6 +84,16 @@ public static class Win {
     }, IntPtr.Zero);
     return list;
   }
+  // Our own windows that lie behind this window of another program, from front to back.
+  public static List<int[]> Behind(uint pid, long other) {
+    var list = new List<int[]>(); bool passed = false;
+    EnumWindows((h, _) => {
+      if (h.ToInt64() == other) passed = true;
+      else if (passed && Owns(h, pid) && IsWindowVisible(h)) list.Add(Place(h.ToInt64()));
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
   // The dock: topmost like the island and the companion, but flat and in the lower half.
   public static int[] Dock(uint pid) {
     int[] dock = null;
@@ -193,6 +203,14 @@ function Test-DockOnTop {
   Start-Sleep 1
   Say "  $([Win]::Under($x, $y))"
   [Win]::Above($app.Id, $x, $y)
+}
+# The den of the companion fills the screen, the desk with the widgets ends at a dock that reserves its edge.
+function Test-Den([long] $other) {
+  $full = "$($screen.Width)x$($screen.Height)"
+  $behind = @([Win]::Behind((App).Id, $other) | ForEach-Object { '{0}x{1}' -f ($_[2] - $_[0]), ($_[3] - $_[1]) })
+  Say "  behind it $behind"
+  $desk = $behind.IndexOf(($behind | Where-Object { $_ -like "$($screen.Width)x*" -and $_ -ne $full } | Select-Object -First 1))
+  $behind.IndexOf($full) -ge 0 -and $desk -gt $behind.IndexOf($full)
 }
 
 # The end of every run, whether it got through or not.
@@ -365,16 +383,26 @@ Check 'the dock comes back after it' ($null -ne [Win]::Dock((App).Id))
 
 # The window stays open meanwhile and has to follow.
 $other = Open-Other $false
-ChangeSettings { param($s) $s.dock.reserve = $true; $s.desktop.hideIcons = $true }
+ChangeSettings { param($s) $s.dock.reserve = $true; $s.desktop.hideIcons = $true; $s.companion.behind = $true }
 $place = [Win]::Place($other.Window)
 Say "  maximized $place"
 Shot '7-reserved'
 Check 'a maximized window ends at the dock' ($place[3] -gt $screen.Height - 120 -and $place[3] -lt $screen.Height - 50)
 Check 'the dock takes clicks in its own strip' (Test-DockOnTop)
+Check 'the companion lives behind the programs and in front of the widgets' (Test-Den $other.Window)
+# Its window is made anew while the other one stays open.
+[System.Windows.Forms.SendKeys]::SendWait('^%h')
+Start-Sleep 4
+Check 'everything can be hidden' (-not (Test-Den $other.Window))
+[System.Windows.Forms.SendKeys]::SendWait('^%h')
+Start-Sleep 8
+Shot '7-den-again'
+Check 'the companion comes back behind the programs' (Test-Den $other.Window)
 Close-Other $other
 
 $shell.MinimizeAll()
 Start-Sleep 2
+Shot '7-den'
 Check 'the icons are hidden' (-not [Win]::IconsVisible())
 Check 'the desktop itself is not' ([Win]::DesktopVisible())
 Say "  $([Win]::Under(4, 420))"

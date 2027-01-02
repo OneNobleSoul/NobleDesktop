@@ -215,10 +215,48 @@ describe('reactions', () => {
     expect(b.y).toBe(GROUND);
     expect(b.moving).toBe(false);
   });
+
+  it('takes a nap on the screen when everything pauses on its way in', () => {
+    const b = create();
+    b.enter('left');
+    run(b, 0.5);
+    expect(b.x).toBeLessThan(0);
+    b.nap();
+    expect(b.x).toBeGreaterThan(30);
+  });
+
+  it('never falls asleep by itself when it has to stay awake', () => {
+    const b = create();
+    b.setHour(23);
+    b.setPointer(-1, -1, 400_000);
+    run(b, 60, undefined, 0.05);
+    expect(b.pose).toBe('sleep');
+    b.wakeful = true;
+    run(b, 4, undefined, 0.05);
+    let walked = 0;
+    let before = b.x;
+    run(b, 1800, () => {
+      expect(b.pose).not.toBe('sleep');
+      walked += Math.abs(b.x - before);
+      before = b.x;
+    }, 0.05);
+    expect(walked).toBeGreaterThan(5000);
+    // A nap the user wants is something else.
+    b.doze();
+    run(b, 900, undefined, 0.05);
+    expect(b.pose).toBe('sleep');
+  });
+
+  it('keeps its bed at home also when it has to stay awake', () => {
+    const b = create('sleep');
+    b.wakeful = true;
+    run(b, 300, undefined, 0.1);
+    expect(b.pose).toBe('sleep');
+  });
 });
 
 describe('mood', () => {
-  const day: Mood = { calm: false, alone: false, night: false, awake: 0, windows: true, abroad: false };
+  const day: Mood = { calm: false, alone: false, night: false, wakeful: false, awake: 0, windows: true, abroad: false };
   it('sleeps more at night and while nobody is there', () => {
     expect(weight('sleep', { ...day, night: true })).toBeGreaterThan(weight('sleep', { ...day, awake: 900 }));
     expect(weight('run', { ...day, alone: true })).toBe(0);

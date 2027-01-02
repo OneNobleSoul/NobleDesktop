@@ -127,6 +127,32 @@ pub fn focus_desk(app: &AppHandle, label: &str) {
     });
 }
 
+/// Brings the companion that lives behind the programs in front of them, or sends it back.
+pub fn raise_den(app: &AppHandle, label: &str, on: bool) {
+    let Some(index) = monitor_index(label).filter(|_| label.starts_with("den-")) else {
+        return;
+    };
+    worker::queue(app, move |app| {
+        let monitors = monitors(app);
+        let Some(monitor) = monitors.get(index) else { return };
+        // The widgets go below it again.
+        for label in [format!("den-{index}"), format!("desk-{index}")] {
+            let Some(window) = app.get_webview_window(&label) else { continue };
+            let result = if on {
+                noble_win::desktop::bring_forward(handle(&window)).map_err(Into::into)
+            } else {
+                place(&window, monitor)
+            };
+            if let Err(error) = result {
+                log!("raise {label}: {error}");
+            }
+            if on {
+                break;
+            }
+        }
+    });
+}
+
 /// Lets the user type into the island.
 pub fn focus_island(app: &AppHandle) {
     worker::queue(app, |app| {
@@ -166,6 +192,9 @@ fn wanted(settings: &Settings, monitors: usize, hidden: bool) -> BTreeSet<String
         if enabled(settings, ModuleId::Effects) || companion::needs_overlay(settings, index, monitors) {
             labels.insert(format!("overlay-{index}"));
         }
+        if companion::needs_den(settings, index, monitors) {
+            labels.insert(format!("den-{index}"));
+        }
     }
     for (module, label) in [(ModuleId::Dock, DOCK), (ModuleId::Island, ISLAND)] {
         if enabled(settings, module) && monitors > 0 {
@@ -176,7 +205,10 @@ fn wanted(settings: &Settings, monitors: usize, hidden: bool) -> BTreeSet<String
 }
 
 fn is_layer(label: &str) -> bool {
-    [DOCK, ISLAND].contains(&label) || ["wallpaper-", "desk-", "overlay-"].iter().any(|prefix| label.starts_with(prefix))
+    [DOCK, ISLAND].contains(&label)
+        || ["wallpaper-", "desk-", "den-", "overlay-"]
+            .iter()
+            .any(|prefix| label.starts_with(prefix))
 }
 
 pub fn monitor_index(label: &str) -> Option<usize> {
@@ -207,10 +239,11 @@ pub fn reconcile(app: &AppHandle) {
         let hidden = lock(&state.runtime).hidden;
         let monitors = monitors(app);
         let mut wanted = wanted(&settings, monitors.len(), hidden);
-        // The companion keeps its overlay until it has walked off the screen.
+        // The companion keeps its windows until it has walked off the screen.
         let visits = companion::monitor(app);
         if !hidden && enabled(&settings, ModuleId::Companion) && visits < monitors.len() {
             wanted.insert(format!("overlay-{visits}"));
+            wanted.insert(companion::stage(&settings, visits));
         }
         for (label, window) in app.webview_windows() {
             if !is_layer(&label) {
@@ -232,7 +265,8 @@ pub fn reconcile(app: &AppHandle) {
                 lock(&state.hits).remove(&label);
             }
         }
-        // The desk is placed relative to the wallpaper, so that one has to exist first.
+        // The desk is placed relative to the wallpaper, so that one has to exist first. Each desk goes below
+        // what is there, so `den-0` comes before `desk-0` and the animal walks in front of the widgets.
         let (first, rest): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|label| label.starts_with("wallpaper-"));
         for label in first.into_iter().chain(rest) {
             let monitor = monitor_index(&label).and_then(|i| monitors.get(i)).or(monitors.first());
@@ -345,6 +379,7 @@ fn create_layer(app: &AppHandle, label: &str, monitor: &Monitor) -> Result<()> {
             .background_color(NIGHT)
             .focusable(false)
             .build()?,
+        "den" => bare(app, label, &query).focusable(false).build()?,
         "overlay" => bare(app, label, &query).focusable(false).always_on_top(true).build()?,
         _ => bare(app, label, &query).always_on_top(true).inner_size(400.0, 80.0).build()?,
     };
@@ -353,7 +388,9 @@ fn create_layer(app: &AppHandle, label: &str, monitor: &Monitor) -> Result<()> {
         mute(&window);
     }
     place(&window, monitor)?;
-    if gives_way(&window) {
+    // Windows shows a window of the desktop with its place. To show it once more would raise it above the programs.
+    let is_shown = cfg!(windows) && ["desk", "den"].contains(&view);
+    if is_shown || gives_way(&window) {
         return Ok(());
     }
     set_visible(&window, true)
@@ -419,6 +456,8 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
             noble_win::desktop::attach_wallpaper(hwnd, &monitor.bounds())?;
         } else if label.starts_with("desk-") {
             noble_win::desktop::make_desk_window(hwnd, &monitor.work_area())?;
+        } else if label.starts_with("den-") {
+            noble_win::desktop::make_desk_window(hwnd, &monitor.bounds())?;
         } else if label.starts_with("overlay-") {
             noble_win::desktop::make_overlay_window(hwnd, &monitor.bounds(), show)?;
         } else if label == ISLAND {
@@ -683,6 +722,11 @@ mod tests {
         assert_eq!(all.len(), 8);
         assert!(!wanted(&settings, 0, false).contains(ISLAND), "no monitor, no island");
         assert!(wanted(&settings, 2, true).is_empty());
+        settings.companion.behind = true;
+        let behind: Vec<_> = wanted(&settings, 2, false).difference(&all).cloned().collect();
+        assert_eq!(behind, ["den-0"]);
+        assert!(behind[0].as_str() < "desk-0", "`reconcile` places it first");
+        settings.companion.behind = false;
         settings.modules.insert(ModuleId::Effects, false);
         let less = wanted(&settings, 2, false);
         assert!(less.contains("overlay-0"), "the companion still needs the first overlay");
@@ -784,7 +828,14 @@ mod tests {
     fn labels_carry_the_monitor() {
         assert_eq!(monitor_index("desk-3"), Some(3));
         assert_eq!(monitor_index("dock"), None);
-        assert!(is_layer("overlay-0") && is_layer("dock") && is_layer("island") && !is_layer("hub") && !is_layer("message-whatsapp"));
+        assert!(
+            is_layer("overlay-0")
+                && is_layer("den-0")
+                && is_layer("dock")
+                && is_layer("island")
+                && !is_layer("hub")
+                && !is_layer("message-whatsapp")
+        );
         assert!(has_frame("hub") && has_frame("web") && has_frame("message-whatsapp"));
         assert!(!has_frame("flyout") && !has_frame("recorder") && !has_frame("desk-0"));
     }
