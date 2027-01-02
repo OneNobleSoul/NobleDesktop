@@ -24,22 +24,26 @@ passende Mauszeiger, dazu Werkzeuge für den Alltag. Lokal, ohne Konto, ohne Tel
   Fenstern, Spielen und im Akkubetrieb.
 - **Widgets** für Zeit, Wetter, Aufgaben, Gewohnheiten, Medien, System und mehr. Eigene baust du aus
   HTML, CSS und JavaScript.
-- **Dock**, das die Taskleiste ersetzen kann, mit Schnelleinstellungen für WLAN, Ton und Helligkeit.
+- **Dock**, das die Taskleiste ersetzen kann, auf Wunsch auf jedem Bildschirm, mit
+  Schnelleinstellungen für WLAN, Ton und Helligkeit.
 - **Insel** am oberen Bildschirmrand: Musik, Songtext, Anrufe, Termine, Nachrichten und Timer.
 - **Arbeitsbereiche**, die mit einem Klick Programme öffnen und ihre Fenster anordnen.
 - **Notizen und Kalender:** die Woche planen, Termine aus Google, Outlook, iCloud oder Nextcloud
   daneben sehen und Videotreffen mit einem Klick beitreten.
 - **Pinnwand** zum Bildersammeln und Zeichnen, mit Freistellen auf dem eigenen PC.
 - **Begleiter:** Katzen, Füchse, Shiba, Kaninchen und Roter Panda laufen über deine Fenster und von
-  Bildschirm zu Bildschirm, spielen Ball und tragen Hüte.
-- **Spiele:** Spielzeit und Pausen, dazu Fadenkreuze, Empfindlichkeits-Rechner und Agenten-Würfel für
+  Bildschirm zu Bildschirm, spielen Ball und tragen Hüte, auf Wunsch zu zweit. Fokus und Gewohnheiten
+  bringen Leckerli und damit neue Hüte und Spielsachen.
+- **Spiele:** Spielzeit und Pausen, Profile mit eigenem Look und leiseren Programmen je Spiel, eine
+  Ansicht für den zweiten Bildschirm, dazu Fadenkreuze, Empfindlichkeits-Rechner und Agenten-Würfel für
   VALORANT.
 - **Fokus:** Timer, Sprints für ADHS, Ablenkungsschutz und Webseiten-Blocker.
 - **Diskret-Modus**, der die Fenster von NobleDesktop aus Aufnahmen und geteilten Bildschirmen
   heraushält. Ein paar Dinge [bleiben sichtbar](docs/wiki/Diskret-Modus.md).
-- **Werkzeuge:** Dateisuche, Text vom Bildschirm kopieren, verschlüsselter Zwischenablage-Verlauf,
-  Dateiablage, Lautstärke je Programm, Bildschirmaufnahme, Downloads mit yt-dlp, Aufräumen,
-  Speicherplatz, Deinstallieren, Nachtlicht und Turbo-Modus.
+- **Werkzeuge:** Dateisuche, Bildschirmfotos mit Pfeilen und Schwärzen, Text vom Bildschirm kopieren,
+  Textbausteine mit Platzhaltern, verschlüsselter Zwischenablage-Verlauf, Dateiablage, Lautstärke je
+  Programm, Bildschirmaufnahme, Downloads mit yt-dlp, Aufräumen, Speicherplatz, Deinstallieren,
+  Nachtlicht und Turbo-Modus.
 - **Sicherung** aller Einstellungen und Inhalte in einer Datei, zum Aufheben oder für einen neuen PC.
 
 Was du nicht brauchst, schaltest du unter **Einstellungen > Funktionen** aus.

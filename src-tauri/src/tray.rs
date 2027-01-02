@@ -173,6 +173,7 @@ fn menu(app: &AppHandle) -> Result<Menu<tauri::Wry>> {
         .item(&turbo)
         .text("edit", t("Widgets anordnen", "Arrange widgets"))
         .text("record", t("Bildschirm aufnehmen", "Record the screen"))
+        .text("screenshot", t("Bildschirmfoto machen", "Take a screenshot"))
         .text("screenText", t("Text vom Bildschirm kopieren", "Copy text from the screen"))
         .separator()
         .item(&discreet)
@@ -210,6 +211,7 @@ fn clicked(app: &AppHandle, id: &str) {
         }
         "edit" => set_edit_mode(app, true),
         "record" => windows::open_recorder(app),
+        "screenshot" => actions::take_screenshot(app),
         "screenText" => actions::copy_text(app),
         "discreet" => {
             actions::toggle_discreet(app);

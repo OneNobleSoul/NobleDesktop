@@ -1,6 +1,6 @@
 //! Other processes: their names, starting them, and asking them to close.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Programs the desktop or the session depends on. They are never asked to close.
@@ -48,10 +48,15 @@ pub fn close_politely(names: &[String]) -> usize {
     imp::close_politely(&names)
 }
 
-/// File names of all running programs in lower case. Reads only the list of Windows and opens none of them,
-/// so a program with a protection against cheats has nothing to object to.
+/// File names of all running programs in lower case, see [`by_id`].
 pub fn running() -> HashSet<String> {
-    imp::running()
+    by_id().into_values().collect()
+}
+
+/// The same by process id. Reads only the list of Windows and opens none of them, so a program with a
+/// protection against cheats has nothing to object to.
+pub fn by_id() -> HashMap<u32, String> {
+    imp::by_id()
 }
 
 /// Full path of a running program. `None` when it is gone or protected.
@@ -166,12 +171,7 @@ mod imp {
         asked.len()
     }
 
-    pub fn running() -> HashSet<String> {
-        by_id().into_values().collect()
-    }
-
-    /// Lower case file names by process id, from the list of Windows. Opens none of them.
-    fn by_id() -> HashMap<u32, String> {
+    pub fn by_id() -> HashMap<u32, String> {
         let mut names = HashMap::new();
         // SAFETY: the handle is closed by the guard, the entry carries its size and outlives the calls.
         unsafe {
@@ -431,11 +431,11 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use std::collections::HashSet;
+    use std::collections::HashMap;
     use std::path::{Path, PathBuf};
 
-    pub fn running() -> HashSet<String> {
-        HashSet::new()
+    pub fn by_id() -> HashMap<u32, String> {
+        HashMap::new()
     }
 
     pub fn close_politely(_names: &[String]) -> usize {
@@ -476,6 +476,7 @@ mod tests {
         let own = own.file_name().unwrap().to_str().unwrap().to_lowercase();
         let running = running();
         assert!(running.contains(&own), "{own} in {running:?}");
+        assert_eq!(by_id().get(&std::process::id()), Some(&own));
     }
 
     #[test]

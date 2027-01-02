@@ -4,7 +4,7 @@
   import { call } from '../../ipc';
   import { app, enabled } from '../../state/app.svelte';
   import { translator } from '../../state/i18n.svelte';
-  import { isPreview } from '../context';
+  import { isPreview, isQuiet } from '../context';
   import { useUnread } from '../data/sources';
   import Hint from '../parts/Hint.svelte';
   import ModuleGate from '../parts/ModuleGate.svelte';
@@ -22,6 +22,7 @@
   });
   const live = useUnread(() => enabled('messages'));
   const preview = isPreview();
+  const quiet = isQuiet();
   const services = $derived(
     preview
       ? live.value
@@ -30,25 +31,31 @@
   const badge = (n: number): string => (n > 99 ? '99+' : String(n));
 </script>
 
+{#snippet service({ name, count }: { name: string; count: number })}
+  <span class="count">{count ? badge(count) : ''}<MessageCircle aria-hidden="true" /></span>
+  <span class="name"><b>{name}</b><small>{count ? t('unread', { n: count }) : t(live.status === 'error' ? 'unknown' : 'quiet')}</small></span>
+{/snippet}
+
 <ModuleGate module="messages" icon={MessageCircle} off={t('off')}>
   {#if services.length}
     <div class="messages">
       {#each services as s (s.id)}
-        <button type="button" class={{ unread: s.count > 0 }} aria-label={t('open', { name: s.name, n: s.count })} onclick={() => attempt(() => call('messages_open', { id: s.id }))}>
-          <span class="count">{s.count ? badge(s.count) : ''}<MessageCircle aria-hidden="true" /></span>
-          <span class="name"><b>{s.name}</b><small>{s.count ? t('unread', { n: s.count }) : t(live.status === 'error' ? 'unknown' : 'quiet')}</small></span>
-        </button>
+        {#if quiet}
+          <div class={['row', { unread: s.count > 0 }]}>{@render service(s)}</div>
+        {:else}
+          <button type="button" class={['row', { unread: s.count > 0 }]} aria-label={t('open', { name: s.name, n: s.count })} onclick={() => attempt(() => call('messages_open', { id: s.id }))}>{@render service(s)}</button>
+        {/if}
       {/each}
     </div>
   {:else}
-    <div class="empty"><Hint icon={MessageCircle} text={t('none')} action={{ label: t('setup'), run: () => void attempt(() => call('open_hub', { page: 'capture', tab: 'messages' })) }} /></div>
+    <div class="empty"><Hint icon={MessageCircle} text={t('none')} action={quiet ? undefined : { label: t('setup'), run: () => void attempt(() => call('open_hub', { page: 'capture', tab: 'messages' })) }} /></div>
   {/if}
 </ModuleGate>
 
 <style>
   .empty { position: absolute; inset: 0; display: flex; padding: var(--pad); }
   .messages { position: absolute; inset: 0; display: grid; grid-auto-rows: minmax(44px, 1fr); align-content: stretch; padding: calc(var(--pad) * 0.55); overflow-y: auto; }
-  button { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 2px calc(var(--pad) * 0.5); border: 0; border-radius: calc(var(--radius) * 0.6); background: none; text-align: left; }
+  .row { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 2px calc(var(--pad) * 0.5); border: 0; border-radius: calc(var(--radius) * 0.6); background: none; text-align: left; }
   button:hover { background: var(--hover); }
   .count { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; font: 700 17px/1 var(--font-display); font-variant-numeric: tabular-nums; color: var(--muted); }
   .count :global(svg) { position: absolute; inset: 0; width: 100%; height: 100%; stroke-width: 1.4; opacity: 0.6; }
@@ -61,7 +68,7 @@
   .unread small { color: var(--accent); }
   @container (max-width: 160px) {
     .messages { grid-auto-flow: row; }
-    button { justify-content: center; }
+    .row { justify-content: center; }
     .name { display: none; }
   }
 </style>

@@ -4,6 +4,7 @@
 //! Free texts keep their outer spaces. The UI saves while the user types, trimming would swallow
 //! the space in the middle of a name.
 
+use crate::games;
 use crate::model::*;
 use crate::schedule::{format_hhmm, parse_hhmm};
 use crate::workspaces;
@@ -34,6 +35,14 @@ const MAX_BREAK_MIN: u32 = 600;
 const MAX_CROSSHAIRS: usize = 60;
 /// Characters in the code of a crosshair. The longest the game writes have about 300.
 const MAX_CROSSHAIR: usize = 1000;
+/// What the name of a file cannot hold.
+const NOT_IN_NAMES: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+const MAX_PROFILES: usize = 50;
+const MAX_VOLUMES: usize = 12;
+/// The sounds of Windows in a list of volumes.
+const SYSTEM_SOUNDS: &str = "system";
+/// Shows the pages of many programs, this one included. They would all change together.
+const WEB_VIEW: &str = "msedgewebview2.exe";
 const WIDGET_SIZE: RangeInclusive<f32> = 40.0..=4000.0;
 
 /// Clamps and repairs everything in the settings. Running it twice changes nothing more.
@@ -49,7 +58,7 @@ pub fn sanitize_settings(settings: &mut Settings) {
     sanitize_appearance(&mut settings.appearance);
     sanitize_auto_look(&mut settings.auto_look);
     sanitize_performance(&mut settings.performance);
-    sanitize_pinned(&mut settings.dock.pinned);
+    sanitize_dock(&mut settings.dock);
     sanitize_clipboard(&mut settings.clipboard);
     sanitize_focus(&mut settings.focus);
     sanitize_guard(&mut settings.guard);
@@ -62,25 +71,20 @@ pub fn sanitize_settings(settings: &mut Settings) {
     settings.recorder.fps = settings.recorder.fps.clamp(10, 120);
     clear_relative_path(&mut settings.recorder.folder);
     clear_relative_path(&mut settings.downloads.folder);
+    clear_relative_path(&mut settings.screenshot.folder);
     settings.files.folders.retain(|folder| is_absolute_path(folder));
     settings.files.folders.truncate(MAX_FOLDERS);
     sanitize_language(&mut settings.screen_text.language);
     settings.companion.monitor = settings.companion.monitor.min(MAX_MONITOR);
+    sanitize_second(&mut settings.companion.second);
     settings.calendar.remind_min = settings.calendar.remind_min.min(MAX_REMIND_MIN);
     sanitize_games(&mut settings.games);
 }
 
 fn sanitize_games(games: &mut GamesSettings) {
     let defaults = GamesSettings::default();
-    for program in &mut games.extra {
-        *program = program.trim().to_lowercase();
-        if !program.is_empty() && !program.ends_with(".exe") {
-            program.push_str(".exe");
-        }
-    }
-    games
-        .extra
-        .retain(|program| !program.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']));
+    games.extra.iter_mut().for_each(as_program);
+    games.extra.retain(|program| !program.contains(NOT_IN_NAMES));
     clean_list(&mut games.extra, MAX_LIST, MAX_FILE_NAME);
     clean_list(&mut games.skip, MAX_LIST, MAX_ID);
     clean_list(&mut games.agents_skip, MAX_LIST, MAX_NAME);
@@ -101,6 +105,57 @@ fn sanitize_games(games: &mut GamesSettings) {
         crosshair.id = unique_id(&mut used, &crosshair.id, "crosshair");
         clean_text(&mut crosshair.name, MAX_NAME);
     }
+    sanitize_profiles(&mut games.profiles, &games.extra);
+    games.beside.monitor = games.beside.monitor.min(MAX_MONITOR);
+    let mut shown = HashSet::new();
+    games.beside.tiles.retain(|tile| shown.insert(*tile));
+    if games.beside.tiles.is_empty() {
+        games.beside.tiles = defaults.beside.tiles;
+    }
+}
+
+/// Profiles of games that are no longer in the list stay, the game may come back. A game itself never
+/// gets a volume.
+fn sanitize_profiles(profiles: &mut Vec<GameProfile>, extra: &[String]) {
+    let mut named = HashSet::new();
+    profiles.retain_mut(|profile| {
+        profile.game = profile.game.trim().to_lowercase();
+        is_file_name(&profile.game) && named.insert(profile.game.clone())
+    });
+    profiles.truncate(MAX_PROFILES);
+    for profile in profiles {
+        if !is_look_id(&profile.look_id) {
+            profile.look_id.clear();
+        }
+        let mut changed = HashSet::new();
+        profile.volumes.retain_mut(|volume| {
+            if volume.program.trim().eq_ignore_ascii_case(SYSTEM_SOUNDS) {
+                volume.program = SYSTEM_SOUNDS.to_owned();
+            } else {
+                as_program(&mut volume.program);
+            }
+            volume.volume = volume.volume.min(100);
+            let program = &volume.program;
+            is_file_name(program)
+                && program != WEB_VIEW
+                && !games::is_known(program)
+                && !extra.contains(program)
+                && changed.insert(program.clone())
+        });
+        profile.volumes.truncate(MAX_VOLUMES);
+    }
+}
+
+/// The form programs have in the list of running ones: lower case with `.exe`.
+fn as_program(program: &mut String) {
+    *program = program.trim().to_lowercase();
+    if !program.is_empty() && !program.ends_with(".exe") {
+        program.push_str(".exe");
+    }
+}
+
+fn is_file_name(name: &str) -> bool {
+    (1..=MAX_FILE_NAME).contains(&name.chars().count()) && !name.contains(NOT_IN_NAMES) && !name.chars().any(char::is_control)
 }
 
 /// The part a look controls. Also used for look files from other people.
@@ -118,11 +173,7 @@ pub fn sanitize_appearance(appearance: &mut Appearance) {
     clamp(&mut effects.intensity, 0.0..=1.0, effect_defaults.intensity);
     clamp(&mut effects.wind, -1.0..=1.0, effect_defaults.wind);
 
-    let companion = &mut appearance.companion;
-    let companion_defaults = Companion::default();
-    clean_text(&mut companion.name, 40);
-    keep_id(&mut companion.skin, &companion_defaults.skin);
-    clamp(&mut companion.size, 0.5..=2.5, companion_defaults.size);
+    sanitize_companion(&mut appearance.companion, &Companion::default());
 
     let cursor = &mut appearance.cursor;
     fix_color(&mut cursor.color, &Cursor::default().color);
@@ -130,6 +181,17 @@ pub fn sanitize_appearance(appearance: &mut Appearance) {
 
     appearance.dock.icon_size = appearance.dock.icon_size.clamp(28, 80);
     sanitize_widgets(&mut appearance.widgets);
+}
+
+fn sanitize_companion(companion: &mut Companion, defaults: &Companion) {
+    clean_text(&mut companion.name, 40);
+    keep_id(&mut companion.skin, &defaults.skin);
+    clamp(&mut companion.size, 0.5..=2.5, defaults.size);
+}
+
+fn sanitize_second(second: &mut SecondCompanion) {
+    second.monitor = second.monitor.min(MAX_MONITOR);
+    sanitize_companion(&mut second.look, &SecondCompanion::default().look);
 }
 
 fn sanitize_wallpaper(wallpaper: &mut Wallpaper) {
@@ -205,6 +267,16 @@ fn is_weekday(day: &u8) -> bool {
 fn sanitize_performance(performance: &mut Performance) {
     performance.wallpaper_fps = performance.wallpaper_fps.clamp(10, 120);
     clamp(&mut performance.render_scale, 0.25..=1.0, Performance::default().render_scale);
+}
+
+fn sanitize_dock(dock: &mut DockSettings) {
+    sanitize_pinned(&mut dock.pinned);
+    dock.monitors.retain(|monitor| *monitor <= MAX_MONITOR);
+    dock.monitors.sort_unstable();
+    dock.monitors.dedup();
+    if dock.monitors.is_empty() {
+        dock.monitors = DockSettings::default().monitors;
+    }
 }
 
 fn sanitize_pinned(pinned: &mut Vec<PinnedApp>) {
@@ -840,11 +912,109 @@ mod tests {
             s.appearance.wallpaper.scene = "aurora'); drop".into();
             s.appearance.companion.skin = String::new();
             s.recorder.folder = "Videos".into();
+            s.screenshot.folder = r"..\Pictures".into();
             s.active_look = Some("../../evil".into());
         });
         assert_eq!(s, Settings::default());
         let kept = sanitized(|s| s.recorder.folder = r"D:\Videos".into());
         assert_eq!(kept.recorder.folder, r"D:\Videos");
+        let kept = sanitized(|s| s.screenshot.folder = r"D:\Bilder".into());
+        assert_eq!(kept.screenshot.folder, r"D:\Bilder");
+    }
+
+    #[test]
+    fn a_dock_is_always_on_some_monitor() {
+        let monitors = |list: &[u32]| sanitized(|s| s.dock.monitors = list.to_vec()).dock.monitors;
+        assert_eq!(monitors(&[99, 2, 2, 0]), [0, 2]);
+        assert_eq!(monitors(&[]), [0]);
+        assert_eq!(monitors(&[99]), [0]);
+        assert_eq!(monitors(&[3, 1]), [1, 3]);
+    }
+
+    #[test]
+    fn the_second_animal_is_cleaned_like_the_first() {
+        let second = sanitized(|s| {
+            let second = &mut s.companion.second;
+            second.monitor = 99;
+            second.look.size = 9.0;
+            second.look.skin = String::new();
+            second.look.name = format!("Mia\n{}", "a".repeat(100));
+        })
+        .companion
+        .second;
+        assert_eq!((second.monitor, second.look.size, second.look.skin.as_str()), (15, 2.5, "ginger"));
+        assert_eq!(second.look.name.chars().count(), 40);
+        assert!(second.look.name.starts_with("Miaaa"));
+        assert_eq!(sanitized(|s| s.companion.second.look.size = f32::NAN), Settings::default());
+    }
+
+    #[test]
+    fn profiles_of_games_are_cleaned() {
+        let volume = |program: &str, volume| GameVolume {
+            program: program.into(),
+            volume,
+        };
+        let profile = |game: &str, look: &str, volumes: Vec<GameVolume>| GameProfile {
+            game: game.into(),
+            look_id: look.into(),
+            volumes,
+            ..GameProfile::default()
+        };
+        let games = sanitized(|s| {
+            s.games.extra = vec!["my game".into()];
+            s.games.profiles = vec![
+                profile(
+                    " VALORANT ",
+                    "nordlicht",
+                    vec![
+                        volume(" Discord", 30),
+                        volume("discord.exe", 90),
+                        volume("System", 500),
+                        volume("valorant-win64-shipping", 10),
+                        volume("My Game.exe", 10),
+                        volume("MSEdgeWebView2.exe", 10),
+                        volume(r"C:\x.exe", 10),
+                        volume(" ", 10),
+                    ],
+                ),
+                profile("valorant", "forest", vec![]),
+                profile("any", "../evil", vec![]),
+                profile("", "forest", vec![]),
+                profile("a/b.exe", "forest", vec![]),
+                profile(&"x".repeat(MAX_FILE_NAME + 1), "forest", vec![]),
+                profile("gone.exe", "", (0..40).map(|at| volume(&format!("app{at}"), at)).collect()),
+            ];
+        })
+        .games;
+        let kept: Vec<_> = games.profiles.iter().map(|p| (p.game.as_str(), p.look_id.as_str())).collect();
+        assert_eq!(kept, [("valorant", "nordlicht"), ("any", ""), ("gone.exe", "")]);
+        let volumes: Vec<_> = games.profiles[0].volumes.iter().map(|v| (v.program.as_str(), v.volume)).collect();
+        assert_eq!(
+            volumes,
+            [("discord.exe", 30), ("system", 100)],
+            "a game is never made louder or quieter"
+        );
+        assert_eq!(games.profiles[2].volumes.len(), MAX_VOLUMES);
+        let many = sanitized(|s| s.games.profiles = (0..90).map(|at| profile(&format!("g{at}"), "", vec![])).collect());
+        assert_eq!(many.games.profiles.len(), MAX_PROFILES);
+    }
+
+    #[test]
+    fn the_view_beside_a_game_always_shows_something() {
+        use BesideTile::*;
+        let beside = |monitor, tiles: &[BesideTile]| {
+            sanitized(|s| (s.games.beside.monitor, s.games.beside.tiles) = (monitor, tiles.to_vec()))
+                .games
+                .beside
+        };
+        assert_eq!(beside(99, &[Music, Clock, Music]).tiles, [Music, Clock]);
+        assert_eq!(
+            beside(99, &[]),
+            BesideSettings {
+                monitor: 15,
+                ..BesideSettings::default()
+            }
+        );
     }
 
     #[test]

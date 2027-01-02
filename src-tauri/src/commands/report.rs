@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use noble_core::model::{Companion, LocalText};
+use noble_core::model::{Companion, LocalText, SecondCompanion};
 use noble_core::report::{sections, Facts, MonitorFacts, Numbers};
 use noble_core::store::{Collection, Item};
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -85,6 +85,7 @@ fn numbers(app: &AppHandle, state: &AppState) -> Numbers {
             ("reminders", count(&state.items.reminders)),
             ("reading", count(&state.items.reading)),
             ("shelf", count(&state.items.shelf)),
+            ("snippets", count(&state.items.snippets)),
             ("clipboard", clips),
             ("boards", boards),
             ("own looks", looks),
@@ -111,9 +112,10 @@ fn names(app: &AppHandle) -> Vec<String> {
     let mut names = crate::log::names().to_vec();
     names.push(settings.weather.label);
     names.extend(settings.messages.into_iter().map(|service| service.name));
-    // The name it comes with is also part of our own.
-    names.push(settings.appearance.companion.name);
-    names.retain(|name| *name != Companion::default().name);
+    // The names they come with are also part of our own.
+    let own = [Companion::default().name, SecondCompanion::default().look.name];
+    names.extend([settings.appearance.companion.name, settings.companion.second.look.name]);
+    names.retain(|name| !own.contains(name));
     let looks = lock(&state.looks).list();
     for look in looks.into_iter().filter(|look| !look.builtin) {
         match look.name {

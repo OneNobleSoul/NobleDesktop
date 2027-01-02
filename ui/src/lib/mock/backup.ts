@@ -8,6 +8,7 @@ const parts: BackupPartInfo[] = [
   { id: 'looks', items: 2, bytes: 9800 },
   { id: 'notes', items: 5, bytes: 14_200 },
   { id: 'lists', items: 9, bytes: 6100 },
+  { id: 'snippets', items: 3, bytes: 2400 },
   { id: 'boards', items: 2, bytes: 48.3 * MB },
   { id: 'media', items: 3, bytes: 212 * MB },
   { id: 'widgets', items: 2, bytes: 1.1 * MB },

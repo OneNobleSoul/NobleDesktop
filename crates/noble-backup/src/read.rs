@@ -11,7 +11,8 @@ use crate::{
 };
 use noble_core::boards::{is_picture_name, BoardDoc, BoardImage, MAX_INBOX};
 use noble_core::guests::Package;
-use noble_core::model::{Habit, Language, LocalText, Note, ReadingItem, Reminder, Settings, Task};
+use noble_core::model::{Habit, Language, LocalText, Note, ReadingItem, Reminder, Settings, Task, TextSnippet};
+use noble_core::rewards::Rewards;
 use noble_core::sanitize::{is_id, is_web_url};
 use noble_core::store::Item;
 use noble_core::workspaces::Workspace;
@@ -325,7 +326,7 @@ impl Check<'_> {
         }
         let Some(content) = read_all(file, entry.limit())? else {
             return match entry {
-                Entry::Look(_) | Entry::Board(_) | Entry::Picture(_) | Entry::Widget(_) | Entry::WidgetData(_) => {
+                Entry::Look(_) | Entry::Board(_) | Entry::Picture(_) | Entry::Widget(_) | Entry::WidgetData(_) | Entry::Rewards => {
                     self.found.damaged += 1;
                     Ok(())
                 }
@@ -352,6 +353,14 @@ impl Check<'_> {
             Entry::Habits => self.list(entry, &content, |item: &mut Habit| item.validate().is_ok())?,
             Entry::Reminders => self.list(entry, &content, |item: &mut Reminder| item.validate().is_ok())?,
             Entry::Reading => self.list(entry, &content, |item: &mut ReadingItem| item.validate().is_ok())?,
+            Entry::Snippets => self.list(entry, &content, |item: &mut TextSnippet| item.validate().is_ok())?,
+            Entry::Rewards => match serde_json::from_slice::<Rewards>(&content) {
+                Ok(rewards) => {
+                    let rewards = rewards.repaired();
+                    self.keep(entry, usize::from(rewards.total > 0), size, &to_json(&rewards)?)?;
+                }
+                Err(_) => self.found.damaged += 1,
+            },
             Entry::Workspaces => {
                 let (workspaces, damaged) = entries(&content, |_: &mut Workspace| true)?;
                 self.found.damaged += damaged;
@@ -625,7 +634,7 @@ mod tests {
         let pc = full();
         let preview = preview_of(backup(pc.path(), &ALL)).unwrap();
         let counts: Vec<(BackupPart, u32)> = preview.parts.iter().map(|part| (part.id, part.items)).collect();
-        assert_eq!(counts, ALL.into_iter().zip([1, 1, 2, 5, 1, 2, 1, 1]).collect::<Vec<_>>());
+        assert_eq!(counts, ALL.into_iter().zip([1, 1, 2, 6, 2, 1, 2, 1, 1]).collect::<Vec<_>>());
         assert_eq!((preview.created_at, preview.version.as_str()), (NOW, "1.2.3"));
         assert_eq!(
             preview.left_out.iter().map(|note| (note.id, note.count)).collect::<Vec<_>>(),
@@ -782,6 +791,11 @@ mod tests {
         let files: &[(&str, &[u8])] = &[
             ("notes.json", notes.as_bytes()),
             ("tasks.json", br#"[{ "id": "t", "title": "Anrufen" }, { "id": "u", "title": " " }]"#),
+            ("rewards.json", b"{ half"),
+            (
+                "snippets.json",
+                br#"[{ "id": "s", "title": "Gut", "text64": "R3V0" }, { "id": "v", "title": "Kaputt", "text64": "?" }]"#,
+            ),
             ("../evil.json", b"{}"),
             ("settings.json:ads", b"{}"),
             ("recipes/a.json", b"{}"),
@@ -803,12 +817,14 @@ mod tests {
                 (BackupPart::Looks, 1),
                 (BackupPart::Notes, 3),
                 (BackupPart::Lists, 1),
+                (BackupPart::Snippets, 1),
                 (BackupPart::Boards, 1)
             ]
         );
         assert_eq!(remark(&preview, NoteId::UnknownParts), (1, "recipes".into()));
-        // Two names, six notes, a task, a look, a board, a picture, a file in media, a widget and its data.
-        assert_eq!(remark(&preview, NoteId::Damaged).0, 15);
+        // Two names, six notes, a task, the treats, a snippet, a look, a board, a picture, a file in media, a
+        // widget and its data.
+        assert_eq!(remark(&preview, NoteId::Damaged).0, 17);
 
         // And nothing of it gets onto the disk.
         let pc = tempfile::tempdir().unwrap();
@@ -823,7 +839,7 @@ mod tests {
         let result = start(pc.path()).unwrap();
         let noted = |id: NoteId| result.notes.iter().find(|note| note.id == id).map(|note| note.count);
         // The cover and the picture of the board are not there. The two names were no part of anything.
-        assert_eq!((noted(NoteId::Pictures), noted(NoteId::Damaged)), (Some(2), Some(13)));
+        assert_eq!((noted(NoteId::Pictures), noted(NoteId::Damaged)), (Some(2), Some(15)));
         let board: BoardDoc = crate::testing::read(pc.path().join(format!("boards/{ID}.json")));
         assert_eq!(board.info.id, ID);
     }
@@ -872,7 +888,10 @@ mod tests {
             .map(|(name, _)| name)
             .collect();
         names.sort_unstable();
-        assert_eq!(names, ["habits.json", "reading.json", "reminders.json", "tasks.json"]);
+        assert_eq!(
+            names,
+            ["habits.json", "reading.json", "reminders.json", "rewards.json", "tasks.json"]
+        );
         assert!(!new.path().join("import/files/media").exists());
         let mut opened = Opened::open(backup_with(&[("notes.json", b"[]")])).unwrap();
         assert!(matches!(

@@ -2,7 +2,7 @@ import type { Component } from 'svelte';
 import { fold, fuzzy, type Match } from '$lib/tools/fuzzy';
 import type { Palette } from '$lib/types';
 
-export type ItemKind = 'window' | 'app' | 'look' | 'page' | 'action' | 'tool' | 'save';
+export type ItemKind = 'window' | 'app' | 'look' | 'page' | 'action' | 'tool' | 'save' | 'snippet';
 
 export interface PaletteItem {
   /** Stable, so used entries can be remembered. */
@@ -20,6 +20,8 @@ export interface PaletteItem {
   changesLook?: boolean;
   /** Resolves to `stay` when the palette should remain open. */
   run: () => void | Promise<unknown> | 'stay';
+  /** What Ctrl+Enter does instead. */
+  second?: { label: string; run: PaletteItem['run'] };
 }
 
 export interface Hit {
@@ -34,7 +36,7 @@ const WEAK = 40;
 /** Below this score a hidden word was found inside of another one. */
 const HIDDEN_WORD = 65;
 /** Small preferences between kinds, only relevant for similar matches. */
-const BIAS: Partial<Record<ItemKind, number>> = { window: 6, app: 5, action: 4, page: 1 };
+const BIAS: Partial<Record<ItemKind, number>> = { window: 6, app: 5, action: 4, snippet: 3, page: 1 };
 
 /** Whole parts only: the letters of a short word are somewhere in every longer text. */
 function byKeywords(query: string, item: PaletteItem): Match | null {

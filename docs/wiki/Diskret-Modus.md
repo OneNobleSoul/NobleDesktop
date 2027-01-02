@@ -21,6 +21,9 @@ etwa 15 Sekunden nach dem Anruf wieder aus. Am Anfang ist das aus. Teilst du den
 Mikrofon, merkt NobleDesktop es nicht. Schaltest du den Modus im Anruf selbst aus, bleibt er bis zum Ende
 dieses Anrufs aus.
 
+Auch ein Profil für ein Spiel kann ihn einschalten, siehe [[Spiele]]. Er geht dann mit dem Spiel wieder aus. Schaltest
+du ihn beim Spielen selbst aus, bleibt er bis zum Ende des Spiels aus.
+
 ## Vorher nachsehen
 
 Unter **So sehen es andere** macht **Ansehen** ein Bildschirmfoto und zeigt es dir. Es erscheint nur dort.
@@ -47,6 +50,7 @@ Alle anderen Programme bleiben sichtbar wie immer. Gegen Schadsoftware auf deine
 - Über Remotedesktop geht es nicht.
 - Auf manchen Versionen von Windows klappt es nicht immer. Die Seite weist dann darauf hin.
 - [[Text vom Bildschirm|Werkzeuge]] lässt sich in diesem Modus nicht aus Fenstern von NobleDesktop kopieren.
+- Auf einem [[Bildschirmfoto|Werkzeuge]] fehlen in diesem Modus alle Fenster von NobleDesktop.
 
 ---
 

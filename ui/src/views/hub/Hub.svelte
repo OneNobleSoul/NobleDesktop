@@ -27,15 +27,15 @@
   let sheet = $state<HTMLElement>();
   const page = $derived(pageDef(hub.page).load());
   /** Maximized, only the background reaches below a floating dock. */
-  const covered = $derived(hub.maximized ? belowDock(app.env.monitors) : [0, 0, 0, 0]);
+  const covered = $derived(hub.maximized ? belowDock(app.env.monitors, app.env.workAreas) : [0, 0, 0, 0]);
 
   watchWorkArea();
   $effect(watchVisuals);
   $effect(announceDownloads);
   $effect(() => on('hub:page', ({ page, tab }) => open(page, { tab: tab ?? undefined })));
   $effect(() => {
-    // A new page starts at the top, unless the search asked for a section.
-    if (hub.page && !hub.section) sheet?.scrollTo(0, 0);
+    // A new page starts at the top. A section the search asked for comes later.
+    if (hub.page) sheet?.scrollTo(0, 0);
   });
 
   function keys(e: KeyboardEvent): void {

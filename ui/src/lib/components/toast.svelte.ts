@@ -29,6 +29,10 @@ const known = {
   'not found': ['Das gibt es nicht mehr.', 'This no longer exists.'],
   'nothing to undo': ['Es gibt nichts zum Zurücknehmen.', 'There is nothing to undo.'],
 
+  'a program with a changed volume is not running': [
+    'Ein Programm mit geänderter Lautstärke läuft gerade nicht. Sobald es wieder Ton ausgibt, stellt NobleDesktop sie zurück.',
+    'A program with a changed volume is not running. NobleDesktop puts it back once it plays sound again.',
+  ],
   'nothing is playing': ['Gerade läuft nichts.', 'Nothing is playing.'],
   'the media player does not support this': ['Das kann dieser Player nicht.', 'This player cannot do that.'],
   'the uninstaller of this program is missing': ['Das Deinstallationsprogramm fehlt.', 'The uninstaller is missing.'],
@@ -67,6 +71,15 @@ const known = {
   'the last picture is less than a second old': ['Warte kurz und versuch es noch einmal.', 'Wait a moment and try again.'],
   'no language for text recognition is installed': ['In Windows ist keine Sprache mit Texterkennung installiert.', 'No language with text recognition is installed in Windows.'],
   'the text is empty or too long': ['Der Text ist leer oder zu lang.', 'The text is empty or too long.'],
+
+  // Screenshots and text snippets
+  'the picture arrived damaged': ['Das Bild ist beschädigt angekommen. Mach ein neues Bildschirmfoto.', 'The picture arrived damaged. Please take a new screenshot.'],
+  'the picture is gone': ['Das Bild ist nicht mehr da.', 'The picture is no longer there.'],
+  'a picture is not saved': ['Ein Bildschirmfoto ist noch nicht gespeichert. Speichere oder schließe es zuerst.', 'A screenshot is not saved yet. Save or close it first.'],
+  'a game fills the screen': ['Während ein Spiel den Bildschirm füllt, geht das nicht.', 'This is not possible while a game fills the screen.'],
+  'this is not a file with text snippets': ['Das ist keine Datei mit Textbausteinen.', 'This is not a file with text snippets.'],
+  'the file is too large': ['Die Datei ist zu groß.', 'The file is too large.'],
+  'the virus scanner has blocked the file': ['Dein Virenschutz hat die Datei gesperrt.', 'Your virus scanner has blocked the file.'],
 
   // Requests to a server
   'no connection': ['Keine Verbindung zum Server.', 'No connection to the server.'],
@@ -127,6 +140,7 @@ const forms: [message: RegExp, same: keyof typeof known][] = [
   [/\(0x80070005\)$|\(os error 5\)$/, 'access denied'],
   [/\(0x80070070\)$|\(os error 112\)$/, 'the disk is full'],
   [/\(0x80070020\)$|\(os error 32\)$/, 'the file is in use'],
+  [/\(0x800700E1\)$|\(os error 225\)$/, 'the virus scanner has blocked the file'],
   [/^not found: | no longer (exists|there|available)$| does not exist$/, 'not found'],
   [/^(there is )?nothing to undo$/i, 'nothing to undo'],
   [/^the picture is too large/, 'the picture is too large'],

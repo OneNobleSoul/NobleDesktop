@@ -23,6 +23,8 @@ pub struct AppWindow {
     pub app_id: String,
     pub minimized: bool,
     pub focused: bool,
+    /// Position in [`crate::monitors::list`]. For a minimized window the monitor it goes back to.
+    pub monitor: u32,
 }
 
 /// The visible part of the top edge of a window, something the companion can stand on.
@@ -46,6 +48,14 @@ pub struct Foreground {
     pub process: String,
     pub exe: String,
     pub pid: u32,
+}
+
+/// What a window is, as far as it can be told without opening its program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowKind {
+    /// File name of the program in lower case, see [`crate::processes::by_id`]. Empty when it is unknown.
+    pub process: String,
+    pub class: String,
 }
 
 /// Where a window is and how it is shown.
@@ -92,14 +102,20 @@ pub fn foreground() -> Option<Foreground> {
     imp::foreground()
 }
 
-/// The window in front, unless it is one of ours. Much cheaper than [`foreground`].
-pub fn foreground_of_others() -> Option<isize> {
-    imp::foreground_of_others()
+/// The window the user works in, 0 for one of ours such as the hub or a widget with a text field. `None` in our
+/// panels, which are only open in between. Much cheaper than [`foreground`].
+pub fn working_window() -> Option<isize> {
+    imp::working_window()
 }
 
 /// True when this window has the focus, or a web view inside of it.
 pub fn is_foreground(hwnd: isize) -> bool {
     imp::is_foreground(hwnd)
+}
+
+/// `None` when the window is gone. Opens no process, so this can also be asked about a game.
+pub fn kind(hwnd: isize) -> Option<WindowKind> {
+    imp::kind(hwnd)
 }
 
 /// True when a game, a video or a browser in full screen mode fills the monitor.
@@ -119,6 +135,16 @@ pub fn is_covered(monitor: &Monitor) -> bool {
     imp::is_covered(monitor)
 }
 
+/// Like [`is_covered`] for one of our windows that may lie in front of a program.
+pub fn is_covered_over(hwnd: isize, monitor: &Monitor) -> bool {
+    imp::is_covered_over(hwnd, monitor)
+}
+
+/// True when this window lies in front of a program.
+pub fn is_above_programs(hwnd: isize) -> bool {
+    imp::is_above_programs(hwnd)
+}
+
 /// True when a window reaches the middle of the upper edge, so its title bar or its tabs lie
 /// there: maximized, snapped and fullscreen windows. `reach` is measured from the middle to both
 /// sides in CSS pixels.
@@ -132,8 +158,8 @@ pub fn send_ctrl_w(hwnd: isize, expected_title: &str) -> Result<bool> {
     imp::send_ctrl_w(hwnd, expected_title)
 }
 
-/// Gives the focus back to a window and presses Ctrl+V there. Waits up to half a second for
-/// the focus. Windows drops the key press silently when the app runs as administrator.
+/// Gives the focus back to a window and presses Ctrl+V there, or what this terminal takes for it. Waits up to
+/// half a second for the focus. Windows drops the key press silently when the app runs as administrator.
 pub fn paste_into(hwnd: isize) -> Result<()> {
     imp::paste_into(hwnd)
 }
@@ -357,6 +383,11 @@ fn covers_work_area(surfaces: &[Surface], monitor: &Monitor) -> bool {
     false
 }
 
+#[cfg(any(windows, test))]
+fn overlap(a: Rect, b: Rect) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+}
+
 /// `rect` without the part inside of `cut`, split into up to four rectangles.
 #[cfg(any(windows, test))]
 fn without_rect(rect: Rect, cut: Rect) -> impl Iterator<Item = Rect> {
@@ -379,27 +410,41 @@ fn without_rect(rect: Rect, cut: Rect) -> impl Iterator<Item = Rect> {
 /// Virtual key codes. Named here because the key order below is platform independent logic.
 #[cfg(any(windows, test))]
 mod vk {
+    pub const SHIFT: u16 = 0x10;
     pub const CONTROL: u16 = 0x11;
+    pub const INSERT: u16 = 0x2D;
     pub const V: u16 = 0x56;
     pub const W: u16 = 0x57;
 }
 
-/// Key presses `(key, down)` for Ctrl + `key`. The user may still hold the keys of the hotkey
-/// that triggered this, and Ctrl+Shift+W would close the whole browser window. So these keys
-/// are released first. Ctrl goes down before that, because a lone Alt or Windows key press
-/// opens a menu when it is released.
+/// Key presses `(key, down)` for `main` + `key`, where `main` is Ctrl or Shift. The user may still hold the
+/// keys of the hotkey that triggered this, and Ctrl+Shift+W would close the whole browser window. So these
+/// keys are released first. Ctrl goes down before that, because a lone Alt or Windows key press opens a menu
+/// when it is released.
 #[cfg(any(windows, test))]
-fn ctrl_chord(key: u16, held: &[u16]) -> Vec<(u16, bool)> {
-    let mut keys = vec![(vk::CONTROL, true)];
-    keys.extend(held.iter().map(|modifier| (*modifier, false)));
-    keys.extend([(key, true), (key, false), (vk::CONTROL, false)]);
+fn chord(main: u16, key: u16, held: &[u16]) -> Vec<(u16, bool)> {
+    let release = held.iter().map(|modifier| (*modifier, false));
+    let mut keys = Vec::new();
+    if main == vk::CONTROL {
+        keys.push((main, true));
+        keys.extend(release);
+    } else {
+        if !held.is_empty() {
+            // Done before Shift goes down: together with Alt or Ctrl it switches the language of the keyboard.
+            keys.push((vk::CONTROL, true));
+            keys.extend(release);
+            keys.push((vk::CONTROL, false));
+        }
+        keys.push((main, true));
+    }
+    keys.extend([(key, true), (key, false), (main, false)]);
     keys
 }
 
 #[cfg(all(windows, test))]
 pub(crate) use imp::explorer_windows;
 #[cfg(windows)]
-pub(crate) use imp::{bring_to_front, class_name, ex_style, focus_tray, process_id, window};
+pub(crate) use imp::{bring_to_front, class_name, ex_style, focus_tray, is_down, process_id, window};
 
 #[cfg(not(windows))]
 mod imp {
@@ -429,12 +474,16 @@ mod imp {
         None
     }
 
-    pub fn foreground_of_others() -> Option<isize> {
+    pub fn working_window() -> Option<isize> {
         None
     }
 
     pub fn is_foreground(_: isize) -> bool {
         false
+    }
+
+    pub fn kind(_: isize) -> Option<WindowKind> {
+        None
     }
 
     pub fn is_fullscreen(_: &Monitor) -> bool {
@@ -446,6 +495,14 @@ mod imp {
     }
 
     pub fn is_covered(_: &Monitor) -> bool {
+        false
+    }
+
+    pub fn is_covered_over(_: isize, _: &Monitor) -> bool {
+        false
+    }
+
+    pub fn is_above_programs(_: isize) -> bool {
         false
     }
 
@@ -502,8 +559,8 @@ mod imp {
     use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_B, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RMENU, VK_RSHIFT,
-        VK_RWIN,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_B, VK_INSERT, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+        VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN,
     };
     use windows::Win32::UI::Shell::{Folder2, IShellFolderViewDual, IShellWindows, IWebBrowser2, PathCreateFromUrlW, ShellWindows};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -517,8 +574,19 @@ mod imp {
         WS_EX_TRANSPARENT, WS_THICKFRAME,
     };
 
-    /// Everything but Ctrl that changes the meaning of a key press.
-    const OTHER_MODIFIERS: [u16; 6] = [VK_LSHIFT.0, VK_RSHIFT.0, VK_LMENU.0, VK_RMENU.0, VK_LWIN.0, VK_RWIN.0];
+    /// Everything that changes the meaning of a key press. The first two belong to Ctrl.
+    const MODIFIERS: [u16; 8] = [
+        VK_LCONTROL.0,
+        VK_RCONTROL.0,
+        VK_LSHIFT.0,
+        VK_RSHIFT.0,
+        VK_LMENU.0,
+        VK_RMENU.0,
+        VK_LWIN.0,
+        VK_RWIN.0,
+    ];
+    /// Terminals that hand Ctrl+V on to the program inside and insert with Shift+Insert.
+    const SHIFT_INSERT: [&str; 3] = ["PuTTY", "KiTTY", "mintty"];
 
     const FOCUS_TIMEOUT: Duration = Duration::from_millis(500);
     /// Apps move the focus to their text field right after they became active.
@@ -540,6 +608,7 @@ mod imp {
 
     pub fn list() -> Vec<AppWindow> {
         let focused = root_owner(focused_window());
+        let monitors = crate::monitors::list();
         top_level_windows()
             .into_iter()
             .filter(|w| process_id(*w) != std::process::id() && is_app(*w))
@@ -555,6 +624,9 @@ mod imp {
                     app_id: crate::processes::app_id(pid).unwrap_or_default(),
                     minimized: is_minimized(window),
                     focused: window == focused,
+                    monitor: screen_of(window)
+                        .and_then(|(screen, _)| monitors.iter().find(|m| (m.x, m.y) == (screen.x, screen.y)))
+                        .map_or(0, |m| m.index),
                 })
             })
             .collect()
@@ -624,6 +696,22 @@ mod imp {
         covers_work_area(&surfaces(), monitor)
     }
 
+    pub fn is_covered_over(hwnd: isize, monitor: &Monitor) -> bool {
+        let above = top_level_windows().into_iter().take_while(|window| window.0 as isize != hwnd);
+        covers_work_area(&above.filter_map(surface).collect::<Vec<_>>(), monitor)
+    }
+
+    pub fn is_above_programs(hwnd: isize) -> bool {
+        let Some(own) = window(hwnd).ok().and_then(extended_frame) else {
+            return false;
+        };
+        let below = top_level_windows()
+            .into_iter()
+            .skip_while(|window| window.0 as isize != hwnd)
+            .skip(1);
+        below.filter_map(surface).any(|s| s.app && overlap(s.rect, own))
+    }
+
     pub fn is_top_taken(monitor: &Monitor, reach: f64) -> bool {
         takes_top(&surfaces(), monitor, reach)
     }
@@ -645,13 +733,34 @@ mod imp {
         })
     }
 
-    pub fn foreground_of_others() -> Option<isize> {
+    pub fn working_window() -> Option<isize> {
         let window = focused_window();
-        (!window.is_invalid() && process_id(window) != std::process::id()).then_some(window.0 as isize)
+        if window.is_invalid() {
+            return None;
+        }
+        if process_id(window) != std::process::id() {
+            return Some(window.0 as isize);
+        }
+        // The desktop owns the widgets, and nobody owns a panel.
+        let is_widget = ex_style(window).contains(WS_EX_TOOLWINDOW) && has_owner(window);
+        (is_widget || is_app(window)).then_some(0)
     }
 
     pub fn is_foreground(hwnd: isize) -> bool {
         hwnd != 0 && focused_window().0 as isize == hwnd
+    }
+
+    pub fn kind(hwnd: isize) -> Option<WindowKind> {
+        let window = window(hwnd).ok()?;
+        let class = class_name(window);
+        let pid = app_process(window);
+        // The frame of a store app alone says nothing about the app.
+        let is_unknown = pid == 0 || (class == STORE_APP_FRAME && pid == process_id(window));
+        let process = if is_unknown { None } else { crate::processes::by_id().remove(&pid) };
+        Some(WindowKind {
+            process: process.unwrap_or_default(),
+            class,
+        })
     }
 
     pub fn send_ctrl_w(hwnd: isize, expected_title: &str) -> Result<bool> {
@@ -659,7 +768,7 @@ mod imp {
         if focused_window() != window || title(window) != expected_title {
             return Ok(false);
         }
-        press_ctrl(vk::W).map(|()| true)
+        press(vk::CONTROL, vk::W).map(|()| true)
     }
 
     pub fn paste_into(hwnd: isize) -> Result<()> {
@@ -669,14 +778,25 @@ mod imp {
         bring_to_front(window);
         let deadline = Instant::now() + FOCUS_TIMEOUT;
         // The focus may also go to a dialog of the same app.
-        while root_owner(focused_window()) != app {
+        let has_focus = || root_owner(focused_window()) == app;
+        let lost = || WinError::Invalid("the window did not get the focus back".into());
+        while !has_focus() {
             if Instant::now() > deadline {
-                return Err(WinError::Invalid("the window did not get the focus back".into()));
+                return Err(lost());
             }
             sleep(Duration::from_millis(10));
         }
         sleep(FOCUS_SETTLE);
-        press_ctrl(vk::V)
+        // Something else may have come to the front meanwhile, such as a game that has just started.
+        if !has_focus() {
+            return Err(lost());
+        }
+        let class = class_name(window);
+        if SHIFT_INSERT.iter().any(|terminal| class.eq_ignore_ascii_case(terminal)) {
+            press(vk::SHIFT, vk::INSERT)
+        } else {
+            press(vk::CONTROL, vk::V)
+        }
     }
 
     pub fn placement(hwnd: isize) -> Result<Placement> {
@@ -776,6 +896,17 @@ mod imp {
         unsafe { MonitorFromRect(&rect.into(), MONITOR_DEFAULTTONEAREST) }
     }
 
+    /// The monitor of a window and its work area.
+    fn screen_of(window: HWND) -> Option<(Rect, Rect)> {
+        let mut monitor = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the pointer is valid and `cbSize` announces the size of the structure.
+        unsafe { GetMonitorInfoW(monitor_of(window), &mut monitor) }.ok().ok()?;
+        Some((monitor.rcMonitor.into(), monitor.rcWork.into()))
+    }
+
     /// The visible frame a maximized or minimized window goes back to.
     fn normal_frame(window: HWND) -> Option<Rect> {
         let mut info = WINDOWPLACEMENT {
@@ -784,17 +915,11 @@ mod imp {
         };
         // SAFETY: the pointer is valid and `length` announces the size of the structure.
         unsafe { GetWindowPlacement(window, &mut info) }.ok()?;
-        let mut monitor = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: as above.
-        unsafe { GetMonitorInfoW(monitor_of(window), &mut monitor) }.ok().ok()?;
         // Windows counts these from the corner of the work area instead of the monitor.
-        let (work, screen) = (monitor.rcWork, monitor.rcMonitor);
+        let (screen, work) = screen_of(window)?;
         let mut rect = Rect::from(info.rcNormalPosition);
-        rect.x = rect.x.saturating_add(work.left - screen.left);
-        rect.y = rect.y.saturating_add(work.top - screen.top);
+        rect.x = rect.x.saturating_add(work.x - screen.x);
+        rect.y = rect.y.saturating_add(work.y - screen.y);
         Some(margin(window).remove_from(rect))
     }
 
@@ -1035,11 +1160,20 @@ mod imp {
         send(&[(win, true), (b, true), (b, false), (win, false)].map(|(key, down)| key_event(key, down)));
     }
 
-    fn press_ctrl(key: u16) -> Result<()> {
+    /// True while the key is held down.
+    pub(crate) fn is_down(key: u16) -> bool {
         // SAFETY: takes a plain number. The top bit tells whether the key is down.
-        let is_down = |key: &u16| unsafe { GetAsyncKeyState(i32::from(*key)) } < 0;
-        let held: Vec<u16> = OTHER_MODIFIERS.into_iter().filter(is_down).collect();
-        let keys: Vec<INPUT> = ctrl_chord(key, &held).into_iter().map(|(key, down)| key_event(key, down)).collect();
+        unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
+    }
+
+    /// Presses `key` together with `main`, which is Ctrl or Shift.
+    fn press(main: u16, key: u16) -> Result<()> {
+        let others = if main == vk::CONTROL { &MODIFIERS[2..] } else { &MODIFIERS[..] };
+        let held: Vec<u16> = others.iter().copied().filter(|key| is_down(*key)).collect();
+        let keys: Vec<INPUT> = chord(main, key, &held)
+            .into_iter()
+            .map(|(key, down)| key_event(key, down))
+            .collect();
         if send(&keys) {
             Ok(())
         } else {
@@ -1048,8 +1182,8 @@ mod imp {
     }
 
     fn key_event(key: u16, down: bool) -> INPUT {
-        // Right Alt and both Windows keys share their scan code with other keys.
-        let extended = matches!(VIRTUAL_KEY(key), VK_RMENU | VK_LWIN | VK_RWIN);
+        // These share their scan code with other keys. Without the flag Insert is the 0 of the number pad.
+        let extended = matches!(VIRTUAL_KEY(key), VK_RCONTROL | VK_RMENU | VK_LWIN | VK_RWIN | VK_INSERT);
         let mut flags = KEYBD_EVENT_FLAGS(0);
         if extended {
             flags |= KEYEVENTF_EXTENDEDKEY;
@@ -1171,8 +1305,8 @@ mod imp {
         use std::process::{Child, Command};
         use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
         use windows::Win32::UI::WindowsAndMessaging::{
-            SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE,
-            SW_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+            SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, HWND_BOTTOM, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SW_HIDE, SW_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
         };
 
         /// Another copy of the test program that only shows a window, see [`foreign_window`].
@@ -1183,10 +1317,15 @@ mod imp {
 
         impl OtherApp {
             fn start(title: &str) -> Self {
+                Self::start_as("NobleForeign", title)
+            }
+
+            fn start_as(class: &str, title: &str) -> Self {
                 let mut command = Command::new(std::env::current_exe().unwrap());
                 command
                     .args(["--exact", "appwindows::imp::tests::foreign_window"])
-                    .env(FOREIGN_TITLE, title);
+                    .env(FOREIGN_TITLE, title)
+                    .env(FOREIGN_CLASS, class);
                 let mut process = command.stdout(std::process::Stdio::null()).spawn().unwrap();
                 let find = || list().into_iter().find(|w| w.title == title).map(|w| w.hwnd);
                 if !wait_until(|| find().is_some()) {
@@ -1216,13 +1355,15 @@ mod imp {
         }
 
         const FOREIGN_TITLE: &str = "NOBLE_TEST_WINDOW";
+        const FOREIGN_CLASS: &str = "NOBLE_TEST_CLASS";
 
-        /// Not a test of its own: the program that [`OtherApp`] starts. It writes Ctrl shortcuts
+        /// Not a test of its own: the program that [`OtherApp`] starts. It writes shortcuts
         /// into its title and ends when its window is closed.
         #[test]
         fn foreign_window() {
             let Ok(title) = std::env::var(FOREIGN_TITLE) else { return };
-            let window = TestWindow::new("NobleForeign", &title, Rect::new(300, 200, 500, 400), WS_OVERLAPPEDWINDOW);
+            let class = std::env::var(FOREIGN_CLASS).unwrap();
+            let window = TestWindow::new(&class, &title, Rect::new(300, 200, 500, 400), WS_OVERLAPPEDWINDOW);
             wait_until_or(Duration::from_secs(30), || {
                 pump();
                 // SAFETY: the function accepts any handle.
@@ -1280,6 +1421,26 @@ mod imp {
 
             paste_into(app.hwnd).unwrap();
             assert!(wait_until(|| app.title() == "Ctrl+V"), "{}", app.title());
+        }
+
+        #[test]
+        fn some_terminals_get_shift_insert() {
+            let _desktop = desktop_lock();
+            let app = OtherApp::start_as("mintty", "Noble terminal");
+            paste_into(app.hwnd).unwrap();
+            assert!(wait_until(|| app.title() == "Shift+Insert"), "{}", app.title());
+        }
+
+        #[test]
+        fn the_kind_of_a_window_names_its_program() {
+            let _desktop = desktop_lock();
+            let app = OtherApp::start("Noble kind");
+            let found = kind(app.hwnd).unwrap();
+            assert_eq!(found.class, "NobleForeign");
+            assert_eq!(found.process, app.entry().unwrap().process.to_lowercase());
+            for gone in [0, 1, -1] {
+                assert_eq!(kind(gone), None, "{gone}");
+            }
         }
 
         fn is_near(a: Rect, b: Rect) -> bool {
@@ -1348,6 +1509,23 @@ mod imp {
             assert!(wait_until(is_in_front));
             assert_eq!(focused_window(), cover.0, "the focus stays where it is");
             assert!(wait_until(|| !ex_style(HWND(app.hwnd as *mut _)).contains(WS_EX_TOPMOST)));
+        }
+
+        #[test]
+        fn our_panels_are_only_open_in_between() {
+            let _desktop = desktop_lock();
+            let area = Rect::new(60, 60, 300, 200);
+            let works_in = |window: &TestWindow| {
+                window.show();
+                assert!(bring_to_front(window.0));
+                working_window()
+            };
+            let hub = TestWindow::new("NobleHub", "Hub", area, WS_OVERLAPPEDWINDOW);
+            assert_eq!(works_in(&hub), Some(0));
+            let panel = TestWindow::create("NoblePanel", "Panel", area, WS_POPUP, WS_EX_TOOLWINDOW, None);
+            assert_eq!(works_in(&panel), None);
+            let widget = TestWindow::create("NobleWidget", "Widget", area, WS_POPUP, WS_EX_TOOLWINDOW, Some(hub.0));
+            assert_eq!(works_in(&widget), Some(0));
         }
 
         #[test]
@@ -1491,6 +1669,33 @@ mod imp {
         }
 
         #[test]
+        fn a_lifted_window_is_covered_by_what_lies_in_front_of_it() {
+            let _desktop = desktop_lock();
+            let screen = monitors::list().remove(0);
+            let place = |window: HWND, after: HWND| {
+                let only_order = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                // SAFETY: the window exists.
+                unsafe { SetWindowPos(window, Some(after), 0, 0, 0, 0, only_order) }.unwrap();
+            };
+            let program = TestWindow::new("NobleProgram", "Editor", screen.bounds(), WS_POPUP);
+            let view = TestWindow::create("NobleView", "View", screen.work_area(), WS_POPUP, WS_EX_TOOLWINDOW, None);
+            view.show();
+            place(view.0, program.0);
+            assert!(is_covered(&screen) && is_covered_over(view.id(), &screen));
+            place(program.0, view.0);
+            assert!(is_covered(&screen) && !is_covered_over(view.id(), &screen));
+            // Behind everything else that is open on this PC.
+            place(view.0, HWND_BOTTOM);
+            assert!(!is_above_programs(view.id()));
+            place(program.0, HWND_BOTTOM);
+            assert!(is_above_programs(view.id()));
+            minimize(program.id()).unwrap();
+            pump();
+            assert!(!is_above_programs(view.id()), "there is nothing below it any more");
+            assert!(!is_above_programs(0));
+        }
+
+        #[test]
         fn invisible_overlays_hide_nothing() {
             let _desktop = desktop_lock();
             let screen = monitors::list().remove(0);
@@ -1539,7 +1744,7 @@ pub(crate) mod testing {
     use std::time::{Duration, Instant};
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetWindowRect, PeekMessageW, RegisterClassW, SetWindowTextW,
         ShowWindow, MSG, PM_REMOVE, SW_SHOWNA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WNDCLASSW,
@@ -1621,14 +1826,21 @@ pub(crate) mod testing {
         }
     }
 
-    /// Writes Ctrl shortcuts into the title, so another process can see that they arrived.
+    /// Writes shortcuts into the title, so another process can see that they arrived.
     unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        // SAFETY: takes a plain number.
-        if message == WM_KEYDOWN && unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0 {
-            let shortcut = [(vk::V, "Ctrl+V"), (vk::W, "Ctrl+W")]
-                .into_iter()
-                .find(|(key, _)| usize::from(*key) == wparam.0);
-            if let Some((_, name)) = shortcut {
+        if message == WM_KEYDOWN {
+            // SAFETY: takes a plain number.
+            let is_held = |key: u16| unsafe { GetKeyState(i32::from(key)) } < 0;
+            // The flag of an extended key tells Insert from the number pad.
+            let is_extended = lparam.0 & (1 << 24) != 0;
+            let shortcut = [
+                (vk::CONTROL, vk::V, "Ctrl+V"),
+                (vk::CONTROL, vk::W, "Ctrl+W"),
+                (vk::SHIFT, vk::INSERT, "Shift+Insert"),
+            ]
+            .into_iter()
+            .find(|(main, key, _)| usize::from(*key) == wparam.0 && is_held(*main) && is_extended == (*key == vk::INSERT));
+            if let Some((.., name)) = shortcut {
                 // SAFETY: the window belongs to this thread.
                 let _ = unsafe { SetWindowTextW(window, &HSTRING::from(name)) };
             }
@@ -1918,6 +2130,13 @@ mod tests {
     }
 
     #[test]
+    fn windows_side_by_side_do_not_overlap() {
+        let left = Rect::new(0, 0, 1920, 1080);
+        assert!(overlap(left, Rect::new(1900, 1000, 500, 500)));
+        assert!(!overlap(left, Rect::new(1920, 0, 1920, 1080)) && !overlap(left, Rect::new(0, -40, 1920, 40)));
+    }
+
+    #[test]
     fn translucent_windows_do_not_cover() {
         let glass = Surface {
             opaque: false,
@@ -1939,12 +2158,23 @@ mod tests {
     #[test]
     fn held_modifiers_are_released_after_ctrl_went_down() {
         assert_eq!(
-            ctrl_chord(vk::V, &[]),
+            chord(vk::CONTROL, vk::V, &[]),
             [(vk::CONTROL, true), (vk::V, true), (vk::V, false), (vk::CONTROL, false)]
         );
         let (shift, windows) = (0xA0, 0x5B);
-        let keys = ctrl_chord(vk::W, &[shift, windows]);
+        let keys = chord(vk::CONTROL, vk::W, &[shift, windows]);
         assert_eq!(keys[..4], [(vk::CONTROL, true), (shift, false), (windows, false), (vk::W, true)]);
+    }
+
+    #[test]
+    fn shift_goes_down_alone() {
+        let insert = [(vk::SHIFT, true), (vk::INSERT, true), (vk::INSERT, false), (vk::SHIFT, false)];
+        assert_eq!(chord(vk::SHIFT, vk::INSERT, &[]), insert);
+        // Ctrl of Ctrl+3, and Alt.
+        let held = [0xA2, 0xA4];
+        let keys = chord(vk::SHIFT, vk::INSERT, &held);
+        assert_eq!(keys[..4], [(vk::CONTROL, true), (0xA2, false), (0xA4, false), (vk::CONTROL, false)]);
+        assert_eq!(keys[4..], insert);
     }
 
     #[test]
@@ -1957,8 +2187,9 @@ mod tests {
             app_id: "P_1!App".into(),
             minimized: false,
             focused: true,
+            monitor: 1,
         };
-        let expected = serde_json::json!({ "hwnd": 5, "title": "T", "process": "p.exe", "exe": "C:\\p.exe", "appId": "P_1!App", "minimized": false, "focused": true });
+        let expected = serde_json::json!({ "hwnd": 5, "title": "T", "process": "p.exe", "exe": "C:\\p.exe", "appId": "P_1!App", "minimized": false, "focused": true, "monitor": 1 });
         assert_eq!(serde_json::to_value(window).unwrap(), expected);
         let platform = PlatformRect {
             hwnd: 5,

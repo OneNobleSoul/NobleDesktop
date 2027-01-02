@@ -3,17 +3,23 @@ use noble_core::model::FocusMode;
 use noble_win::audio::AudioState;
 use noble_win::media::MediaState;
 use noble_win::stats::{Sampler, SystemStats};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 
 use super::blocking;
 use crate::actions::{self, TurboState};
+use crate::beside;
 use crate::blocker::{self, BlockerState};
 use crate::error::Result;
 use crate::services;
 use crate::state::{lock, now_ms, AppState};
+use crate::windows::HUB;
 
 #[tauri::command]
-pub async fn audio_state() -> Result<AudioState> {
+pub async fn audio_state(app: AppHandle, window: WebviewWindow) -> Result<AudioState> {
+    // The hub only offers programs to choose from, and a game is none of them.
+    if beside::is_view(window.label()) || window.label() == HUB {
+        return blocking(move || beside::audio(&app)).await;
+    }
     blocking(|| Ok(noble_win::audio::state()?)).await
 }
 

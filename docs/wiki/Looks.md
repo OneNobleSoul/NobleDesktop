@@ -12,6 +12,7 @@ Widgets auf einmal. Mitgeliefert sind 24 Looks.
   eine Datei, die du auf einem anderen PC mit **Importieren** öffnest. Dateipfade werden dabei entfernt,
   weil sie oft den Benutzernamen enthalten.
 - **Nach Uhrzeit:** Looks können nach Uhrzeit und Wochentag wechseln.
+- **Beim Spielen:** Ein Spiel kann einen eigenen Look haben, siehe [[Spiele]]. Looks nach Uhrzeit warten solange.
 
 Hintergründe sind Shader und werden live berechnet. Sie halten an, wenn ein Fenster sie verdeckt,
 ein Spiel im Vollbild läuft oder der Laptop im Akkubetrieb ist. Das lässt sich unter

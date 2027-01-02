@@ -25,18 +25,23 @@ pub fn read(picture: &Picture, tag: &str) -> Result<(String, Vec<Vec<OcrWord>>)>
 #[cfg(windows)]
 mod imp {
     use super::{OcrLanguage, OcrWord, Picture, Result};
+    use crate::audio::ComGuard;
     use crate::WinError;
     use windows::core::{Error, HSTRING};
     use windows::Globalization::Language;
     use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::{OcrEngine, OcrLine};
     use windows::Storage::Streams::DataWriter;
+    use windows::Win32::System::Com::COINIT_MULTITHREADED;
 
     fn failed(error: Error) -> WinError {
         WinError::api("OcrEngine")(error)
     }
 
+    // Without a guard of its own each of these works only while another thread keeps COM open.
+
     pub fn languages() -> Result<Vec<OcrLanguage>> {
+        let _com = ComGuard::new(COINIT_MULTITHREADED)?;
         let installed = OcrEngine::AvailableRecognizerLanguages().map_err(failed)?;
         let describe = |language: Language| -> windows::core::Result<_> {
             Ok(OcrLanguage {
@@ -52,10 +57,12 @@ mod imp {
     }
 
     pub fn max_side() -> Result<u32> {
+        let _com = ComGuard::new(COINIT_MULTITHREADED)?;
         OcrEngine::MaxImageDimension().map_err(failed)
     }
 
     pub fn read(picture: &Picture, tag: &str) -> Result<(String, Vec<Vec<OcrWord>>)> {
+        let _com = ComGuard::new(COINIT_MULTITHREADED)?;
         let engine = engine(tag)?;
         let result = || {
             let writer = DataWriter::new()?;
@@ -99,6 +106,30 @@ mod imp {
             .or_else(|| OcrEngine::TryCreateFromUserProfileLanguages().ok())
             .or_else(|| installed.into_iter().find_map(of))
             .ok_or(WinError::NoOcrLanguage)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// The mixer or the music often is the one that opens COM, and closes it a moment later.
+        #[test]
+        #[ignore = "Wine has no text recognition"]
+        fn needs_nobody_who_keeps_com_open_on_real_windows() {
+            let somebody = ComGuard::new(COINIT_MULTITHREADED).unwrap();
+            assert!(max_side().unwrap() > 0 && languages().is_ok());
+            drop(somebody);
+            println!("without COM: {:?}", OcrEngine::MaxImageDimension());
+            assert!(max_side().unwrap() > 0);
+            assert!(languages().is_ok());
+            let paper = Picture {
+                width: 64,
+                height: 64,
+                bgra: vec![255; 4 * 64 * 64],
+            };
+            let result = read(&paper, "");
+            assert!(matches!(result, Ok(_) | Err(WinError::NoOcrLanguage)), "{result:?}");
+        }
     }
 }
 

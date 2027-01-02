@@ -16,6 +16,7 @@
     calendarFiles: ['Kalenderlinks und geladene Termine liegen verschlüsselt auf diesem PC.', 'Calendar links and loaded appointments are stored encrypted on this PC.'],
     titles: ['Der Wächter liest Fenstertitel nur, um Stichwörter zu vergleichen. Er speichert sie nicht.', 'The guard reads window titles only to compare keywords. It does not store them.'],
     screenText: ['Text vom Bildschirm: die Erkennung läuft auf diesem PC. Das Bild wird nicht gespeichert.', 'Text from the screen: recognition runs on this PC. The picture is not stored.'],
+    screenshot: ['Bildschirmfotos: bleiben im Arbeitsspeicher, bis du sie speicherst. Was du schwärzt, steht nicht in der Datei. Ein Ordner mit OneDrive kann ältere Fassungen behalten, also schwärze vor dem ersten Speichern.', 'Screenshots: stay in memory until you save them. What you black out is not in the file. A folder with OneDrive may keep older versions, so black out before you save for the first time.'],
     guests: ['Eigene Widgets: NobleDesktop gibt ihnen keinen Zugang zum Internet, zu deinen Dateien und zur Zwischenablage.', 'Custom widgets: NobleDesktop gives them no access to the internet, your files or the clipboard.'],
     backup: ['Sicherungen liegen dort, wo du sie speicherst, und sind nicht verschlüsselt. Kalenderlinks, Zwischenablage und Anmeldungen sind nie dabei.', 'Backups are where you save them, and they are not encrypted. Calendar links, clipboard and sign-ins are never included.'],
     report: ['Problembericht: wird nur auf diesem PC erstellt. Du entscheidest, ob du ihn weitergibst.', 'Problem report: is made on this PC only. You decide whether to share it.'],
@@ -36,7 +37,7 @@
     links: ['Links öffnen sich in deinem Browser, wenn du sie anklickst oder einen Arbeitsbereich mit ihnen startest.', 'Links open in your browser when you click them or start a workspace that contains them.'],
     where: ['Speicherort', 'Location'], show: ['Ordner zeigen', 'Show folder'],
   });
-  const facts = $derived((['account', 'local', 'calendarFiles', 'titles', 'screenText', 'guests', 'backup', 'report'] as const).map((id) => t(id)));
+  const facts = $derived((['account', 'local', 'calendarFiles', 'titles', 'screenText', 'screenshot', 'guests', 'backup', 'report'] as const).map((id) => t(id)));
 
   /** Null until they are known. */
   let calendars = $state.raw<CalendarInfo[] | null>(null);

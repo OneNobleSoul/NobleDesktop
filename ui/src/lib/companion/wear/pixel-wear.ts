@@ -6,7 +6,7 @@ import { INK } from '../rig/inks';
 export type Put = (col: number, row: number, ink: number) => void;
 type Picture = readonly string[];
 
-const LETTERS: Record<string, number> = { a: INK.cloth, b: INK.fold, w: INK.white, g: INK.gold, r: INK.red, n: INK.night, k: INK.dark, l: INK.leaf };
+const LETTERS: Record<string, number> = { a: INK.cloth, b: INK.fold, w: INK.white, g: INK.gold, r: INK.red, n: INK.night, k: INK.dark, c: INK.coal, l: INK.leaf };
 
 const HATS: Partial<Record<HeadWear, Picture>> = {
   party: ['...g...', '...a...', '..www..', '..aaa..', '.wwwww.', '.aaaaa.', 'aaaaaaa'],
@@ -17,6 +17,10 @@ const HATS: Partial<Record<HeadWear, Picture>> = {
   beanie: ['...www...', '...www...', '..aabaa..', '.abaabaa.', '.abaabaa.', 'bbbbbbbbb'],
   headset: ['...bbbbbbbbb...', '.bb.........bb.', '.b...........b.', '.b...........b.', 'aa...........aa', 'aw...........wa', 'aa...........aa', 'aa...........aa'],
   flower: ['aa.aa......', 'aabaa......', '.bgb.......', 'aabaal.....', 'aa.aall....', '...........'],
+  beret: ['......b....', '..aaaaaaa..', '.awwaaaaaaa', 'aaaaaaaaaaa', 'abbbbbbbaaa', '.kkkkkkk.bb'],
+  propeller: ['.ggg.rrr.', '....g....', '..agrga..', '.aggrgga.', '.aggrgga.', 'aaaaaaaaa', '.bbbbbbb.'],
+  pirate: ['.....ggg.....', '...ggcccgg...', '..gccwcwccg..', '.gcccwwwcccg.', 'gcccccccccccg', 'b.aawaaawaa..', 'bb...........'],
+  graduate: ['.....ccc.....', '..ccccccccc..', 'cccccgggggccc', '..cccccccccg.', '...kkkkkkk.g.', '...aaaaaaa.g.'],
 };
 
 function stamp(picture: Picture, col: number, row: number, put: Put): void {
@@ -63,6 +67,7 @@ export function pixelGlasses(kind: FaceWear, eyes: readonly (readonly [number, n
 
 const BOW: Picture = ['aa...aa', 'aaabaaa', 'aaabaaa', 'bb...bb'];
 const BELL: Picture = ['gw', 'gg'];
+const MEDAL: Picture = ['rw.wr', '.rwr.', '.ggg.', '.gwg.', '.ggg.'];
 const ENDS: Picture = ['aaa', 'aaa', 'www', 'bbb'];
 /** Curled up, the neck only shows behind the cheek. In the space of the head. */
 const NAPE = [[-31, -27], [-37, -23], [-41, -17], [-44, -11], [-45, -5], [-45, 1], [-44, 7], [-41, 13]] as const;
@@ -94,6 +99,7 @@ export function pixelNeck(kind: NeckWear, throat: number, cell: (x: number, y: n
   }
   const [col, row] = cell(throat, sag(throat));
   if (kind === 'collar') stamp(BELL, col - 1, row + 1, hung);
+  else if (kind === 'medal') stamp(MEDAL, col - 2, row, hung);
   else if (kind === 'bow') stamp(BOW, col - 3, row, hung);
   else if (kind === 'scarf') stamp(ENDS, col - 1, row + 2, hung);
 }

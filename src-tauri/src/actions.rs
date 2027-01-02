@@ -10,10 +10,10 @@ use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, now_ms, AppState};
-use crate::{discreet, screentext, services, sync, windows, worker, workspaces};
+use crate::{beside, discreet, screenshot, screentext, services, sync, windows, worker, workspaces};
 
 /// Looks that can be undone, newest last.
-const UNDO_STEPS: usize = 20;
+pub const UNDO_STEPS: usize = 20;
 
 pub fn hotkey(app: &AppHandle, action: &str) {
     match action {
@@ -28,6 +28,7 @@ pub fn hotkey(app: &AppHandle, action: &str) {
         "hideAll" => toggle_hidden(app),
         "discreet" => toggle_discreet(app),
         "screenText" => copy_text(app),
+        "screenshot" => take_screenshot(app),
         _ => {}
     }
 }
@@ -50,6 +51,8 @@ pub fn run(app: &AppHandle, request: Request) {
         Request::Turbo(on) => set_turbo(app, on, false),
         Request::Discreet(on) => discreet::request(app, on),
         Request::CopyText => copy_text(app),
+        Request::Screenshot => take_screenshot(app),
+        Request::Beside(on) => beside::show(app, on),
         Request::Workspace(wanted) => match find_workspace(&workspaces::list(app), &wanted) {
             Some(workspace) => start_workspace(app, &workspace.id),
             None => {
@@ -76,6 +79,10 @@ pub fn toggle_discreet(app: &AppHandle) {
 
 pub fn copy_text(app: &AppHandle) {
     report("text from the screen", screentext::start(app));
+}
+
+pub fn take_screenshot(app: &AppHandle) {
+    report("screenshot", screenshot::start(app));
 }
 
 /// Starts a workspace from a place that cannot show errors. The page in the hub shows what is wrong,

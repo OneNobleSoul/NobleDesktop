@@ -52,7 +52,7 @@ export function hotkeyProblem(keys: string, usedBy: (keys: string) => string | n
 export const actionName = translator({
   palette: ['Schnellsuche', 'Quick search'], clipboard: ['Zwischenablage', 'Clipboard'], shelf: ['Dateiablage', 'File shelf'], mixer: ['Lautstärkemixer', 'Volume mixer'],
   focus: ['Fokus', 'Focus'], nextLook: ['Nächster Look', 'Next look'], hideAll: ['Alles ausblenden', 'Hide everything'], quick: ['Schnelleinstellungen', 'Quick settings'],
-  board: ['Pinnwand', 'Board'], discreet: ['Diskret', 'Discreet mode'], screenText: ['Text vom Bildschirm', 'Text from the screen'],
+  board: ['Pinnwand', 'Board'], discreet: ['Diskret', 'Discreet mode'], screenText: ['Text vom Bildschirm', 'Text from the screen'], screenshot: ['Bildschirmfoto', 'Screenshot'],
 } satisfies Record<HotkeyAction, readonly [string, string]>);
 
 /** A file may hold the same keys in another order. */

@@ -1,4 +1,4 @@
-import type { GamesState, PlayedDay } from '../types';
+import type { GameProfile, GamesState, PlayedDay } from '../types';
 import type { Emit, Handlers } from './features';
 import { param } from './tools';
 
@@ -31,11 +31,18 @@ function days(): PlayedDay[] {
     .reverse();
 }
 
+/** The profiles with `?set={"games":{"profiles":[…]}}`. Without a game none is in force. */
+function profileOf(id: string): string | null {
+  const set = JSON.parse(param('set') || '{}') as { games?: { profiles?: GameProfile[] } };
+  const keys = set.games?.profiles?.map(({ game }) => game) ?? [];
+  return [id, 'any'].find((key) => keys.includes(key)) ?? null;
+}
+
 /** `?game=valorant` has that game running since 84 minutes, `loading` never answers and `error` fails. */
 export function gamesMock(emit: Emit, empty: boolean): Handlers<'games_state' | 'games_programs' | 'games_forget'> {
   const mode = param('game');
   const running = games.find((g) => g.id === mode);
-  const state: GamesState = { running: running ? { ...running, since: Date.now() - 84 * 60_000 } : null, known: games, days: empty ? [] : days() };
+  const state: GamesState = { running: running ? { ...running, since: Date.now() - 84 * 60_000 } : null, profile: running ? profileOf(running.id) : null, known: games, days: empty ? [] : days() };
   return {
     games_state: () => {
       if (mode === 'loading') return new Promise<GamesState>(() => {});

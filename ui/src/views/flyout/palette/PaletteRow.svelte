@@ -16,6 +16,7 @@
     action: ['Aktion', 'Action'],
     tool: ['Werkzeug', 'Tool'],
     save: ['Merken', 'Save'],
+    snippet: ['Baustein', 'Snippet'],
   });
   const item = $derived(hit.item);
 </script>

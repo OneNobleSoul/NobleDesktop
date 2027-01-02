@@ -144,7 +144,7 @@ jobs:
       # Mit eigener Grenze, damit die Bilder auch dann hochgeladen werden, wenn etwas hängt.
       - name: Installieren, starten, entfernen
         if: ${{ !cancelled() }}
-        timeout-minutes: 40
+        timeout-minutes: 60
         shell: pwsh
         run: pwsh tools/smoke.ps1 -Setup (Get-ChildItem target/release/bundle/nsis/*-setup.exe)[0].FullName -Out smoke
       - id: smoke

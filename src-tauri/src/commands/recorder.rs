@@ -2,16 +2,15 @@
 
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::PathBuf;
 
 use base64::Engine;
+use noble_win::folders::Folder;
 use serde::Deserialize;
 use tauri::{AppHandle, State};
-use time::macros::format_description;
 
 use crate::error::{AppError, Result};
-use crate::state::{lock, now_wall, AppState, Recording};
-use crate::windows;
+use crate::state::{lock, AppState, Recording};
+use crate::{userfile, windows};
 
 /// About ten seconds of video in very high quality. More in one piece is a mistake.
 const MAX_CHUNK: usize = 96 * 1024 * 1024;
@@ -23,27 +22,14 @@ pub enum Extension {
     Mp4,
 }
 
-fn folder(state: &AppState) -> Result<PathBuf> {
-    let chosen = state.settings().recorder.folder;
-    let folder = if chosen.is_empty() {
-        noble_win::folders::path(noble_win::folders::Folder::Videos)?.join("NobleDesktop")
-    } else {
-        chosen.into()
-    };
-    std::fs::create_dir_all(&folder)?;
-    Ok(folder)
-}
-
 #[tauri::command]
 pub async fn rec_begin(state: State<'_, AppState>, extension: Extension) -> Result<String> {
     let extension = match extension {
         Extension::Webm => "webm",
         Extension::Mp4 => "mp4",
     };
-    let stamp = now_wall()
-        .format(format_description!("[year]-[month]-[day] [hour].[minute].[second]"))
-        .map_err(|e| AppError::msg(e.to_string()))?;
-    let path = folder(&state)?.join(format!("NobleDesktop {stamp}.{extension}"));
+    let folder = userfile::folder(&state.settings().recorder.folder, Folder::Videos)?;
+    let path = folder.join(format!("NobleDesktop {}.{extension}", userfile::stamp()?));
     // `create_new` never overwrites an older recording.
     let file = OpenOptions::new().write(true).create_new(true).open(&path)?;
     let id = noble_core::store::new_id();

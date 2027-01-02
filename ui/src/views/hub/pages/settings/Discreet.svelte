@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Leaving our own windows out of recordings and shared screens: by hand, during calls, a picture of what
+  // Leaving our own windows out of recordings and shared screens: by hand, during calls or games, a picture of what
   // others see, and what stays visible. Promises nothing beyond that.
   import Eye from '@lucide/svelte/icons/eye';
   import Button from '$lib/components/Button.svelte';
@@ -13,16 +13,15 @@
   import type { DiscreetState, ScreenPicture } from '$lib/types';
   import Note from '../../parts/Note.svelte';
   import Section from '../../parts/Section.svelte';
-  import { windowNames } from './discreet';
+  import { whyUnsupported, windowNames } from './discreet';
 
   const t = translator({
     title: ['Diskret-Modus', 'Discreet mode'],
     hint: ['Nimmt NobleDesktop aus Bildschirmaufnahmen und geteilten Bildschirmen heraus. Wer neben dir sitzt, sieht weiter alles.', 'Leaves NobleDesktop out of recordings and shared screens. Someone next to you still sees everything.'],
     on: ['Diskret-Modus einschalten', 'Switch on discreet mode'],
     byCall: ['An, {app} nutzt das Mikrofon. Schaltest du es aus, bleibt es bis zum Ende dieses Anrufs aus.', 'On, {app} uses the microphone. If you switch it off, it stays off until this call ends.'],
+    byGame: ['An, solange {app} läuft. Schaltest du es aus, bleibt es bis zum Ende des Spiels aus.', 'On while {app} runs. If you switch it off, it stays off until the game ends.'],
     someApp: ['ein Programm', 'a program'],
-    old: ['Der Diskret-Modus braucht Windows 10 ab Version 2004.', 'Discreet mode needs Windows 10 version 2004 or later.'],
-    remote: ['Über Remotedesktop geht es nicht. Windows würde die Fenster auch vor dir verbergen.', 'This does not work over Remote Desktop. Windows would hide the windows from you as well.'],
     partly: ['Nicht alles ist ausgeblendet.', 'Not everything is left out.'],
     refused: ['Windows blendet das nicht aus: {names}. Es bleibt verborgen, bis du Diskret ausschaltest.', 'Windows does not leave this out: {names}. It stays hidden until you switch discreet mode off.'],
     unproven: ['Auf deiner Windows-Version klappt das nicht immer. Sieh vorher nach, was andere sehen.', 'On your version of Windows this does not always work. Check what others see before you share.'],
@@ -42,8 +41,6 @@
     malware: ['Gegen Schadsoftware auf diesem PC hilft der Modus nicht.', 'The mode does not help against malware on this PC.'],
     failed: ['Der Zustand lässt sich gerade nicht lesen.', 'The state cannot be read right now.'], again: ['Noch einmal', 'Try again'],
   });
-  /** Since this build a program can leave its windows out. */
-  const FIRST_BUILD = 19041;
   const STAYS = ['notices', 'menus', 'lists', 'taskbar', 'wallpaper', 'photo', 'malware'] as const;
 
   let now = $state.raw<DiscreetState | null>(null);
@@ -65,11 +62,11 @@
 
   const cannot = $derived(now?.status === 'unsupported');
   const isOn = $derived(now?.status === 'on' || now?.status === 'partly');
-  const remark = $derived(now?.reason === 'call' && isOn ? t('byCall', { app: now.app || t('someApp') }) : '');
+  const remark = $derived(isOn && (now?.reason === 'call' || now?.reason === 'game') ? t(now.reason === 'call' ? 'byCall' : 'byGame', { app: now.app || t('someApp') }) : '');
   const names = $derived(windowNames(now?.hidden ?? []));
   const warning = $derived(
     !now ? ''
-    : cannot ? t(app.env.osBuild >= FIRST_BUILD ? 'remote' : 'old')
+    : cannot ? whyUnsupported(app.env.osBuild)
     : now.status === 'partly' ? (names ? t('refused', { names }) : t('partly'))
     : now.proven ? '' : t('unproven'),
   );

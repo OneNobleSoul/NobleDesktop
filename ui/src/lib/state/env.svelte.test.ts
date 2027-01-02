@@ -9,7 +9,7 @@ const get = vi.hoisted(() => vi.fn());
 vi.mock('../ipc', () => ({ call: get, on: () => () => {} }));
 
 const monitor: MonitorInfo = { index: 0, name: 'A', x: 0, y: 0, width: 1920, height: 1080, scale: 1, primary: true, workX: 0, workY: 0, workWidth: 1920, workHeight: 1000 };
-const env = (change: Partial<MonitorInfo> = {}): Env => ({ platform: 'windows', version: '1', osBuild: 1, dataDir: '', demo: false, monitors: [{ ...monitor, ...change }] });
+const env = (change: Partial<MonitorInfo> = {}): Env => ({ platform: 'windows', version: '1', osBuild: 1, dataDir: '', demo: false, monitors: [{ ...monitor, ...change }], workAreas: [] });
 let stop: () => void;
 
 beforeEach(() => {
@@ -50,8 +50,10 @@ it('does not ask again when other settings change', async () => {
   await vi.advanceTimersByTimeAsync(5000);
   expect(get).toHaveBeenCalledTimes(1);
   const { dock } = defaultSettings();
-  for (const [times, change] of [[2, { autohide: !dock.autohide }], [3, { reserve: !dock.reserve }]] as const) {
-    app.settings = { ...defaultSettings(), dock: { ...dock, ...change } };
+  const changes = [{ autohide: !dock.autohide }, { reserve: !dock.reserve }, { screens: 'all' }, { screens: 'chosen' }, { screens: 'chosen', monitors: [0, 1] }] as const;
+  for (const [i, change] of changes.entries()) {
+    const times = i + 2;
+    app.settings = { ...defaultSettings(), dock: { ...dock, ...change, monitors: 'monitors' in change ? [...change.monitors] : dock.monitors } };
     flushSync();
     await vi.advanceTimersByTimeAsync(5000);
     expect(get).toHaveBeenCalledTimes(times);

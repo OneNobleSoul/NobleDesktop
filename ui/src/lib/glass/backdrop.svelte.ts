@@ -24,7 +24,7 @@ let users = 0;
 let stop: (() => void) | undefined;
 
 /** Position of this page on its monitor. Read it fresh, a window can move without an event. */
-export const view = (): Area => monitorView(app.env.demo, app.env.monitors);
+export const view = (): Area => monitorView(app.env.demo, app.env.monitors, app.env.workAreas);
 
 export const backdrop = {
   /** Undefined until the first picture is there, or when NobleDesktop does not draw the wallpaper. */

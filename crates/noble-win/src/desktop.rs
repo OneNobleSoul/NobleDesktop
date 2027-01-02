@@ -53,10 +53,21 @@ pub fn make_desk_window(hwnd: isize, area: &Rect) -> Result<()> {
     imp::make_desk_window(hwnd, area)
 }
 
+/// Moves a window of the desktop that may lie in front of a program, and leaves it there.
+pub fn move_desk_window(hwnd: isize, area: &Rect) -> Result<()> {
+    imp::move_desk_window(hwnd, area)
+}
+
 /// Puts a window above all others without touching its place, its styles or the focus. Call
 /// [`make_desk_window`] to send one of the desktop back.
 pub fn bring_forward(hwnd: isize) -> Result<()> {
     imp::bring_forward(hwnd)
+}
+
+/// Puts a window in front of the programs once, without the focus. Any of them comes in front of it again as
+/// soon as the user turns to it.
+pub fn lift(hwnd: isize) -> Result<()> {
+    imp::lift(hwnd)
 }
 
 /// False when the window does not or no longer belong to the current desktop. Call
@@ -158,7 +169,15 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
+    pub fn move_desk_window(_: isize, _: &Rect) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
     pub fn bring_forward(_: isize) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn lift(_: isize) -> Result<()> {
         Err(WinError::Unsupported)
     }
 
@@ -234,11 +253,12 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, FindWindowW, GetAncestor, GetClientRect, GetWindow, GetWindowLongPtrW, IsWindowVisible, RegisterWindowMessageW,
         SendMessageTimeoutW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
-        SystemParametersInfoW, GA_PARENT, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, GW_OWNER, HWND_BOTTOM, HWND_TOP,
-        HWND_TOPMOST, LWA_ALPHA, SET_WINDOW_POS_FLAGS, SMTO_ABORTIFHUNG, SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-        WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
+        SystemParametersInfoW, GA_PARENT, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, GW_OWNER, HWND_BOTTOM,
+        HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, LWA_ALPHA, SET_WINDOW_POS_FLAGS, SMTO_ABORTIFHUNG, SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA,
+        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+        WS_THICKFRAME, WS_VISIBLE,
     };
 
     const PROGMAN: PCWSTR = w!("Progman");
@@ -312,9 +332,19 @@ mod imp {
         make_desk_window_of(window(hwnd)?, progman().and_then(icon_host), area)
     }
 
+    pub fn move_desk_window(hwnd: isize, area: &Rect) -> Result<()> {
+        set_position(window(hwnd)?, HWND_TOP, area, SHOW_IN_PLACE | SWP_NOZORDER)
+    }
+
     pub fn bring_forward(hwnd: isize) -> Result<()> {
         // The desktop owns the window and must not come along.
         set_position(window(hwnd)?, HWND_TOPMOST, &Rect::new(0, 0, 0, 0), ONLY_ORDER | SWP_NOOWNERZORDER)
+    }
+
+    pub fn lift(hwnd: isize) -> Result<()> {
+        // Windows refuses a place in front of the active program, except on the way back from above all others.
+        bring_forward(hwnd)?;
+        set_position(window(hwnd)?, HWND_NOTOPMOST, &Rect::default(), ONLY_ORDER | SWP_NOOWNERZORDER)
     }
 
     pub fn is_desk_window(hwnd: isize) -> bool {
@@ -1063,6 +1093,28 @@ mod imp {
             assert!(is_desk_window(den.id()));
             assert_eq!(screen_rect(den.0), MONITOR);
             back();
+        }
+
+        #[test]
+        fn a_lifted_desk_window_goes_behind_a_program_again() {
+            let _desktop = desktop_lock();
+            let _explorer = FakeExplorer::raised();
+            let app = TestWindow::new("NobleApp", "App", MONITOR, WS_POPUP);
+            let view = wallpaper();
+            make_desk_window(view.id(), &MONITOR).unwrap();
+            assert!(is_above(app.0, view.0));
+            lift(view.id()).unwrap();
+            assert!(is_above(view.0, app.0) && !ex_style(view.0).contains(WS_EX_TOPMOST));
+            assert!(is_above(app.0, owner(view.0).unwrap()), "the desktop stays behind");
+            assert!(is_desk_window(view.id()));
+            assert_eq!(screen_rect(view.0), MONITOR);
+            let smaller = Rect::new(MONITOR.x, MONITOR.y, MONITOR.w, MONITOR.h - 64);
+            move_desk_window(view.id(), &smaller).unwrap();
+            assert!(is_above(view.0, app.0), "a new place does not send it back");
+            assert_eq!(screen_rect(view.0), smaller);
+            // As when the user turns to the program.
+            set_position(app.0, HWND_TOP, &Rect::default(), ONLY_ORDER).unwrap();
+            assert!(is_above(app.0, view.0));
         }
 
         #[test]

@@ -126,7 +126,8 @@ Say "  $($texts.Keys -join ', ')"
 $manifest = $texts['manifest.json'] | ConvertFrom-Json
 Check 'the manifest says what it is' ($manifest.app -eq 'NobleDesktop' -and $manifest.format -eq 1)
 Check 'settings and notes are in the backup' ($texts.ContainsKey('settings.json') -and $texts['notes.json'] -like '*In der Sicherung*')
-Check 'nothing else is in the backup' (@($texts.Keys | Where-Object { $_ -notmatch '^((manifest|settings|notes|tasks|habits|reminders|reading|workspaces)\.json|(looks|boards|widgets)/.+)$' }).Count -eq 0)
+Check 'treats and text snippets are in the backup' ($texts.ContainsKey('rewards.json') -and $texts.ContainsKey('snippets.json'))
+Check 'nothing else is in the backup' (@($texts.Keys | Where-Object { $_ -notmatch '^((manifest|settings|notes|tasks|habits|reminders|reading|rewards|snippets|workspaces)\.json|(looks|boards|widgets)/.+)$' }).Count -eq 0)
 $all = $texts.Values -join "`n"
 foreach ($private in $env:USERNAME, $env:COMPUTERNAME, $marker) { Check "the backup does not hold $private" (-not $all.Contains($private, 'OrdinalIgnoreCase')) }
 

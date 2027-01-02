@@ -104,5 +104,5 @@ export function games(): GamesState {
     date: isoDay(addDays(new Date(), i - 6)),
     games: [{ ...valorant, seconds: minutes * 60 }, { ...roblox, seconds: i % 3 === 2 ? 40 * 60 : 0 }].filter((g) => g.seconds > 0),
   }));
-  return { running: null, known: [valorant, roblox], days: days.filter((day) => day.games.length > 0) };
+  return { running: null, profile: null, known: [valorant, roblox], days: days.filter((day) => day.games.length > 0) };
 }

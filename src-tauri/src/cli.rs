@@ -20,6 +20,10 @@ pub enum Request {
     Discreet(bool),
     /// Select an area of the screen and copy the text in it.
     CopyText,
+    /// Select an area of the screen and draw on its picture.
+    Screenshot,
+    /// Open or close the view for a second screen.
+    Beside(bool),
     /// Id or name.
     Workspace(String),
     Flyout(&'static str),
@@ -48,6 +52,8 @@ pub const HELP: &str = "NobleDesktop
   nobledesktop --turbo <on|off>
   nobledesktop --discreet <on|off>   leave our windows out of screenshots and shared screens
   nobledesktop --copy-text           select an area of the screen and copy its text
+  nobledesktop --screenshot          select an area of the screen and edit its picture
+  nobledesktop --beside <on|off>     show clock, music and volume on a second screen
   nobledesktop --workspace <id|name> start a workspace
   nobledesktop --flyout <clipboard|shelf|mixer|palette|quick|text|desktop>
   nobledesktop --backup <file>       write a backup without pictures and videos, needs a full path
@@ -97,6 +103,8 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Result<Request, String> {
         "--turbo" => switch(Request::Turbo),
         "--discreet" => switch(Request::Discreet),
         "--copy-text" => none(Request::CopyText),
+        "--screenshot" => none(Request::Screenshot),
+        "--beside" => switch(Request::Beside),
         "--workspace" => one("id or name of a workspace").map(Request::Workspace),
         "--backup" => {
             // The app that is running already has another working folder.
@@ -149,6 +157,9 @@ mod tests {
         assert_eq!(parse(&["--discreet", "on"]), Ok(Request::Discreet(true)));
         assert_eq!(parse(&["--discreet", "off"]), Ok(Request::Discreet(false)));
         assert_eq!(parse(&["--copy-text"]), Ok(Request::CopyText));
+        assert_eq!(parse(&["--screenshot"]), Ok(Request::Screenshot));
+        assert_eq!(parse(&["--beside", "on"]), Ok(Request::Beside(true)));
+        assert_eq!(parse(&["--beside", "off"]), Ok(Request::Beside(false)));
         assert_eq!(parse(&["--workspace", "Zwei Worte"]), Ok(Request::Workspace("Zwei Worte".into())));
         assert_eq!(parse(&["--restore"]), Ok(Request::Restore { keep_settings: false }));
         assert_eq!(
@@ -169,6 +180,8 @@ mod tests {
             "--turbo",
             "--discreet",
             "--copy-text",
+            "--screenshot",
+            "--beside",
             "--workspace",
             "--flyout",
             "--backup",
@@ -194,6 +207,9 @@ mod tests {
             vec!["--discreet"],
             vec!["--discreet", "maybe"],
             vec!["--copy-text", "x"],
+            vec!["--screenshot", "x"],
+            vec!["--beside"],
+            vec!["--beside", "maybe"],
             vec!["--workspace"],
             vec!["--workspace", "Zwei", "Worte"],
             vec!["--backup"],

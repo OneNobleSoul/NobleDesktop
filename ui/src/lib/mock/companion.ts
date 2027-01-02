@@ -1,24 +1,30 @@
-// The companion in the browser. With &monitors=2 there is a second screen to the right, where nobody sees it:
-// it visits that one and comes back after a few seconds.
-import type { Arrival, MonitorInfo } from '../types';
+// The companion in the browser. With &monitors=2 it visits the second screen and comes back after a few seconds.
+// A second animal that lives apart moves for good.
+import type { CompanionPlace } from '../types';
 import type { Emit, Handlers } from './features';
-import { param } from './tools';
+import { hasSecond } from './monitors';
 
 const VISIT_MS = 4000;
-const hasSecond = (): boolean => param('monitors') === '2';
-
-/** The screens beside the one of the preview. */
-export const moreMonitors = (first: MonitorInfo): MonitorInfo[] =>
-  hasSecond() ? [{ ...first, index: 1, name: 'Demo 2', x: first.x + first.width, primary: false, workX: first.x + first.width, workY: first.y, workWidth: first.width, workHeight: first.height }] : [];
 
 export function companionMock(emit: Emit, _empty: boolean): Handlers<'companion_place' | 'companion_go' | 'companion_carry' | 'companion_do' | 'companion_nap' | 'companion_front'> {
-  const here = (monitor: number, arrival: Arrival) => emit('companion:here', { monitor, arrival });
+  let monitor = 0;
+  const here = (place: Omit<CompanionPlace, 'monitor'>) => emit('companion:here', { monitor, ...place });
   return {
-    companion_place: () => ({ monitor: 0, arrival: null }),
-    companion_go: ({ to, arrival }) => {
-      if (!hasSecond() || to !== 1) return false;
-      here(to, arrival);
-      setTimeout(() => here(0, { side: 'right' }), VISIT_MS);
+    companion_place: () => ({ monitor, arrival: null }),
+    companion_go: async ({ to, arrival }) => {
+      if (!hasSecond() || to > 1) return false;
+      if (arrival.who === 'second') {
+        const { patch } = await import('../state/app.svelte');
+        here({ arrival: null, second: arrival });
+        patch({ companion: { second: { monitor: to } } });
+        return true;
+      }
+      monitor = to;
+      here({ arrival });
+      setTimeout(() => {
+        monitor = 0;
+        here({ arrival: { side: 'right' } });
+      }, VISIT_MS);
       return true;
     },
     companion_carry: () => {},

@@ -10,6 +10,7 @@
   import { watchWorkArea } from '$lib/state/env.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import { live } from '$lib/tools/live';
+  import { hasDock } from '$lib/tools/screens';
   import type { CallState } from '$lib/types';
   import { join } from '$lib/widgets/data/join';
   import { useSeconds } from '$lib/widgets/data/now.svelte';
@@ -50,7 +51,7 @@
   });
   const frame = $derived(frameFor(flat));
   /** A dock that hides itself at the top edge needs that edge. */
-  const floating = $derived(enabled('dock') && app.settings.dock.autohide && app.settings.appearance.dock.edge === 'top');
+  const floating = $derived(hasDock(app.settings, 0, app.env.monitors.length) && app.settings.dock.autohide && app.settings.appearance.dock.edge === 'top');
 
   const notes = new Notes();
   watchNews(notes);

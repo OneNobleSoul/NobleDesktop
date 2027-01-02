@@ -19,6 +19,9 @@ it('explains known errors in the language of the app', async () => {
   expect(await fail('SetWindowPos failed (0x80070005)')).toEqual(['Windows hat den Zugriff verweigert.']);
   expect(await fail('C:\\x\\notes.json: There is not enough space on the disk. (os error 112)')).toEqual(['Der Datenträger ist voll.']);
   expect(await fail('C:\\x\\board.json: The process cannot access the file. (os error 32)')).toEqual(['Die Datei wird gerade von einem anderen Programm benutzt.']);
+  for (const blocked of ['C:\\x\\snippets.json: The file contains a virus. (os error 225)', 'copying the file failed (0x800700E1)']) {
+    expect(await fail(blocked)).toEqual(['Dein Virenschutz hat die Datei gesperrt.']);
+  }
   for (const gone of ['not found: abc', 'the file is no longer there', 'this scan is no longer available', 'the window no longer exists', 'C:\\x does not exist']) {
     expect(await fail(gone)).toEqual(['Das gibt es nicht mehr.']);
   }
@@ -36,6 +39,7 @@ it('explains what the backend refuses', async () => {
   expect(await fail('refused: 32 widgets are installed already')).toEqual(['Mehr als 32 eigene Widgets gehen nicht. Entferne zuerst eins.']);
   expect(await fail('not found: the widget is no longer open')).toEqual(['Das gibt es nicht mehr.']);
   expect(await fail('there is nothing to undo')).toEqual(['Es gibt nichts zum Zurücknehmen.']);
+  expect(await fail('refused: a game fills the screen')).toEqual(['Während ein Spiel den Bildschirm füllt, geht das nicht.']);
   expect(await fail('no connection')).toEqual(['Keine Verbindung zum Server.']);
   expect(await fail('this update no longer exists')).toEqual(['Das gibt es nicht mehr.']);
 });

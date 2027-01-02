@@ -1,26 +1,35 @@
 <script lang="ts">
   import Companion from '$lib/companion/Companion.svelte';
+  import { Rewards as Earned } from '$lib/companion/rewards.svelte';
   import { skins, type Pose } from '$lib/companion/skins';
   import { Wardrobe } from '$lib/companion/wardrobe.svelte';
   import Field from '$lib/components/Field.svelte';
   import TextField from '$lib/components/TextField.svelte';
+  import Toggle from '$lib/components/Toggle.svelte';
+  import type { DeepPartial } from '$lib/ipc';
   import { app, patch } from '$lib/state/app.svelte';
   import { local, translator } from '$lib/state/i18n.svelte';
-  import type { Companion as Settings, CompanionBehavior } from '$lib/types';
+  import type { Companion as Settings, CompanionBehavior, Who } from '$lib/types';
   import WallpaperFill from '../../mini/WallpaperFill.svelte';
   import Choices from '../../parts/Choices.svelte';
   import Range from '../../parts/Range.svelte';
   import Section from '../../parts/Section.svelte';
   import StylePage from '../../parts/StylePage.svelte';
+  import { openTab } from '../../parts/tabs';
+  import Tabs from '../../parts/Tabs.svelte';
   import { percent } from '../../util/format';
   import Dressed from './Dressed.svelte';
   import Play from './Play.svelte';
+  import Rewards from './Rewards.svelte';
   import WearSection from './WearSection.svelte';
   import Whereabouts from './Whereabouts.svelte';
 
   const t = translator({
     title: ['Begleiter', 'Companion'],
     lead: ['Läuft über deinen Desktop, sitzt auf Fenstern und erinnert dich an Pausen.', 'Walks across your desktop, sits on windows and reminds you of breaks.'],
+    second: ['Zweites Tier', 'Second animal'],
+    secondHint: ['Ein eigenes Tier mit eigenem Namen. Die beiden jagen sich, teilen sich den Ball und schlafen nebeneinander. Ein neuer Look ändert es nicht.', 'An animal of its own with its own name. The two chase each other, share the ball and sleep side by side. A new look does not change it.'],
+    who: ['Welches Tier', 'Which animal'],
     animal: ['Tier', 'Animal'], cats: ['Katzen', 'Cats'], others: ['Andere Tiere', 'Other animals'],
     character: ['Charakter', 'Character'],
     name: ['Name', 'Name'], nameHint: ['So stellt sich dein Begleiter vor.', 'This is how your companion introduces itself.'],
@@ -32,9 +41,13 @@
     stroke: ['{name} streicheln', 'Pet {name}'],
   });
 
-  const c = $derived(app.settings.appearance.companion);
   const a = $derived(app.settings.appearance);
-  const set = (companion: Partial<Settings>) => patch({ appearance: { companion } });
+  const second = $derived(app.settings.companion.second);
+  const tabs = $derived<{ id: Who; label: string }[]>([{ id: 'first', label: a.companion.name }, ...(second.enabled ? [{ id: 'second' as const, label: second.look.name }] : [])]);
+  /** The animal that is shown and changed here. */
+  const who = $derived(openTab('companion', tabs));
+  const c = $derived(who === 'second' ? second.look : a.companion);
+  const set = (change: DeepPartial<Settings>) => void patch(who === 'second' ? { companion: { second: { look: change } } } : { appearance: { companion: change } });
   const groups = [
     { id: 'cats', list: skins.filter((s) => s.species === 'cat') },
     { id: 'others', list: skins.filter((s) => s.species !== 'cat') },
@@ -46,7 +59,8 @@
   let mood = $state<'happy' | 'sleep'>();
   let calm: ReturnType<typeof setTimeout> | undefined;
   const pose = $derived<Pose>(mood ?? (c.behavior === 'sleep' ? 'sleep' : 'sit'));
-  const wardrobe = new Wardrobe();
+  const wardrobe = new Wardrobe(() => c.wear);
+  const earned = new Earned();
 
   function look(e: PointerEvent): void {
     if (!stage) return;
@@ -74,6 +88,11 @@
     </button>
   {/snippet}
 
+  <Section id="second">
+    <Field label={t('second')} hint={t('secondHint')}><Toggle checked={second.enabled} label={t('second')} onchange={(enabled) => void patch({ companion: { second: { enabled } } })} /></Field>
+  </Section>
+  {#if second.enabled}<Tabs page="companion" label={t('who')} {tabs} current={who} />{/if}
+
   <Section title={t('animal')} id="animal">
     {#each groups as group (group.id)}
       <div class="skins" role="group" aria-label={t(group.id)}>
@@ -88,7 +107,7 @@
   </Section>
 
   <!-- A new bed is tried at once. -->
-  <WearSection byItself={wardrobe.byItself} onbed={() => feel('sleep', 4000)} />
+  <WearSection pet={c} {set} isUnlocked={(id) => earned.isUnlocked(id)} byItself={wardrobe.byItself} onbed={() => feel('sleep', 4000)} />
 
   <Section title={t('character')} id="character">
     <div>
@@ -99,7 +118,8 @@
   </Section>
 
   <Whereabouts />
-  <Play />
+  <Play {earned} />
+  <Rewards {earned} pet={c} {set} />
 </StylePage>
 
 <style>

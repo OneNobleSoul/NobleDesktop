@@ -1,32 +1,48 @@
-// A ball of yarn that rolls, bounces and can be thrown by hand.
+// A toy that rolls, bounces and can be thrown by hand: the ball of yarn and the tennis ball.
+import type { CompanionToy } from '../../types';
 import type { World } from '../brain/world';
 import { Thread } from './thread';
 import { clamp, Toy } from './toy';
 
 const DEGREES = 180 / Math.PI;
+/** `r` is a share of the size of the animal. */
+const KINDS: Record<CompanionToy, { r: number; bounce: number }> = {
+  yarn: { r: 0.13, bounce: 0.56 }, tennis: { r: 0.11, bounce: 0.72 }, mouse: { r: 0.12, bounce: 0.3 },
+};
+
+/** What the picture of a toy needs, see Plaything.svelte. */
+export interface DrawnToy { kind: CompanionToy; x: number; y: number; r: number; turn: number; air: boolean; thread?: string; side?: 1 | -1; key?: number }
 
 export class Ball extends Toy {
   held = false;
-  protected readonly bounce = 0.56;
-  private readonly yarn: Thread;
+  private readonly yarn: Thread | undefined;
   private handX = 0;
   private handY = 0;
 
   constructor(world: World, x: number, y: number) {
     super(world, x, y);
-    this.yarn = new Thread(this.x, this.y + this.r, this.r);
+    if (this.kind === 'yarn') this.yarn = new Thread(this.x, this.y + this.r, this.r);
   }
 
+  get kind(): CompanionToy {
+    return 'yarn';
+  }
   get r(): number {
-    return this.world.size * 0.13;
+    return this.world.size * KINDS[this.kind].r;
+  }
+  protected get bounce(): number {
+    return KINDS[this.kind].bounce;
   }
   /** Fastest throw or kick in px per second. */
   get limit(): number {
     return this.world.size * 16;
   }
-  /** SVG path of the loose end in px, relative to the centre. */
+  /** SVG path of the loose end in px, relative to the centre. Empty for a toy without one. */
   get thread(): string {
-    return this.yarn.path(this.x, this.y, this.r);
+    return this.yarn?.path(this.x, this.y, this.r) ?? '';
+  }
+  get drawn(): DrawnToy {
+    return { kind: this.kind, x: this.drawX, y: this.drawY, r: this.r, turn: this.turn, air: this.air, thread: this.thread };
   }
 
   /** A push with the paw. Without a `vy` upwards it rolls. */
@@ -51,7 +67,7 @@ export class Ball extends Toy {
     this.launch(this.vx, this.vy);
   }
 
-  private launch(vx: number, vy: number): void {
+  protected launch(vx: number, vy: number): void {
     const scale = Math.min(1, this.limit / Math.max(1, Math.hypot(vx, vy)));
     this.vx = vx * scale;
     this.vy = vy * scale;
@@ -63,12 +79,12 @@ export class Ball extends Toy {
   protected override advance(dt: number): void {
     if (this.held) this.follow(dt);
     else super.advance(dt);
-    this.yarn.step(dt, this.x, this.y + this.r * 0.9, this.r, this.gravity, this.world);
+    this.yarn?.step(dt, this.x, this.y + this.r * 0.9, this.r, this.gravity, this.world);
   }
 
   protected override carry(dx: number, dy: number): void {
     super.carry(dx, dy);
-    this.yarn.shift(dx, dy);
+    this.yarn?.shift(dx, dy);
   }
 
   /** Glides to the hand and remembers its speed for the throw. */
@@ -96,5 +112,11 @@ export class Ball extends Toy {
     this.x += this.vx * dt;
     this.spin = (this.vx / this.r) * DEGREES;
     this.turn += this.spin * dt;
+  }
+}
+
+export class TennisBall extends Ball {
+  override get kind(): CompanionToy {
+    return 'tennis';
   }
 }

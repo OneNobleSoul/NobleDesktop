@@ -4,11 +4,12 @@
 import { defaultSettings } from './defaults';
 import type { Args, Backend, Commands, Events, Result } from './ipc';
 import { builtinLooks } from './looks';
-import { moreMonitors } from './mock/companion';
 import { featureMocks } from './mock/features';
+import { screens } from './mock/monitors';
+import { base64Encode } from './tools/encode';
 import type {
   Appearance, AppWindow, AudioState, BlockerState, CleanupCategory, ClipEntry, Collections, DiskNode, FocusMode, FocusState,
-  InstalledApp, Look, MediaState, MonitorInfo, RestoreEntry, Settings, StartApp, SystemStats,
+  InstalledApp, Look, MediaState, RestoreEntry, Settings, StartApp, SystemStats,
 } from './types';
 import { mergePatch } from './util/merge';
 
@@ -77,6 +78,13 @@ export function createMock(): Backend {
       { id: 'h1', title: 'Lesen', icon: 'heart', color: '#f5a65b', goal: 1, log: log('111110111011111100110111101111'), order: 2, createdAt: now },
       { id: 'h2', title: 'Rücken dehnen', icon: 'star', color: '#a48bf5', goal: 1, log: log('011010110101001101011010010110'), order: 3, createdAt: now },
     ],
+    snippets: ([
+      ['Begrüßung', 'Hallo {name},\n\ndanke für deine Nachricht. Ich melde mich bis {datum}.\n\nViele Grüße', 'mail antwort', ['name', 'datum']],
+      ['Portscan', 'nmap -sV {ziel}', 'nmap dienste', ['ziel']],
+      ['Test auf Vorlagen', '{\n  "name": "{{7*7}}",\n  "role": "user"\n}', 'ssti json', []],
+    ] as const).map(([title, text, keywords, fields], i) => ({
+      id: `b${i + 1}`, title, text64: base64Encode(text), keywords, fields: [...fields], createdAt: now - i * 864e5, updatedAt: now - i * 864e5,
+    })),
   };
 
   const clip = (kind: ClipEntry['kind'], text: string, sourceApp: string, age: number, pinned = false): ClipEntry => ({
@@ -97,9 +105,9 @@ export function createMock(): Backend {
   }
 
   let windows: AppWindow[] = [
-    { hwnd: 1, title: 'NobleDesktop – GitHub', process: 'chrome.exe', exe: 'C:\\Program Files\\Google\\Chrome\\chrome.exe', appId: '', minimized: false, focused: true },
-    { hwnd: 2, title: 'model.rs – Visual Studio Code', process: 'code.exe', exe: 'C:\\Program Files\\VS Code\\Code.exe', appId: '', minimized: false, focused: false },
-    { hwnd: 3, title: 'Musik', process: 'spotify.exe', exe: 'C:\\Users\\Demo\\Spotify\\Spotify.exe', appId: '', minimized: true, focused: false },
+    { hwnd: 1, title: 'NobleDesktop – GitHub', process: 'chrome.exe', exe: 'C:\\Program Files\\Google\\Chrome\\chrome.exe', appId: '', minimized: false, focused: true, monitor: 0 },
+    { hwnd: 2, title: 'model.rs – Visual Studio Code', process: 'code.exe', exe: 'C:\\Program Files\\VS Code\\Code.exe', appId: '', minimized: false, focused: false, monitor: 1 },
+    { hwnd: 3, title: 'Musik', process: 'spotify.exe', exe: 'C:\\Users\\Demo\\Spotify\\Spotify.exe', appId: '', minimized: true, focused: false, monitor: 0 },
   ];
   const apps: StartApp[] = ['Explorer', 'Google Chrome', 'Visual Studio Code', 'Spotify', 'Terminal', 'Rechner', 'Paint', 'Obsidian', 'Steam', 'Discord'].map((name) => ({
     id: name.toLowerCase().replaceAll(' ', '-'), name, target: `C:\\Start\\${name}.lnk`,
@@ -205,18 +213,7 @@ export function createMock(): Backend {
       return saveSettings({ ...mergePatch(settings, patch), ...(touchesLook ? { activeLook: null } : {}) });
     },
     reset_settings: () => saveSettings({ ...defaultSettings(), onboarded: true }),
-    get_env: () => {
-      // The strip of the dock stays free for our own views, also below a dock that floats.
-      const { edge, iconSize } = settings.appearance.dock;
-      const strip = settings.modules.dock && !settings.dock.autohide ? iconSize + 28 : 0;
-      const across = edge === 'left' || edge === 'right';
-      const monitor: MonitorInfo = {
-        index: 0, name: 'Demo', x: 0, y: 0, width: innerWidth, height: innerHeight, scale: devicePixelRatio, primary: true,
-        workX: edge === 'left' ? strip : 0, workY: edge === 'top' ? strip : 0,
-        workWidth: innerWidth - (across ? strip : 0), workHeight: innerHeight - (across ? 0 : strip),
-      };
-      return { platform: 'browser', version: '0.1.0', osBuild: 26100, dataDir: '%APPDATA%\\NobleDesktop', demo: true, monitors: [monitor, ...moreMonitors(monitor)] };
-    },
+    get_env: () => ({ platform: 'browser', version: '0.1.0', osBuild: 26100, dataDir: '%APPDATA%\\NobleDesktop', demo: true, ...screens(settings) }),
 
     list_looks: () => structuredClone(looks),
     apply_look: ({ id, keep }) => {
@@ -259,8 +256,8 @@ export function createMock(): Backend {
     items_save: ({ kind, item }) => {
       const list = store[kind] as { id: string }[];
       const i = list.findIndex((x) => x.id === item.id);
-      const blank = { createdAt: Date.now(), updatedAt: Date.now(), done: false, read: false, pinned: false, enabled: true, repeat: 'none', due: '', body: '', color: '', day: '', stage: 'none', cover: '', icon: '', goal: 1, log: {}, order: Date.now(), doneAt: 0, lastFired: 0 };
-      const saved = { ...(i >= 0 ? list[i] : blank), ...item, id: item.id || uid(), ...(kind === 'notes' && { updatedAt: Date.now() }) };
+      const blank = { createdAt: Date.now(), updatedAt: Date.now(), done: false, read: false, pinned: false, enabled: true, repeat: 'none', due: '', body: '', color: '', day: '', stage: 'none', cover: '', icon: '', goal: 1, log: {}, text64: '', keywords: '', fields: [], order: Date.now(), doneAt: 0, lastFired: 0 };
+      const saved = { ...(i >= 0 ? list[i] : blank), ...item, id: item.id || uid(), ...((kind === 'notes' || kind === 'snippets') && { updatedAt: Date.now() }) };
       if (i >= 0) list[i] = saved;
       else list.push(saved);
       emit('items', { kind });

@@ -3,7 +3,7 @@ import type { AppWindow, PinnedApp, StartApp } from '$lib/types';
 import { belongs, buildApps, clickAction, move, pinFrom } from './groups';
 
 const win = (hwnd: number, process: string, extra: Partial<AppWindow> = {}): AppWindow => ({
-  hwnd, title: process, process, exe: `C:\\Apps\\${process}`, appId: '', minimized: false, focused: false, ...extra,
+  hwnd, title: process, process, exe: `C:\\Apps\\${process}`, appId: '', minimized: false, focused: false, monitor: 0, ...extra,
 });
 const pin = (name: string, target = `C:\\Start\\${name}.lnk`): PinnedApp => ({ id: name, name, target });
 const apps: StartApp[] = [pin('Google Chrome'), pin('Visual Studio Code'), pin('Visual Studio')];

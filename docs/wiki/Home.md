@@ -10,16 +10,16 @@ ohne Konto und ohne Telemetrie.
 | --- | --- |
 | [[Installation]] | Installieren, einrichten, aktualisieren, entfernen |
 | [[Looks]] | Fertige Looks, eigene Looks, Zeitplan |
-| [[Widgets-und-Dock]] | Widgets anordnen, Dock statt Taskleiste, Desktop-Symbole |
+| [[Widgets-und-Dock]] | Widgets anordnen, Dock statt Taskleiste, auch auf jedem Bildschirm, Desktop-Symbole |
 | [[Eigene-Widgets]] | Widgets von anderen hinzufügen und selbst bauen |
 | [[Insel-und-Schnelleinstellungen]] | Musik, Anrufe, WLAN, Helligkeit, Ausschalten |
 | [[Pinnwand-und-Notizen]] | Bilder sammeln, zeichnen, die Woche planen |
 | [[Kalender]] | Termine verbinden, erinnern lassen, Treffen beitreten |
-| [[Begleiter]] | Katzen und andere Tiere auf dem Desktop, Spielzeug, Hüte, mehrere Bildschirme |
+| [[Begleiter]] | Katzen und andere Tiere auf dem Desktop, zweites Tier, Spielzeug, Hüte, Belohnungen, mehrere Bildschirme |
 | [[Arbeitsbereiche]] | Programme und Fenster mit einem Klick |
-| [[Spiele]] | Spielzeit, Fadenkreuze, Empfindlichkeit, Agenten-Würfel |
+| [[Spiele]] | Spielzeit, Profile, zweiter Bildschirm, Fadenkreuze, Empfindlichkeit, Agenten-Würfel |
 | [[Fokus]] | Timer, Sprints für ADHS, Gewohnheiten, Wächter, Websperre, Nachtlicht |
-| [[Werkzeuge]] | Suche, Text vom Bildschirm, Zwischenablage, Aufnahme, Downloads, Aufräumen |
+| [[Werkzeuge]] | Suche, Bildschirmfoto, Text vom Bildschirm, Zwischenablage, Textbausteine, Aufnahme, Downloads, Aufräumen |
 | [[Diskret-Modus]] | NobleDesktop aus geteilten Bildschirmen heraushalten |
 | [[Sicherung-und-Umzug]] | Alles in einer Datei, auch für einen neuen PC |
 | [[Tastenkürzel-und-Befehle]] | Kürzel und Kommandozeile |

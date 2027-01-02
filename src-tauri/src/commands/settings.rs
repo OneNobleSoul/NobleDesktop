@@ -1,6 +1,6 @@
 use noble_core::journal::RestoreEntry;
 use noble_core::model::Settings;
-use noble_win::monitors::Monitor;
+use noble_win::monitors::{Monitor, Rect};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, State};
 use super::blocking;
 use crate::error::Result;
 use crate::state::{lock, AppState};
-use crate::{actions, hotkeys, restore, sync, windows};
+use crate::{actions, games, hotkeys, restore, sync, windows};
 
 #[tauri::command]
 pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings> {
@@ -22,7 +22,7 @@ pub async fn patch_settings(app: AppHandle, patch: Value) -> Result<Settings> {
 
 #[tauri::command]
 pub async fn reset_settings(app: AppHandle) -> Result<Settings> {
-    sync::update(&app, |store| {
+    let settings = sync::update(&app, |store| {
         // The welcome steps do not come back.
         store
             .replace(Settings {
@@ -30,7 +30,9 @@ pub async fn reset_settings(app: AppHandle) -> Result<Settings> {
                 ..Settings::default()
             })
             .map(|_| ())
-    })
+    })?;
+    games::profile::let_go(&app);
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -56,6 +58,8 @@ pub struct Env {
     version: &'static str,
     os_build: u32,
     monitors: Vec<Monitor>,
+    /// As Windows and Chromium know them, so with the strip of a floating dock. In the order of the monitors.
+    work_areas: Vec<Rect>,
     data_dir: String,
     demo: bool,
 }
@@ -67,6 +71,7 @@ pub async fn get_env(app: AppHandle, state: State<'_, AppState>) -> Result<Env> 
         version: env!("CARGO_PKG_VERSION"),
         os_build: noble_win::system::os_build(),
         monitors: windows::monitors(&app),
+        work_areas: windows::system_monitors(&app).iter().map(Monitor::work_area).collect(),
         data_dir: state.paths.data.display().to_string(),
         demo: false,
     })

@@ -2,6 +2,7 @@
 
 mod actions;
 mod app;
+mod beside;
 mod blocker;
 mod boards;
 mod calendar;
@@ -23,14 +24,18 @@ mod log;
 mod media;
 mod messages;
 mod mute;
+mod pick;
 mod quick;
 mod restore;
+mod rewards;
+mod screenshot;
 mod screentext;
 mod services;
 mod state;
 mod sync;
 mod tray;
 mod update;
+mod userfile;
 mod watchdog;
 mod web;
 mod windows;

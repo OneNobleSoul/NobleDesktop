@@ -1,6 +1,9 @@
 //! Notices that a game runs, counts how long, and reminds of a break. It only reads the list of running
 //! programs, never anything of the game itself.
 
+pub mod profile;
+pub mod volumes;
+
 use std::time::{Duration, Instant};
 
 use noble_core::games::{self, BreakTimer, Game, PlayedDay, Playtime};
@@ -33,6 +36,8 @@ pub struct Running {
 #[derive(Debug, Clone, Serialize)]
 pub struct GamesState {
     pub running: Option<Running>,
+    /// Key of the profile in force.
+    pub profile: Option<String>,
     /// What is recognized without any setting.
     pub known: Vec<Game>,
     /// The last 90 days with games, the oldest first.
@@ -53,10 +58,17 @@ fn first_day() -> String {
 }
 
 pub fn state(app: &AppHandle) -> GamesState {
+    let state = app.state::<AppState>();
+    let (running, profile) = {
+        let runtime = lock(&state.runtime);
+        (runtime.game.clone(), runtime.profile.as_ref().map(|profile| profile.game.clone()))
+    };
+    let days = lock(&state.playtime).since(&first_day());
     GamesState {
-        running: running(app),
+        running,
+        profile,
         known: games::known(),
-        days: lock(&app.state::<AppState>().playtime).since(&first_day()),
+        days,
     }
 }
 
@@ -144,15 +156,35 @@ impl Watch {
         self.breaks.pass(seconds, before.is_some());
 
         let changed = found != before.as_ref().map(|r| r.game.clone());
+        let mut switch = None;
         if changed {
-            let now = found.map(|game| Running { game, since: now_ms() });
-            lock(&state.runtime).game = now;
+            let profile = found
+                .as_ref()
+                .and_then(|game| games::profile_for(&settings.games, &game.id))
+                .cloned();
+            let name = found.as_ref().map(|game| game.name.clone()).unwrap_or_default();
+            let mut runtime = lock(&state.runtime);
+            runtime.game = found.map(|game| Running { game, since: now_ms() });
+            // Together, so that nobody sees a game with the turbo of another one.
+            let old = std::mem::replace(&mut runtime.profile, profile.clone());
+            switch = Some((old, profile, name));
         }
         let is_due = self.saved.is_none_or(|at| at.elapsed() >= SAVE);
         if changed || before.is_some() && is_due {
             self.saved = Some(Instant::now());
             save(app);
             tell(app);
+        }
+        match switch {
+            Some((old, new, name)) => {
+                if old.is_some() {
+                    profile::end(app);
+                }
+                if let Some(new) = new {
+                    profile::begin(app, &new, &name);
+                }
+            }
+            None => profile::follow(app),
         }
         self.remind(app, &settings);
     }

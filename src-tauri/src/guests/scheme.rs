@@ -165,7 +165,16 @@ mod tests {
     #[test]
     fn only_desks_may_ask() {
         assert!(may_ask("desk-0", "152.0.1.1", true));
-        for label in ["hub", "dock", "wallpaper-0", "overlay-0", "message-whatsapp", "web", "mydesk-0", ""] {
+        for label in [
+            "hub",
+            "dock-0",
+            "wallpaper-0",
+            "overlay-0",
+            "message-whatsapp",
+            "web",
+            "mydesk-0",
+            "",
+        ] {
             assert!(!may_ask(label, "152.0.1.1", true), "{label}");
         }
         assert!(!may_ask("desk-0", "151.0.1.1", true));

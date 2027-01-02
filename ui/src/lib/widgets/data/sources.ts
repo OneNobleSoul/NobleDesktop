@@ -18,6 +18,7 @@ export const useReminders = collection('reminders', sample.reminders);
 export const useReading = collection('reading', sample.reading);
 export const useShelf = collection('shelf', sample.shelf);
 export const useHabits = collection('habits', sample.habits);
+export const useSnippets = collection('snippets', () => []);
 
 /** Enough for the longest list a widget can show. */
 const CLIP_LIMIT = 40;
@@ -43,7 +44,7 @@ export const useFocus = source<FocusState>({
 });
 
 export const useGames = source<GamesState>({
-  initial: { running: null, known: [], days: [] },
+  initial: { running: null, profile: null, known: [], days: [] },
   load: () => call('games_state'),
   listen: (set) => on('games', set),
   sample: sample.games,

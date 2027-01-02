@@ -66,6 +66,12 @@ pub fn appbar_unregister(hwnd: isize) {
     imp::appbar_unregister(hwnd);
 }
 
+/// Like [`appbar_unregister`] for windows that are gone because their program has crashed. Explorer keeps their
+/// strips until it has a reason to look.
+pub fn appbar_clear(dead: &[isize]) {
+    imp::appbar_clear(dead);
+}
+
 /// Identifies the taskbar of the main monitor. Another value means that Explorer was restarted and
 /// forgot the reserved edges. 0 while there is no taskbar.
 pub fn id() -> isize {
@@ -156,6 +162,8 @@ mod imp {
 
     pub fn appbar_unregister(_: isize) {}
 
+    pub fn appbar_clear(_: &[isize]) {}
+
     pub fn id() -> isize {
         0
     }
@@ -187,8 +195,8 @@ mod imp {
         ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, GetAncestor, GetCursorPos, GetWindowRect, IsWindowVisible, RegisterWindowMessageW, ShowWindowAsync, WindowFromPoint,
-        GA_ROOT, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNA,
+        CreateWindowExW, DestroyWindow, FindWindowExW, GetAncestor, GetCursorPos, GetWindowRect, IsWindowVisible, RegisterWindowMessageW,
+        ShowWindowAsync, WindowFromPoint, GA_ROOT, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNA, WS_EX_TOOLWINDOW, WS_POPUP,
     };
 
     const PRIMARY: PCWSTR = w!("Shell_TrayWnd");
@@ -353,6 +361,29 @@ mod imp {
         );
     }
 
+    pub fn appbar_clear(dead: &[isize]) {
+        let free = || -> Vec<Rect> { monitors::list().iter().map(Monitor::work_area).collect() };
+        let before = free();
+        dead.iter().for_each(|hwnd| appbar_unregister(*hwnd));
+        if free() == before {
+            shake();
+        }
+    }
+
+    /// Explorer drops bars without a window when it tells the others about a change, but it has counted the free
+    /// space before that. So it needs a second change, and it counts each monitor on its own.
+    fn shake() {
+        // SAFETY: `STATIC` is a class of Windows itself, no pointers are passed on.
+        let window = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) };
+        let Ok(window) = window else { return };
+        for monitor in monitors::list() {
+            let _ = appbar_register(window.0 as isize, DockEdge::Top, 1, &monitor);
+        }
+        appbar_unregister(window.0 as isize);
+        // SAFETY: we created the window on this thread and nobody else destroys it.
+        let _ = unsafe { DestroyWindow(window) };
+    }
+
     /// The process of Explorer that owns the taskbar, 0 while there is none.
     pub(crate) fn process() -> u32 {
         bars(PRIMARY).next().map_or(0, process_id)
@@ -436,7 +467,7 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::appwindows::testing::{desktop_lock, pump, TestWindow};
+        use crate::appwindows::testing::{desktop_lock, pump, wait_until, TestWindow};
         use crate::monitors;
         use windows::Win32::UI::WindowsAndMessaging::WS_POPUP;
 
@@ -533,6 +564,33 @@ mod imp {
             let second = appbar_register(docks[1].id(), DockEdge::Left, 30, &monitor).unwrap();
             assert_eq!((second.x, second.w), (first.right(), 30));
             docks.iter().for_each(|dock| appbar_unregister(dock.id()));
+        }
+
+        #[test]
+        fn a_dock_that_died_gives_its_strip_back() {
+            let _desktop = desktop_lock();
+            let monitor = monitors::list().remove(0);
+            let window = || TestWindow::new("NobleDock", "Dock", Rect::new(0, 0, 100, 64), WS_POPUP);
+            let free = || monitors::list().remove(0).work_area();
+            let before = free();
+            let dead = window();
+            let id = dead.id();
+            let first = appbar_register(id, DockEdge::Left, 50, &monitor).unwrap();
+            drop(dead);
+            appbar_clear(&[id]);
+            assert!(wait_until(|| free() == before), "{:?}", free());
+            let next = window();
+            assert_eq!(appbar_register(next.id(), DockEdge::Left, 50, &monitor).unwrap(), first);
+            appbar_unregister(next.id());
+        }
+
+        #[test]
+        fn a_second_change_is_harmless() {
+            let _desktop = desktop_lock();
+            let free = || monitors::list().remove(0).work_area();
+            let before = free();
+            shake();
+            assert!(wait_until(|| free() == before), "{:?}", free());
         }
     }
 }

@@ -8,8 +8,9 @@ use crate::{BackupError, BackupNote, BackupPart, BackupPartInfo, BackupResult, H
 use noble_core::boards::{BoardDoc, BoardImage, BoardInfo, MAX_BOARDS, MAX_INBOX, MAX_PICTURES};
 use noble_core::guests::SLOTS;
 use noble_core::looks::{map_files, LookStore, MAX_FILE_BYTES};
-use noble_core::model::{Habit, Look, Note, ReadingItem, Reminder, Settings, Task};
+use noble_core::model::{Habit, Look, Note, ReadingItem, Reminder, Settings, Task, TextSnippet};
 use noble_core::reminders::collect_due;
+use noble_core::rewards::Rewards;
 use noble_core::store::{retry, settings_from, Item};
 use noble_core::workspaces::{id_of, Workspace, MAX_WORKSPACES};
 use serde::de::DeserializeOwned;
@@ -55,7 +56,13 @@ pub fn merge(
         merge.list(BackupPart::Notes, &[Merge::notes])?;
     }
     if chosen(BackupPart::Lists) {
-        merge.list(BackupPart::Lists, &[Merge::tasks, Merge::habits, Merge::reminders, Merge::reading])?;
+        merge.list(
+            BackupPart::Lists,
+            &[Merge::tasks, Merge::habits, Merge::reminders, Merge::reading, Merge::rewards],
+        )?;
+    }
+    if chosen(BackupPart::Snippets) {
+        merge.list(BackupPart::Snippets, &[Merge::snippets])?;
     }
     if chosen(BackupPart::Boards) {
         merge.boards()?;
@@ -386,6 +393,34 @@ impl Merge<'_> {
         self.merge_list(&Entry::Notes, new, |here, new| {
             (new.updated_at > here.updated_at).then(|| new.clone())
         })
+    }
+
+    fn snippets(&mut self) -> Result<Taken> {
+        let Some(mut new) = self.arrived::<Vec<TextSnippet>>(&Entry::Snippets)? else {
+            return Ok((0, 0));
+        };
+        for snippet in &mut new {
+            snippet.created_at = snippet.created_at.min(self.here.now_ms);
+            snippet.updated_at = snippet.updated_at.min(self.here.now_ms);
+        }
+        self.merge_list(&Entry::Snippets, new, |here, new| {
+            (new.updated_at > here.updated_at).then(|| new.clone())
+        })
+    }
+
+    /// Both together in either mode, because treats are never lost.
+    fn rewards(&mut self) -> Result<Taken> {
+        let Some(new) = self.arrived::<Rewards>(&Entry::Rewards)? else {
+            return Ok((0, 0));
+        };
+        let here = self.present::<Rewards>(&Entry::Rewards)?.unwrap_or_default().repaired();
+        let both = here.clone().merge(new);
+        if both == here {
+            return Ok((0, 0));
+        }
+        self.put(&Entry::Rewards, &both)?;
+        let bytes = fs::metadata(self.unpacked(&Entry::Rewards)).map_or(0, |file| file.len());
+        Ok((1, bytes))
     }
 
     fn tasks(&mut self) -> Result<Taken> {

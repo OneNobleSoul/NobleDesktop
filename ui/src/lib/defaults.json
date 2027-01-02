@@ -105,7 +105,12 @@
     "hideTaskbar": false,
     "autohide": false,
     "reserve": false,
-    "showRunning": true
+    "showRunning": true,
+    "screens": "main",
+    "monitors": [
+      0
+    ],
+    "ownWindows": false
   },
   "desktop": {
     "hideIcons": false
@@ -116,7 +121,26 @@
     "climb": true,
     "behind": false,
     "awake": false,
-    "seasonal": true
+    "seasonal": true,
+    "rewards": true,
+    "toy": "yarn",
+    "second": {
+      "enabled": false,
+      "apart": false,
+      "monitor": 1,
+      "look": {
+        "skin": "ginger",
+        "name": "Mia",
+        "behavior": "roam",
+        "size": 0.8,
+        "wear": {
+          "head": "none",
+          "face": "none",
+          "neck": "none"
+        },
+        "bed": "cushion"
+      }
+    }
   },
   "clipboard": {
     "maxEntries": 500,
@@ -205,6 +229,7 @@
     "palette": "Ctrl+Alt+Space",
     "quick": "Ctrl+Alt+C",
     "screenText": "Ctrl+Alt+X",
+    "screenshot": "Ctrl+Alt+P",
     "shelf": "Ctrl+Alt+S"
   },
   "recorder": {
@@ -237,6 +262,10 @@
   "screenText": {
     "language": ""
   },
+  "screenshot": {
+    "folder": "",
+    "keepOwn": false
+  },
   "calendar": {
     "remindMin": 10
   },
@@ -251,6 +280,18 @@
     "sensGame": "valorant",
     "crosshairs": [],
     "agentsSkip": [],
-    "agentsExtra": []
+    "agentsExtra": [],
+    "profiles": [],
+    "beside": {
+      "auto": false,
+      "monitor": 1,
+      "tiles": [
+        "clock",
+        "music",
+        "mixer",
+        "messages",
+        "playtime"
+      ]
+    }
   }
 }

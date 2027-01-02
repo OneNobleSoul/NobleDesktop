@@ -7,6 +7,7 @@
   import Pin from '@lucide/svelte/icons/pin';
   import PinOff from '@lucide/svelte/icons/pin-off';
   import Text from '@lucide/svelte/icons/text';
+  import TextQuote from '@lucide/svelte/icons/text-quote';
   import Trash from '@lucide/svelte/icons/trash-2';
   import IconButton from '$lib/components/IconButton.svelte';
   import { translator } from '$lib/state/i18n.svelte';
@@ -23,13 +24,16 @@
     onpaste: () => void;
     onpin: () => void;
     ondelete: () => void;
+    /** Missing for what cannot be a text snippet. */
+    onkeep?: (() => void) | undefined;
   }
-  let { entry, index, selected, age, onselect, onpaste, onpin, ondelete }: Props = $props();
+  let { entry, index, selected, age, onselect, onpaste, onpin, ondelete, onkeep }: Props = $props();
 
   const t = translator({
     pin: ['Anheften', 'Pin'],
     unpin: ['Nicht mehr anheften', 'Unpin'],
     remove: ['Löschen', 'Delete'],
+    keep: ['Als Baustein merken', 'Keep as a snippet'],
     image: ['Bild, {w} × {h}', 'Image, {w} × {h}'],
     more: ['und {n} weitere', 'and {n} more'],
     lines: ['{n} Zeilen', '{n} lines'],
@@ -62,6 +66,7 @@
     {#if selected}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <span class="tools" onclick={(e) => e.stopPropagation()}>
+        {#if onkeep}<IconButton label={t('keep')} size={28} tabindex={-1} onclick={onkeep}><TextQuote /></IconButton>{/if}
         <IconButton label={t(entry.pinned ? 'unpin' : 'pin')} active={entry.pinned} size={28} tabindex={-1} onclick={onpin}>{#if entry.pinned}<PinOff />{:else}<Pin />{/if}</IconButton>
         <IconButton label={t('remove')} size={28} tabindex={-1} onclick={ondelete}><Trash /></IconButton>
       </span>

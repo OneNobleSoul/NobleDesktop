@@ -4,13 +4,14 @@
 
 import type {
   AppearancePart, Appointment, AppWindow, Arrival, AudioState, BackupCreated, BackupMode, BackupPart, BackupPreview,
-  BackupProgress, BackupState, BlockerState, BoardDoc, BoardImage, BoardInfo, CalendarAdded, CalendarChange,
-  CalendarDraft, CalendarInfo, CallState, CleanupCategory, CleanupResult, ClipEntry, CollectionName, Collections, CompanionAct, CompanionPlace, DesktopItem, DiscreetState,
+  BackupProgress, BackupState, BesideState, BlockerState, BoardDoc, BoardImage, BoardInfo, CalendarAdded, CalendarChange,
+  CalendarDraft, CalendarInfo, CallState, CleanupCategory, CleanupResult, ClipEntry, ClipText, CollectionName, Collections, CompanionAct, CompanionPlace, DesktopItem, DiscreetState,
   DiskNode, DiskProgress, Download, DownloadInfo, DownloadQuality, DownloadTools, DueAppointment, Env, FileHit,
   FileIndexState, FileKind, FlyoutId, FocusMode, FocusState, GuardWarning, GamesState, GuestList, GuestOffer, GuestStop,
   GuestWidget, HubPage, InstalledApp, Look, MediaState, NotificationState, OcrLanguage, Platform, PowerAction,
-  QuickState, RadioKind, Rect, RestoreEntry, ScreenPicture, ScreenTextResult, Settings, StartApp, SystemStats,
-  TurboState, UnreadState, UpdateState, WindowsSettingsPage, Workspace, WorkspaceDraftEntry, WorkspaceState,
+  QuickState, RadioKind, Rect, RestoreEntry, RewardsState, ScreenPicture, ScreenTextResult, Settings, ShotInfo, SnippetHow,
+  SnippetPasted, SnippetsImported, StartApp, SystemStats, TurboState, UnreadState, UpdateState, Who, WindowsSettingsPage,
+  Workspace, WorkspaceDraftEntry, WorkspaceState,
 } from './types';
 
 type None = Record<string, never>;
@@ -53,6 +54,16 @@ export interface Commands {
   clip_clear: [{ keepPinned: boolean }, void];
   /** PNG as data URL. */
   clip_image: [{ id: string }, string];
+
+  // Text snippets. Inserting works only from a flyout, a file only from the hub.
+  /** Text in the clipboard, null without one. */
+  snippet_clipboard: [None, ClipText | null];
+  /** Inserts a filled text into the window that had the keyboard before, or copies it. No history keeps it. */
+  snippet_paste: [{ text: string; how: SnippetHow }, SnippetPasted];
+  /** Opens a save dialog. Null when cancelled. */
+  snippets_export: [None, string | null];
+  /** Opens a file dialog. Null when cancelled. */
+  snippets_import: [None, SnippetsImported | null];
 
   // File shelf
   shelf_add: [{ paths: string[] }, void];
@@ -165,6 +176,10 @@ export interface Commands {
   games_programs: [None, string[]];
   /** Deletes the playtime of all games. Hub only. */
   games_forget: [None, void];
+  /** The view for a second screen. Only from the hub and from the view. */
+  beside_state: [None, BesideState];
+  /** Opens or closes it within half a second. The event `beside` tells when. */
+  beside_show: [{ on: boolean }, void];
 
   // Calendars. Changes work only from the hub.
   calendar_list: [None, CalendarInfo[]];
@@ -214,6 +229,19 @@ export interface Commands {
   screen_text_last: [None, ScreenTextResult | null];
   /** Copies the text after the user has edited it, 1 to 200000 characters. */
   screen_text_copy: [{ text: string }, void];
+
+  // Screenshots
+  /** Lets the user select an area and opens the editor. Cancels a selection that is open. */
+  screenshot: [None, void];
+  // The next four only work in an editor window and mean its own picture.
+  shot_open: [None, ShotInfo];
+  /** PNG. Replaces the clipboard, no history keeps it. */
+  shot_copy: [Uint8Array, void];
+  /** PNG. Answers with the path of the file. */
+  shot_save: [Uint8Array, string];
+  /** Whether something would be lost with the window. Also the answer to `shot:ask`. `stays`: the user keeps the
+   *  picture open, so the app does not end either. */
+  shot_unsaved: [{ on: boolean; stays: boolean }, void];
 
   // System
   stats_get: [None, SystemStats];
@@ -270,12 +298,14 @@ export interface Commands {
   /** It has walked off the screen of this overlay. False when it cannot go there and has to come back. */
   companion_go: [{ to: number; arrival: Arrival }, boolean];
   /** Shows it on another monitor while it is carried over the border, in CSS pixels of that one. Null ends that. */
-  companion_carry: [{ to: number; at: { x: number; y: number } | null }, void];
+  companion_carry: [{ to: number; at: { x: number; y: number; who?: Who } | null }, void];
   companion_do: [{ act: CompanionAct }, void];
   /** The user has put it to bed, or it was woken. */
   companion_nap: [{ on: boolean }, void];
   /** Puts a den in front of all programs for a while. */
   companion_front: [{ on: boolean }, void];
+  /** What focus, water and habits have brought so far. */
+  rewards_state: [None, RewardsState];
   /** Gives the keyboard to the calling desk window or the island. A click does not do that there. */
   focus_window: [None, void];
   /** Dock only: visible size, so the window and the reserved screen edge fit. */
@@ -359,10 +389,13 @@ export interface Events {
   monitors: null;
   /** The animal is on this monitor now. All overlays hear it. */
   'companion:here': CompanionPlace;
-  /** The overlay with the animal: run to that monitor, then `companion_go`. With its own number it stays. */
-  'companion:call': { to: number };
-  'companion:carry': { x: number; y: number } | null;
+  /** The overlay with the animal: run to that monitor, then `companion_go`. With its own number it stays. `who` is
+   *  only there for a second one that goes home alone. */
+  'companion:call': { to: number; who?: Who };
+  'companion:carry': { x: number; y: number; who?: Who } | null;
   'companion:do': CompanionAct;
+  /** Only when something was gained. */
+  rewards: RewardsState;
   /** Short message the companion shows in a speech bubble. */
   say: { text: string; ms: number };
   'edit:mode': boolean;
@@ -373,6 +406,8 @@ export interface Events {
   'workspace:state': WorkspaceState;
   /** A game has started or ended. Repeated every minute while one runs. */
   games: GamesState;
+  /** The view for a second screen has opened or closed. */
+  beside: BesideState;
   /** Sent after every change and at midnight, so appointments have to be read again. */
   calendars: CalendarInfo[];
   'appointment:due': DueAppointment;
@@ -382,6 +417,8 @@ export interface Events {
   /** A widget asks for too many files and has to stop. */
   'guest:flood': { id: string };
   discreet: DiscreetState;
+  /** An editor window should ask whether its picture may go, or the whole app. It answers with `shot_unsaved`. */
+  'shot:ask': { quitting: boolean };
   /** Hub only, at most ten times a second. */
   'backup:progress': BackupProgress;
   'update:state': UpdateState;
@@ -414,7 +451,7 @@ function load(): Promise<Backend> {
 type OptionalArgs<C extends keyof Commands> = Args<C> extends None ? [] : [args: Args<C>];
 
 /** Told again and again, and only the newest value counts. Commands run side by side, so an older one could arrive last. */
-const IN_ORDER: ReadonlySet<keyof Commands> = new Set(['dock_resize', 'set_hit_regions', 'companion_carry', 'audio_set_master', 'audio_set_session']);
+const IN_ORDER: ReadonlySet<keyof Commands> = new Set(['dock_resize', 'set_hit_regions', 'companion_carry', 'audio_set_master', 'audio_set_session', 'shot_unsaved']);
 const running = new Map<keyof Commands, Promise<unknown>>();
 
 /** Calls a backend command. Rejects with a readable `Error`. */

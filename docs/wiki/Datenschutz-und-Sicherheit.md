@@ -25,6 +25,9 @@ Bilder aus dem Netz haben Zugriff auf Funktionen von NobleDesktop.
 
 Widgets von anderen gibt NobleDesktop keinen Zugang zum Internet, siehe [[Eigene-Widgets]].
 
+Spielprofile, die Ansicht für den zweiten Bildschirm, Belohnungen, Bildschirmfotos und Textbausteine brauchen kein
+Internet. Liegt dein Ordner **Bilder** in OneDrive, lädt OneDrive gespeicherte Bildschirmfotos aber hoch.
+
 Die eigenen Fenster laufen in WebView2, dem Browser-Baustein von Windows. Welche Daten Microsoft
 dafür selbst erhebt, legen die Diagnoseeinstellungen von Windows fest.
 
@@ -38,6 +41,9 @@ Was ohne ganzen Pfad dasteht, liegt in `%APPDATA%\NobleDesktop`.
 | Kalenderlinks und geladene Termine | Dateien, die mit `calendar` anfangen | ebenso |
 | Einstellungen, Notizen, Aufgaben, Gewohnheiten, Erinnerungen, Leseliste, Ablage, Arbeitsbereiche, Liste der Downloads, eigene Looks | Dateien mit der Endung `.json` | Klartext |
 | Spielzeit je Tag und Spiel, die letzten 90 Tage | `playtime.json` | Klartext |
+| Textbausteine | `snippets.json` | keiner. Der Text steht dort als Base64, das ist keine Verschlüsselung |
+| Leckerli des Begleiters, dazu Fokusminuten und erledigte Gewohnheiten der letzten 90 Tage | `rewards.json` | Klartext |
+| Dein Look von vor dem Spiel, solange ein Spielprofil einen anderen zeigt | `game-profile.json` | Klartext |
 | Pinnwände mit ihren Bildern | `boards` | Klartext, Bilder als normale Dateien |
 | Eigene Widgets und was sie gespeichert haben | `widgets` | Klartext |
 | Stand vor einer eingespielten Sicherung, 30 Tage lang | `undo` | Klartext |
@@ -46,6 +52,7 @@ Was ohne ganzen Pfad dasteht, liegt in `%APPDATA%\NobleDesktop`.
 | Anmeldungen und Cookies im Fenster für Bilder aus dem Netz | `web` | wie in einem Browserprofil |
 | Browserprofil der eigenen Fenster, darin das letzte Wetter und bis zu 40 Songtexte | `%LOCALAPPDATA%\io.github.onenoblesoul.nobledesktop` | Klartext |
 | Bildschirmaufnahmen | `Videos\NobleDesktop` | keiner, normale Videodateien |
+| Gespeicherte Bildschirmfotos | `Bilder\NobleDesktop` oder dein eigener Ordner | keiner, normale Bilddateien |
 | Sicherungen | wo du sie speicherst | keiner, siehe [[Sicherung-und-Umzug]] |
 
 Neben vielen Dateien liegt eine Kopie mit der Endung `.bak`. Sie rettet die Daten, wenn eine Datei
@@ -59,6 +66,8 @@ Nur im Arbeitsspeicher und nie in einer Datei liegen:
 - Benachrichtigungen anderer Programme
 - Fenstertitel, die der Wächter prüft
 - das Bild bei **Text vom Bildschirm** und das Bildschirmfoto unter **So sehen es andere**
+- Bildschirmfotos, die du noch nicht gespeichert hast
+- Werte, die du bei einem Platzhalter eines Textbausteins eintippst
 
 DPAPI hält andere Benutzer ab und hilft, wenn jemand nur die Datei kopiert. Programme, die unter deinem
 Konto laufen, können die Daten trotzdem lesen.
@@ -87,11 +96,17 @@ den nur Administratoren ändern dürfen. Eine Gefahr bleibt: NobleDesktop selbst
 dein Benutzerkonto schreiben darf. Schadsoftware, die schon unter deinem Konto läuft, kann dir bei der
 allerersten Frage von Windows etwas unterschieben. Wie du die Frage prüfst, steht unter [[Fokus]].
 
+## Spiele
+
+NobleDesktop erkennt ein Spiel am Namen in der Liste der laufenden Programme. Spielprofile und die Ansicht für den
+zweiten Bildschirm öffnen und verändern das Spiel nicht, und NobleDesktop drückt in einem Spiel keine Tasten.
+
 ## Änderungen an Windows
 
 Vor jeder Änderung schreibt NobleDesktop den alten Wert in ein Wiederherstellungsprotokoll. Unter
-**Einstellungen > Sicherung** steht, was gerade geändert ist. **Alles zurücksetzen** macht es rückgängig,
-ebenso `%LOCALAPPDATA%\NobleDesktop\nobledesktop.exe --restore`. Der Befehl beendet dafür die laufende App.
+**Einstellungen > Sicherung** steht, was gerade geändert ist. Dazu gehört auch die Lautstärke, die ein Spielprofil bei
+anderen Programmen ändert. **Alles zurücksetzen** macht es rückgängig, ebenso
+`%LOCALAPPDATA%\NobleDesktop\nobledesktop.exe --restore`. Der Befehl beendet dafür die laufende App.
 
 ---
 

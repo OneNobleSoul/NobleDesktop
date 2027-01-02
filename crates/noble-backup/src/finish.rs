@@ -300,7 +300,7 @@ mod tests {
         let file = backup(old.path(), &ALL);
         let result = import(new.path(), file, &ALL, ImportMode::Add);
         let counts: BTreeMap<BackupPart, u32> = items(&result).into_iter().collect();
-        let expected = [1, 1, 2, 5, 1, 2, 1, 1];
+        let expected = [1, 1, 2, 6, 2, 1, 2, 1, 1];
         assert_eq!(
             counts.into_iter().collect::<Vec<_>>(),
             ALL.into_iter().zip(expected).collect::<Vec<_>>()
@@ -314,7 +314,12 @@ mod tests {
         assert_eq!(after.settings.appearance.wallpaper.kind, WallpaperKind::Image);
         assert_eq!(after.looks[0].appearance.wallpaper.path, lake);
         assert_eq!(after.settings.active_look.as_deref(), Some("meins"));
-        assert_eq!(after.settings.dock.pinned, before.settings.dock.pinned);
+        assert_eq!(after.settings.dock, before.settings.dock);
+        assert_eq!(after.settings.games, before.settings.games);
+        assert_eq!(after.settings.games.profiles[1].look_id, "meins");
+        assert_eq!(after.settings.companion, before.settings.companion);
+        assert_eq!(after.settings.companion.second.look.name, "Tom");
+        assert_eq!(after.settings.screenshot, before.settings.screenshot);
         assert_eq!(after.notes[0].cover, format!("file:{}", media(&hashed(b"cover", "jpg"))));
         assert_eq!((after.notes[0].updated_at, &after.notes[0].body), (5000, &before.notes[0].body));
         assert_eq!(after.notes[1], before.notes[1]);
@@ -322,6 +327,7 @@ mod tests {
             (after.tasks, after.habits, after.reading),
             (before.tasks, before.habits, before.reading)
         );
+        assert_eq!((after.rewards, after.snippets), (before.rewards, before.snippets));
         let workspace = &after.workspaces[0];
         assert_eq!((workspace.confirmed, workspace.hotkey.as_str()), (false, ""));
         assert_eq!(workspace.entries[0].args, before.workspaces[0].entries[0].args);
@@ -352,8 +358,8 @@ mod tests {
         let parts: Vec<BackupPart> = ALL.into_iter().filter(|part| *part != BackupPart::Settings).collect();
         let result = import(pc.path(), file, &parts, ImportMode::Add);
         assert_eq!(items(&result), [(BackupPart::Media, 2)]);
-        // A look, two notes, five in the lists, a board, a widget and a workspace.
-        assert_eq!(note_of(&result, NoteId::Kept), 11);
+        // A look, two notes, five in the lists, two snippets, a board, a widget and a workspace.
+        assert_eq!(note_of(&result, NoteId::Kept), 13);
         let mut after = state(pc.path());
         after.retain(|name, _| !name.starts_with("media/"));
         assert_eq!(after, before);
@@ -398,6 +404,77 @@ mod tests {
         let reminders: Vec<Reminder> = read(pc.path().join("reminders.json"));
         assert!(!reminders[0].enabled);
         assert_eq!((reminders[1].enabled, reminders[1].at.as_str()), (true, "2027-01-02T09:00"));
+    }
+
+    /// A folder with only this file.
+    fn with_file(name: &str, content: &Value) -> TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(name), content.to_string()).unwrap();
+        dir
+    }
+
+    #[test]
+    fn treats_only_ever_become_more() {
+        let lists = [BackupPart::Lists];
+        let rewards = |data: &Path| source(data).rewards;
+        let other = |total: u32, habit: &str| {
+            let days = json!({ "2026-12-31": { "focusMin": 20, "habits": [habit] }, "2027-01-01": { "focusMin": 10 } });
+            with_file("rewards.json", &json!({ "total": total, "days": days }))
+        };
+        for mode in [ImportMode::Add, ImportMode::Replace] {
+            let pc = full();
+            import(pc.path(), backup(other(3, "sport").path(), &lists), &lists, mode);
+            let after = rewards(pc.path());
+            assert_eq!((after.total, after.days.len()), (7, 2), "{mode:?}");
+            let day = &after.days["2026-12-31"];
+            assert_eq!((day.focus_min, day.habits.len()), (50, 3), "{mode:?}");
+
+            // The second time changes nothing.
+            let result = import(pc.path(), backup(other(3, "sport").path(), &lists), &lists, mode);
+            assert_eq!((rewards(pc.path()), items(&result)), (after, vec![]), "{mode:?}");
+            import(pc.path(), backup(other(20, "sport").path(), &lists), &lists, mode);
+            assert_eq!(rewards(pc.path()).total, 20, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn the_newer_snippet_wins_unless_the_list_is_replaced() {
+        let snippets = [BackupPart::Snippets];
+        let other = with_file(
+            "snippets.json",
+            &json!([
+                { "id": "s1", "title": "Gruß alt", "text64": "QWx0", "createdAt": 1000, "updatedAt": 4000 },
+                { "id": "s2", "title": "Ende neu", "text64": "TmV1", "createdAt": i64::MAX, "updatedAt": i64::MAX },
+                { "id": "s3", "title": "Dritter", "text64": "RHJlaQ==", "createdAt": 1000, "updatedAt": 1000 },
+            ]),
+        );
+        for (mode, taken, titles) in [
+            (ImportMode::Add, 2, ["Gruß", "Ende neu", "Dritter"]),
+            (ImportMode::Replace, 3, ["Gruß alt", "Ende neu", "Dritter"]),
+        ] {
+            let pc = full();
+            let result = import(pc.path(), backup(other.path(), &snippets), &snippets, mode);
+            assert_eq!(items(&result), [(BackupPart::Snippets, taken)]);
+            let after = source(pc.path()).snippets;
+            assert_eq!(after.iter().map(|snippet| snippet.title.as_str()).collect::<Vec<_>>(), titles);
+            assert_eq!(
+                (after[1].text.as_str(), after[1].created_at, after[1].updated_at),
+                ("Neu", NOW, NOW)
+            );
+        }
+    }
+
+    #[test]
+    fn a_backup_from_before_these_files_leaves_them_alone() {
+        let pc = full();
+        let before = state(pc.path());
+        for mode in [ImportMode::Add, ImportMode::Replace] {
+            import(pc.path(), backup(pc.path(), &[BackupPart::Notes]), &ALL, mode);
+            let after = state(pc.path());
+            for name in ["rewards.json", "snippets.json"] {
+                assert_eq!(after[name], before[name], "{mode:?}");
+            }
+        }
     }
 
     #[test]

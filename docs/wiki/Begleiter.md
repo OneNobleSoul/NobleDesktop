@@ -12,6 +12,29 @@ und ein Roter Panda. Alle sind gezeichnet und animiert, ohne Bilddateien.
 Tier, Name, Größe und Verhalten stellst du auf der Seite **Begleiter** ein. Er meldet sich bei fälligen
 Erinnerungen und, wenn der Wächter an ist, bei Ablenkungen. Ganz abschalten lässt er sich dort auch.
 
+## Zweites Tier
+
+Der Schalter **Zweites Tier** steht auf der Seite **Begleiter** ganz oben. Ist er an, hat jedes Tier einen Reiter mit
+seinem Namen. Aussehen, Kleidung und Charakter gelten für das Tier im gewählten Reiter. Ein neuer Look ändert nur
+das erste.
+
+Die beiden jagen sich, teilen sich den Ball und schlafen nebeneinander. Es spricht nur das erste. Mehr als zwei Tiere
+gibt es nicht.
+
+Unter **Wo es unterwegs ist** wählst du, wo das zweite lebt:
+
+| Auswahl | Bedeutung |
+| --- | --- |
+| **Zusammen mit** dem ersten | Beide sind immer auf demselben Bildschirm. |
+| **Eigener Bildschirm** | Es bleibt dort und läuft nicht von selbst hinüber. |
+
+Fehlt der eigene Bildschirm, ist das zweite Tier beim ersten. Füllt ein Spiel ihn, kommt es solange zum ersten, wenn
+dessen Bildschirm frei ist und **Darf auf alle Bildschirme** oder **Bleibt immer wach** an ist. Die Schalter unter
+**Wo es unterwegs ist** gelten für beide Tiere.
+
+Leben beide zusammen, laufen sie nur dann von selbst auf einen anderen Bildschirm, wenn das erste herumstreunt und du
+keines schlafen gelegt hast.
+
 ## Mehrere Bildschirme
 
 Unter **Wo es unterwegs ist** wählst du den Bildschirm, auf dem das Tier zu Hause ist. Du kannst es auch mit der
@@ -40,14 +63,53 @@ Ein Rechtsklick auf das Tier öffnet sein Menü.
 
 | Eintrag | Was passiert |
 | --- | --- |
-| Ball werfen | Ein Wollknäuel fällt ins Bild. Du kannst es mit der Maus nehmen und werfen. |
-| Ball wegräumen | Der Ball verschwindet. Den Eintrag gibt es nur, solange einer daliegt, auch mit einem Rechtsklick auf den Ball. |
+| Ball werfen | Ein Wollknäuel fällt ins Bild. Du kannst es mit der Maus nehmen und werfen. Mit anderem Spielzeug heißt der Eintrag **Tennisball werfen** oder **Maus aufziehen**. |
+| Ball wegräumen | Der Ball verschwindet, bei der Maus heißt es **Maus wegräumen**. Den Eintrag gibt es nur, solange etwas daliegt, auch mit einem Rechtsklick auf das Spielzeug. |
 | Leckerli geben | Das Tier läuft hin und frisst es auf. |
 | Laserpointer | Ein roter Punkt folgt der Maus, das Tier jagt ihm nach. |
 | Schlafen legen | Es legt sich hin, bis du es weckst, streichelst oder mit ihm spielst. |
+| Auf Bildschirm 2 schicken | Es läuft hinüber und wohnt ab dann dort. Leben zwei Tiere zusammen, gehen beide. |
 
-Dasselbe findest du in der Schnellsuche und auf der Seite **Begleiter**. Im Akkubetrieb und im Turbo ruht das Tier,
-und ein Ball oder Leckerli verschwindet. Mit **Bleibt immer wach** spielt es weiter.
+Dasselbe findest du, bis auf das Schicken, in der Schnellsuche und auf der Seite **Begleiter**. Mit zwei Tieren auf
+einem Bildschirm sind Ball und Laserpointer für beide da. Ein Leckerli aus dem Menü bekommt nur das angeklickte.
+
+Im Akkubetrieb und im Turbo ruht das Tier, und ein Ball oder Leckerli verschwindet. Mit **Bleibt immer wach** spielt
+es weiter.
+
+| Spielzeug | Was es kann |
+| --- | --- |
+| Wollknäuel | rollt und zieht einen Faden hinter sich her |
+| Tennisball | springt höher |
+| Aufziehmaus | läuft etwa sechs Sekunden von selbst. Jeder Stoß und jedes Loslassen zieht sie wieder auf |
+
+Das Wollknäuel ist von Anfang an da, die anderen schaltest du frei. Dann wählst du auf der Seite unter **Spielen**
+das **Spielzeug** aus.
+
+## Belohnungen
+
+Fokus, Wasser und Gewohnheiten bringen Leckerli. Damit kommt Neues dazu. Was es bisher gab, bleibt ohne Leckerli frei.
+
+| Wofür | Leckerli |
+| --- | --- |
+| Fokus | 1 je 10 Minuten, bis 12 am Tag |
+| Gewohnheit geschafft | 1, zusammen mit Wasser bis 8 am Tag |
+| Wasser getrunken, Tagesziel erreicht | 2 |
+
+| Ab | Neu |
+| --- | --- |
+| 5 | Baskenmütze |
+| 15 | Tennisball |
+| 30 | Propellermütze |
+| 50 | Piratenhut |
+| 75 | Aufziehmaus |
+| 105 | Medaille |
+| 140 | Doktorhut |
+
+- Leckerli werden nur gezählt und nie ausgegeben. Verlieren kannst du nichts.
+- Beim Fokus zählen nur Phasen, die bis zum Ende laufen.
+- Gewohnheiten zählen auch, wenn du sie erst am nächsten Tag abhakst.
+- Füttern geht weiter, so oft du willst. Es zählt nicht mit.
+- **Leckerli sammeln** schaltet das Zählen ab. Was du schon hast, bleibt.
 
 ## Anziehen
 

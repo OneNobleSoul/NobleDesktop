@@ -17,6 +17,8 @@
     wallpaper: () => import('./views/wallpaper/Wallpaper.svelte'),
     island: () => import('./views/island/Island.svelte'),
     recorder: () => import('./views/recorder/Recorder.svelte'),
+    beside: () => import('./views/beside/Beside.svelte'),
+    shot: () => import('./views/shot/Shot.svelte'),
     preview: () => import('./views/Preview.svelte'),
   };
 

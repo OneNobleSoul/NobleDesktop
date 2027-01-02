@@ -99,6 +99,26 @@ describe('follow the mouse', () => {
   });
 });
 
+it('gets off a window when the pointer rests far beside it, without trembling at the edge', () => {
+  for (const mode of ['roam', 'followMouse'] as const) {
+    for (const [x, pointer] of [[570, 60], [925, 1500]] as const) {
+      const b = create(mode);
+      b.setPlatforms([win(1, 500, 600)]);
+      [b.on, b.x, b.y] = [b.world.platforms[0]!, x, 600];
+      if (mode === 'roam') b.hunt(20);
+      let [changes, before] = [0, ''];
+      run(b, 3, () => {
+        b.setPointer(pointer, 1000, 0);
+        const now = b.pose + b.act;
+        if (b.on && now !== before) changes++;
+        before = now;
+      });
+      expect(b.on, `${mode} ${x}`).toBeNull();
+      expect(changes, `${mode} ${x}`).toBeLessThan(8);
+    }
+  }
+});
+
 describe('sleep', () => {
   it('sleeps in its corner, wakes up on petting and goes back', () => {
     const b = create('sleep');
@@ -256,7 +276,7 @@ describe('reactions', () => {
 });
 
 describe('mood', () => {
-  const day: Mood = { calm: false, alone: false, night: false, wakeful: false, awake: 0, windows: true, abroad: false };
+  const day: Mood = { calm: false, alone: false, night: false, wakeful: false, awake: 0, windows: true, abroad: false, cosy: false };
   it('sleeps more at night and while nobody is there', () => {
     expect(weight('sleep', { ...day, night: true })).toBeGreaterThan(weight('sleep', { ...day, awake: 900 }));
     expect(weight('run', { ...day, alone: true })).toBe(0);

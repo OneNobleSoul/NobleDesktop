@@ -16,7 +16,8 @@ use crate::restore::{self, Change};
 use crate::state::{lock, AppState};
 use crate::worker::Worker;
 use crate::{
-    actions, commands, crashes, discreet, downloads, gone, guests, hotkeys, media, messages, services, sync, tray, update, windows, worker,
+    actions, commands, crashes, discreet, downloads, games, gone, guests, hotkeys, media, messages, screenshot, services, sync, tray,
+    update, windows, worker,
 };
 
 pub const IDENTIFIER: &str = "io.github.onenoblesoul.nobledesktop";
@@ -64,13 +65,18 @@ pub fn run(request: Request) -> tauri::Result<()> {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(event, WindowEvent::CloseRequested { .. }) && window.label() == windows::HUB {
-                close_soon(window);
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == windows::HUB {
+                    close_soon(window);
+                } else if windows::is_shot(window.label()) && !screenshot::closes(window) {
+                    api.prevent_close();
+                }
             }
             if matches!(event, WindowEvent::Destroyed) {
                 let state = window.state::<AppState>();
                 lock(&state.hits).remove(window.label());
                 lock(&state.titles).remove(window.label());
+                screenshot::closed(window.app_handle(), window.label());
                 crate::companion::set_ready(window.app_handle(), window.label(), false);
                 if window.label() == windows::HUB {
                     // It may have closed in the middle of recording a hotkey.
@@ -143,11 +149,13 @@ fn setup(app: &AppHandle, request: Request) -> std::result::Result<(), Box<dyn s
     app.manage(Worker::start(app.clone()));
     let state = app.state::<AppState>();
     // Left over from a crash: these belong to a running session only.
-    for change in [Change::PowerPlan, Change::Taskbar, Change::NightLight] {
+    for change in [Change::PowerPlan, Change::DockEdge, Change::Taskbar, Change::NightLight] {
         if let Err(error) = restore::undo(&state.journal, change) {
             log!("{}: {error}", change.id());
         }
     }
+    games::volumes::settle(&state.journal);
+    games::profile::settle(app, was_imported);
     sync::adopt_autostart(&state);
     let settings = state.settings();
     // Before the first window, which others could see otherwise.
@@ -181,25 +189,29 @@ fn starts_hidden(request: &Request, settings: &Settings) -> bool {
     }
 }
 
-/// Ends the app as soon as the hub has saved its open work. When something would be lost, the hub
-/// asks the user instead and the app goes on.
+/// Ends the app as soon as the hub has saved its open work. When something would be lost, the hub or the
+/// editor with the picture asks the user instead and the app goes on.
 pub fn quit(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        if close_hub(&app) {
+        // First, because the hub would be gone when the editor says no.
+        if !screenshot::has_unsaved(&app) && close_hub(&app) {
             app.exit(0);
         }
     });
 }
 
 /// Whether something runs that would be lost when the app ends. Errors: `a recording is running`, `another
-/// backup is running`.
+/// backup is running`, `a picture is not saved`.
 pub fn nothing_runs(app: &AppHandle) -> Result<()> {
     if !lock(&app.state::<AppState>().recordings).is_empty() {
         return Err(AppError::msg("a recording is running"));
     }
     if backup::is_writing(app) {
         return Err(AppError::msg("another backup is running"));
+    }
+    if lock(&app.state::<AppState>().shots).values().any(|shot| shot.unsaved) {
+        return Err(AppError::msg("a picture is not saved"));
     }
     Ok(())
 }
@@ -262,17 +274,22 @@ fn leave(app: &AppHandle) {
         return;
     }
     backup::stop(app);
+    games::profile::leave(app);
     worker::finish(app, Duration::from_secs(3));
     let state = app.state::<AppState>();
-    if let Some(dock) = app.get_webview_window(windows::DOCK) {
-        noble_win::taskbar::appbar_unregister(windows::handle(&dock));
-    }
-    for change in [Change::Taskbar, Change::DesktopIcons, Change::PowerPlan, Change::NightLight] {
+    for change in [
+        Change::DockEdge,
+        Change::Taskbar,
+        Change::DesktopIcons,
+        Change::PowerPlan,
+        Change::NightLight,
+    ] {
         if let Err(error) = restore::undo(&state.journal, change) {
             log!("{}: {error}", change.id());
         }
     }
     crate::mute::settle(&state.journal);
+    games::volumes::settle(&state.journal);
     for (label, window) in app.webview_windows() {
         windows::uncover(&label, &window);
     }

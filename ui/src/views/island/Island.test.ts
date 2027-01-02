@@ -20,7 +20,7 @@ vi.mock('$lib/ipc', async (original) => ({
 }));
 
 const audio = { available: true, device: '', volume: 1, muted: false, sessions: [], mic: { available: true, device: '', volume: 1, muted: false } };
-const env: Env = { platform: 'windows', version: '1', osBuild: 1, dataDir: '', demo: false, monitors: [{ height: 1080, scale: 1 } as MonitorInfo] };
+const env: Env = { platform: 'windows', version: '1', osBuild: 1, dataDir: '', demo: false, monitors: [{ height: 1080, scale: 1 } as MonitorInfo], workAreas: [] };
 const answers: Record<string, unknown> = { get_env: env, call_state: { active: false, name: '', exe: '', since: 0 }, messages_unread: [], notifications_state: { access: 'allowed', items: [] }, audio_state: audio, calendar_list: [], calendar_events: [], discreet_state: { status: 'off' } };
 let island: Record<string, unknown>;
 

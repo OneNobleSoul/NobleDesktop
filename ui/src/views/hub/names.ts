@@ -24,7 +24,7 @@ export const edgeNames: Record<DockEdge, LocalText> = {
 
 export const backupPartNames: Record<BackupPart, LocalText> = {
   settings: { de: 'Einstellungen und aktuelles Aussehen', en: 'Settings and current appearance' }, looks: { de: 'Eigene Looks', en: 'Own looks' }, notes: { de: 'Notizen', en: 'Notes' },
-  lists: { de: 'Aufgaben, Gewohnheiten, Erinnerungen, Leseliste', en: 'Tasks, habits, reminders, reading list' }, boards: { de: 'Pinnwände mit Bildern', en: 'Boards with pictures' },
+  lists: { de: 'Aufgaben, Gewohnheiten, Erinnerungen, Leseliste', en: 'Tasks, habits, reminders, reading list' }, snippets: { de: 'Textbausteine', en: 'Text snippets' }, boards: { de: 'Pinnwände mit Bildern', en: 'Boards with pictures' },
   media: { de: 'Eigene Hintergründe und Fotos', en: 'Own wallpapers and photos' }, widgets: { de: 'Eigene Widgets', en: 'Custom widgets' }, workspaces: { de: 'Arbeitsbereiche', en: 'Workspaces' },
 };
 

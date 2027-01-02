@@ -13,7 +13,7 @@ $data = "$env:APPDATA\NobleDesktop"
 $failures = [System.Collections.Generic.List[string]]::new()
 $afterUninstall = [System.Collections.Generic.List[scriptblock]]::new()
 
-Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System;
 using System.Collections.Generic;
@@ -32,6 +32,7 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
@@ -73,6 +74,8 @@ public static class Win {
   public static void Click() { mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
   // Left, top, right and bottom.
   public static int[] Place(long h) { Rect r; GetWindowRect(new IntPtr(h), out r); return new[] { r.L, r.T, r.R, r.B }; }
+  // The window the user works in.
+  public static long Front() { return GetForegroundWindow().ToInt64(); }
   public static bool Close(long h) { return PostMessage(new IntPtr(h), 0x10, IntPtr.Zero, IntPtr.Zero); }
   // Message boxes on the screen that are not ours.
   public static List<long> Dialogs(uint ours) {
@@ -94,15 +97,20 @@ public static class Win {
     }, IntPtr.Zero);
     return list;
   }
-  // The dock: topmost like the island and the companion, but flat and in the lower half.
-  public static int[] Dock(uint pid) {
-    int[] dock = null;
+  // The docks: topmost like the island and the companion, but flat and in the lower half.
+  public static List<int[]> Docks(uint pid) {
+    var docks = new List<int[]>();
     EnumWindows((h, _) => {
       int[] r = Place(h.ToInt64());
-      if (Owns(h, pid) && IsWindowVisible(h) && (GetWindowLong(h, -20) & 8) != 0 && r[1] > 200 && r[3] - r[1] < 200) dock = r;
+      if (Owns(h, pid) && IsWindowVisible(h) && (GetWindowLong(h, -20) & 8) != 0 && r[1] > 200 && r[3] - r[1] < 200) docks.Add(r);
       return true;
     }, IntPtr.Zero);
-    return dock;
+    return docks;
+  }
+  // The one furthest back.
+  public static int[] Dock(uint pid) {
+    var docks = Docks(pid);
+    return docks.Count == 0 ? null : docks[docks.Count - 1];
   }
   // Shows the menu of the empty desktop. The icons are a list inside of it.
   static IntPtr IconView() {
@@ -164,6 +172,30 @@ function ChangeSettings([scriptblock] $change) {
   $null = & $change $settings
   $settings | ConvertTo-Json -Depth 20 | Set-Content "$data\settings.json"
   StartApp
+}
+# Repeats the block until it finds something.
+function WaitFor([int] $seconds, [scriptblock] $block) {
+  $end = (Get-Date).AddSeconds($seconds)
+  do {
+    $found = & $block
+    if ($found) { return $found }
+    Start-Sleep 1
+  } while ((Get-Date) -lt $end)
+}
+$automation = [System.Windows.Automation.AutomationElement]
+# Our windows for UI Automation.
+function Windows { $automation::RootElement.FindAll('Children', [System.Windows.Automation.PropertyCondition]::new($automation::ProcessIdProperty, (App).Id)) }
+# The names of everything in our windows or in one of them, as a screen reader gets them.
+function Names($windows = (Windows)) {
+  $cache = [System.Windows.Automation.CacheRequest]::new()
+  $cache.Add($automation::NameProperty)
+  $active = $cache.Activate()
+  try {
+    foreach ($window in $windows) {
+      $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Cached.Name }
+    }
+  }
+  finally { $active.Dispose() }
 }
 # For checks of a feature that only make sense once the app is gone. They see $exe, $data and the functions,
 # but no variables of the feature.
@@ -350,14 +382,15 @@ Check 'an update keeps the taskbar' ([Win]::TaskbarVisible())
 # As if the introduction was done, so the pages open.
 ChangeSettings { param($s) $s.onboarded = $true }
 Check 'starts after the update' ($null -ne (App))
-foreach ($page in 'looks', 'widgets', 'notes', 'board', 'workspaces', 'downloads', 'focus', 'cleanup', 'disk', 'apps', 'blocker', 'settings', 'about') {
+foreach ($page in 'looks', 'widgets', 'companion', 'dock', 'games', 'notes', 'board', 'workspaces', 'capture', 'downloads', 'focus', 'cleanup', 'disk', 'apps', 'blocker', 'settings', 'about') {
   $code = Run "--hub $page" 7
   Shot "6-$page"
   Check "page $page" ($code -eq 0 -and $null -ne (App))
 }
 
-# The blocker comes first: the update and the uninstall are checked with its list.
-foreach ($feature in 'blocker', 'updates', 'report', 'calendar', 'workspaces', 'guests', 'screen', 'backup') {
+# The blocker comes first: the update and the uninstall are checked with its list. The backup comes last and looks
+# for the treats and the text snippets the ones before have left.
+foreach ($feature in 'blocker', 'updates', 'report', 'calendar', 'workspaces', 'guests', 'screen', 'screenshot', 'snippets', 'companion', 'docks', 'beside', 'backup') {
   Say "--- $feature"
   try { & "$PSScriptRoot/smoke/$feature.ps1" } catch { Say "  $($_.ScriptStackTrace)"; Check "${feature}: $_" $false }
   if ($null -eq (App)) { StartApp }

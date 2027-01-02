@@ -2,7 +2,7 @@
   // Neck pieces, see anchors.ts for their space. The head is drawn over them.
   import type { NeckWear } from '../../types';
   import type { Frame } from '../rig/frame';
-  import { CLOTH, edge, GOLD, TRIM } from './cloth';
+  import { CLOTH, edge, GOLD, RED, TRIM } from './cloth';
   import { swung } from './shapes';
 
   interface Props { kind: NeckWear; f: Frame; id: string; glow?: string }
@@ -78,6 +78,18 @@
         <path d="M-4 -1Q-9 -4.5 -13 -4M-4 1Q-9 3.5 -12 3.5M4 -1Q9 -4.5 13 -4M4 1Q9 3.5 12 3.5" fill="none" stroke={CLOTH.far} stroke-width="1.3" stroke-linecap="round" opacity=".6" />
         <rect x="-3.8" y="-4.4" width="7.6" height="8.8" rx="3" fill={CLOTH.base} {...edge(CLOTH, glow)} />
         <path d="M-1.6 -2.6H1.6" stroke={CLOTH.top} stroke-width="1.5" stroke-linecap="round" />
+      </g>
+    {:else if kind === 'medal'}
+      {@render strap()}
+      <!-- Shorter where there is no room below. -->
+      <g transform="translate({f.throat} {sag + 1}) rotate({f.swing}) scale({Math.min(1, Math.max(0.6, f.room / 27))})">
+        <path d="M-10.5 -2.6L-2.6 11H2.6L10.5 -2.6L4.6 -3.6L0 4.4L-4.6 -3.6Z" fill={RED.base} {...edge(RED, glow)} />
+        <path d="M-7.6 -3L-0.6 9M7.6 -3L0.6 9" fill="none" stroke={TRIM.base} stroke-width="1.7" opacity=".95" />
+        <circle cy="16" r="8.4" fill={GOLD.base} {...edge(GOLD, glow)} />
+        <path d="M-8.3 17A8.4 8.4 0 0 0 8.3 17Q5 21.6 0 21.6T-8.3 17Z" fill={GOLD.low} />
+        <circle cy="16" r="6.4" fill={GOLD.base} stroke={GOLD.low} stroke-width="1.1" />
+        <path d="M0 10.6L1.7 14 5.5 14.5 2.7 17.1 3.4 20.9 0 19 -3.4 20.9 -2.7 17.1 -5.5 14.5 -1.7 14Z" fill={GOLD.top} stroke={GOLD.far} stroke-width=".7" stroke-linejoin="round" />
+        <path d="M-6.8 13.4Q-5.4 10.4 -2.6 9.4" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" opacity=".85" />
       </g>
     {:else if kind === 'bandana'}
       <path d="M-20.5 -5Q0 7 20.5 -5C21 -1 19 3 16 6L{tip}L-16 6C-19 3 -21 0 -20.5 -5Z" fill={main} {...edge(CLOTH, glow)} />

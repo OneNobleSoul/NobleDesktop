@@ -1,14 +1,17 @@
 <script lang="ts">
   // What the companion says and where it is. Every monitor has an overlay, one of them has the animal.
-  // Behind the windows it is in a den instead, and the overlay only speaks for it.
+  // Behind the windows it is in a den instead, and the overlay only speaks for it. A second animal never speaks.
+  import { untrack } from 'svelte';
   import { Wardrobe } from '$lib/companion/wardrobe.svelte';
   import { call, on } from '$lib/ipc';
   import { app, enabled } from '$lib/state/app.svelte';
   import { watchWorkArea } from '$lib/state/env.svelte';
+  import { news } from '$lib/companion/wear/names';
   import type { CompanionPlace, Rect } from '$lib/types';
   import Bubble from './Bubble.svelte';
   import Carried from './Carried.svelte';
-  import Pet from './Pet.svelte';
+  import { animalsOn } from './homes';
+  import Pets from './Pets.svelte';
   import { BASE_SIZE, bubbleSpot, moved, PAD, type Spot } from './place';
   import { freshMessages, lasting, Speeches } from './speech.svelte';
 
@@ -20,12 +23,25 @@
   let { monitor, behind = false }: Props = $props();
 
   let place = $state.raw<CompanionPlace>();
-  const near = $derived(enabled('companion') && place?.monitor === monitor);
+  /** Nobody comes in again because of an old arrival. The app keeps them as long. */
+  const FRESH_MS = 8000;
+  let since = 0;
+  const wardrobes = { first: new Wardrobe(() => app.settings.appearance.companion.wear), second: new Wardrobe(() => app.settings.companion.second.look.wear) };
+  const wear = $derived({ first: wardrobes.first.wear, second: wardrobes.second.wear });
+  const looks = $derived({ first: app.settings.appearance.companion, second: app.settings.companion.second.look });
+  /** Everybody on this monitor, in the overlay or in the den. */
+  const here = $derived.by(() => {
+    if (!enabled('companion') || !place) return [];
+    const now = performance.now() - since < FRESH_MS ? place : { ...place, arrival: null, second: null };
+    return animalsOn(monitor, now, app.settings, app.env.monitors.length, wear, untrack(() => width));
+  });
+  /** The one that speaks. */
+  const near = $derived(here[0]?.who === 'first');
   const mine = $derived(app.settings.companion.behind === behind);
-  const present = $derived(near && mine);
+  const animals = $derived(mine ? here : []);
+  const present = $derived(animals.length > 0);
   let paused = $state(false);
   const speeches = new Speeches();
-  const wardrobe = new Wardrobe();
   let body = $state.raw<Rect>();
   let touchable = $state.raw<Rect[]>([]);
   let menu = $state(false);
@@ -53,14 +69,26 @@
 
   $effect(() => on('companion:rests', (rests) => (paused = rests)));
   $effect(() => {
-    const off = on('companion:here', (now) => (place = now));
-    void call('companion_place').then((now) => (place ??= now), (e: unknown) => console.error('companion_place', e));
+    const settle = (now: CompanionPlace) => {
+      since = performance.now();
+      place = now;
+    };
+    const off = on('companion:here', settle);
+    void call('companion_place').then((now) => place ?? settle(now), (e: unknown) => console.error('companion_place', e));
     return off;
   });
 
   $effect(() => {
     if (!near || behind) return;
-    const offs = [on('say', (s) => speeches.say({ kind: 'say', ...s }))];
+    const offs = [
+      on('say', (s) => speeches.say({ kind: 'say', ...s })),
+      on('rewards', ({ fresh }) => {
+        for (const id of fresh) {
+          const text = news(id, app.settings.appearance.companion.name);
+          if (text) speeches.say({ kind: 'say', text, ms: 6000 });
+        }
+      }),
+    ];
     let counts = call('messages_unread').catch(() => []);
     offs.push(
       on('messages:unread', async (list) => {
@@ -108,11 +136,10 @@
 
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} oncontextmenu={(e) => e.preventDefault()} />
 
-{#if present && place}
-  <Pet {monitor} {paused} wear={wardrobe.wear} {width} {height} {ground} {attention} arrival={place.arrival} bind:body bind:menu bind:touchable />
-{:else if enabled('companion') && !near && !behind}
-  <Carried wear={wardrobe.wear} />
+{#if present}
+  <Pets {animals} {monitor} {paused} {width} {height} {ground} {attention} bind:body bind:menu bind:touchable />
 {/if}
+{#if enabled('companion') && !behind}<Carried {looks} {wear} here={here.map((a) => a.who)} />{/if}
 {#if speech && !hidden}
   {#key speech}
     <Bubble {speech} {spot} bind:width={bubbleW} bind:height={bubbleH} onclose={() => speeches.next()} />

@@ -5,10 +5,13 @@ import { app } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
 import CompanionPage from './CompanionPage.svelte';
 
-const backend = vi.hoisted(() => ({ running: null as unknown }));
+const backend = vi.hoisted(() => ({ running: null as unknown, treats: 0 }));
 vi.mock('$lib/ipc', async (original) => ({
   ...(await original<typeof import('$lib/ipc')>()),
-  call: async (cmd: string) => (cmd === 'games_state' ? { running: backend.running, known: [], days: [] } : app.settings),
+  call: async (cmd: string) => {
+    if (cmd === 'games_state') return { running: backend.running, known: [], days: [] };
+    return cmd === 'rewards_state' ? { total: backend.treats, unlocks: [{ id: 'beret', at: 5 }, { id: 'medal', at: 105 }], gained: 0, fresh: [] } : app.settings;
+  },
   on: () => () => {},
 }));
 
@@ -33,7 +36,7 @@ beforeEach(() => {
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   setLanguage('de');
   app.settings = { ...defaultSettings(), language: 'de' };
-  backend.running = null;
+  Object.assign(backend, { running: null, treats: 0 });
   app.env = { monitors: [{ index: 0, x: 0, y: 0, width: 1920, height: 1080, scale: 1, primary: true, name: '' }] } as unknown as typeof app.env;
 });
 afterEach(async () => {
@@ -55,6 +58,20 @@ it('tells the same about the headset', async () => {
   stop()!.click();
   expect(await settle()).not.toContain('Von selbst aufgesetzt');
   expect([app.settings.companion.seasonal, app.settings.games.headset]).toEqual([true, false]);
+});
+
+it('offers new things only once they are unlocked, or worn already', async () => {
+  const offered = () => [...document.querySelectorAll('[role="group"] button')].map((b) => b.textContent.replaceAll('\u00ad', '').trim()).filter((name) => ['Krone', 'Baskenmütze', 'Piratenhut', 'Medaille'].includes(name));
+  const day = new Date(2027, 5, 1, 12);
+  await open(day);
+  expect(offered()).toEqual(['Krone']);
+  await unmount(page!);
+  backend.treats = 5;
+  await open(day);
+  expect(offered()).toEqual(['Krone', 'Baskenmütze']);
+  app.settings.appearance.companion.wear.neck = 'medal';
+  await settle();
+  expect(offered()).toEqual(['Krone', 'Baskenmütze', 'Medaille']);
 });
 
 it('is silent about a hat of your own and on ordinary days', async () => {

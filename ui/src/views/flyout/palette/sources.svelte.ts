@@ -1,8 +1,10 @@
 // Collects everything the palette can find. Loaded fresh each time the palette opens.
+import TextQuote from '@lucide/svelte/icons/text-quote';
 import Wrench from '@lucide/svelte/icons/wrench';
 import { call, type Commands, type Result } from '$lib/ipc';
+import { oneLine, snippets, type TextSnippet } from '$lib/snippets/store';
 import { app, enabled } from '$lib/state/app.svelte';
-import { local } from '$lib/state/i18n.svelte';
+import { local, translator } from '$lib/state/i18n.svelte';
 import { live } from '$lib/tools/live';
 import { toolbox, type Tool } from '$lib/tools/toolbox';
 import type { Appointment, AppWindow, DiscreetState, FocusState, Look, StartApp, TurboState, Workspace } from '$lib/types';
@@ -10,6 +12,8 @@ import { addDays, isoDay } from '$lib/widgets/data/calendar';
 import { pages } from '../../hub/pages';
 import { actions } from './actions';
 import type { PaletteItem } from './items';
+
+const t = translator({ copy: ['Kopieren', 'Copy'] });
 
 export class Sources {
   private apps = $state.raw<StartApp[]>([]);
@@ -20,11 +24,15 @@ export class Sources {
   private discreet = $state.raw<DiscreetState | null>(null);
   private workspaces = $state.raw<Workspace[]>([]);
   private appointments = $state.raw<Appointment[]>([]);
+  private snippets = $state.raw<TextSnippet[]>([]);
 
-  /** Resolves when programs, windows and looks were loaded once. Never rejects. */
+  /** Resolves when programs, windows, looks and text snippets were loaded once. Never rejects. */
   settled: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly openTool: (tool: Tool) => void) {}
+  constructor(
+    private readonly openTool: (tool: Tool) => void,
+    private readonly insert: (snippet: TextSnippet, how: 'ask' | 'copy') => Promise<unknown>,
+  ) {}
 
   /** Returns a function that stops listening. */
   start(): () => void {
@@ -35,6 +43,7 @@ export class Sources {
       load('apps_list', call('apps_list'), (v) => this.setApps(v)),
       load('windows_list', call('windows_list'), (v) => this.setWindows(v)),
       load('list_looks', call('list_looks'), (v) => this.setLooks(v)),
+      snippets.list().then((v) => this.setSnippets(v), (e: unknown) => console.info('snippets', e)),
     ]);
     if (enabled('calendar')) {
       const today = new Date();
@@ -74,6 +83,9 @@ export class Sources {
   private setAppointments(v: Appointment[]): void {
     this.appointments = v;
   }
+  private setSnippets(v: TextSnippet[]): void {
+    this.snippets = v;
+  }
 
   readonly items: PaletteItem[] = $derived([
     ...this.windows.map((w): PaletteItem => ({
@@ -92,6 +104,10 @@ export class Sources {
         this.openTool(tool);
         return 'stay';
       },
+    })),
+    ...this.snippets.map((s): PaletteItem => ({
+      id: `snippet:${s.id}`, kind: 'snippet', name: s.title, detail: oneLine(s.text), keywords: `${s.keywords} baustein textbaustein snippet ${s.text.slice(0, 300)}`, icon: { glyph: TextQuote },
+      run: () => this.insert(s, 'ask'), second: { label: t('copy'), run: () => this.insert(s, 'copy') },
     })),
   ]);
 

@@ -63,6 +63,10 @@ export class Mover {
   get moving(): boolean {
     return this.act !== 'rest' || Math.abs(this.lagX) + Math.abs(this.lagY) > 0.4 || this.body.squash > 0.004;
   }
+  /** It walks to a place from where it jumps. */
+  protected get leaps(): boolean {
+    return this.jump !== null && this.act === 'go';
+  }
   private get gravity(): number {
     return Math.max(1900, this.size * 24);
   }

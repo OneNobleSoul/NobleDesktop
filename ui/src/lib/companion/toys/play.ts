@@ -1,18 +1,13 @@
-// How the animal plays: runs after the ball and hits it, eats what falls from the sky. Steers a body
-// that it gets, knows no DOM and no clock.
+// How an animal plays: runs after the ball and hits it, eats its treats. Steers a body that it gets, knows no DOM
+// and no clock.
 import type { Mover } from '../brain/mover';
 import type { Build } from '../rig/builds';
 import { mouthAt, PAW_REACH } from '../rig/poses';
-import { Ball } from './ball';
+import type { Ball } from './ball';
 import type { Toy } from './toy';
-import { Treat, type TreatKind } from './treat';
+import type { Toybox } from './toybox';
+import type { Treat } from './treat';
 
-/** Seconds of fun in a ball that was thrown. Every hit takes some of it. */
-const FUN = 45;
-const HIT_COSTS = 2;
-/** Seconds a forgotten ball stays. */
-const FORGOTTEN = 25;
-const MOST_TREATS = 5;
 const MEAL = 2.6;
 /** How far the food is in the mouth, in rig units. */
 const IN_MOUTH = 5;
@@ -21,110 +16,82 @@ const SWING = 0.34;
 const AFTER = 0.5;
 /** The drawing is this many units high. */
 const UNITS = 200;
+/** So many sizes away it still watches a ball that is not its turn. */
+const IN_SIGHT = 6;
 
 export class Play {
-  ball: Ball | null = null;
-  treats: readonly Treat[] = [];
   /** It has eaten something. */
   onfed: () => void = () => {};
 
-  private fun = 0;
-  private idle = 0;
   private swing = 0;
   private struck = false;
+  private steered = -1;
 
-  constructor(private readonly pet: Mover, private readonly build: () => Build, private readonly random: () => number = Math.random) {}
+  constructor(readonly pet: Mover, private readonly build: () => Build, private readonly box: Toybox, private readonly random: () => number = Math.random) {}
 
-  /** True while something moves that has to be drawn. */
-  get moving(): boolean {
-    return (this.ball?.awake ?? false) || this.treats.some((t) => t.awake);
-  }
-
-  /** Throws a ball onto the screen, or the one that lies there once more. */
-  throwBall(): void {
-    const { size, world } = this.pet;
-    const toRight = this.pet.x < world.width / 2;
-    this.ball ??= new Ball(world, this.pet.x, this.pet.y - size * 1.1);
-    this.ball.kick((toRight ? 1 : -1) * size * (5 + this.random() * 4), -size * (6 + this.random() * 4));
-    this.excite();
-  }
-
-  /** The user has thrown the ball. */
-  excite(): void {
-    this.fun = FUN;
-    this.idle = 0;
-  }
-
-  drop(kind: TreatKind): void {
-    if (this.treats.length >= MOST_TREATS) return;
-    const { size, world, x, y } = this.pet;
-    const away = (this.random() < 0.5 ? -1 : 1) * size * (0.9 + this.random() * 1.6);
-    const at = x + away < size || x + away > world.width - size ? x - away : x + away;
-    this.treats = [...this.treats, new Treat(world, kind, at, Math.max(size * 0.2, y - size * 2.2))];
-  }
-
-  /** Takes the ball off the screen. */
-  putAway(): void {
-    this.ball = null;
-    this.fun = 0;
-    this.swing = 0;
-  }
-
-  clear(): void {
-    this.putAway();
-    this.treats = [];
-  }
-
-  /** Moves the toys. Also while the animal has no time for them. */
-  step(dt: number): void {
-    for (const treat of this.treats) treat.step(dt);
-    const { ball } = this;
-    if (!ball) return;
-    ball.step(dt);
-    this.fun = Math.max(0, this.fun - dt);
-    this.idle = ball.held || this.fun > 0 ? 0 : this.idle + dt;
-    if (this.idle > FORGOTTEN) this.ball = null;
+  /** It has time to play. */
+  get ready(): boolean {
+    return this.steered >= this.box.steps - 1;
   }
 
   /** Lets the animal do something with the toys. Returns false when there is nothing to do. */
   steer(dt: number): boolean {
+    this.steered = this.box.steps;
     const treat = this.nearest();
-    if (!treat && !(this.ball && this.fun > 0)) return this.end();
+    const ball = this.box.fresh;
+    if (!treat && !ball) return this.end();
+    const hunts = ball !== null && (this.swing > 0 || this.box.isTurnOf(this));
+    if (!treat && !hunts) return this.watch(ball!);
     const { act, pose } = this.pet;
     if (act !== 'rest' && act !== 'go') return true;
     if (pose === 'sleep') this.pet.rest('stretch', 1.2);
     if (pose === 'sleep' || pose === 'stretch') return true;
     if (treat) this.eat(treat, dt);
-    else if (this.ball) this.hunt(this.ball, dt);
+    else this.hunt(ball!, dt);
     return true;
   }
 
   private end(): false {
+    this.swing = 0;
     if (this.pet.act === 'rest' && (this.pet.pose === 'bat' || this.pet.pose === 'eat')) this.pet.rest('sit', 1);
     return false;
   }
 
   private nearest(): Treat | undefined {
     const far = (t: Treat) => Math.abs(t.x - this.pet.x) + Math.abs(t.y - this.pet.y);
-    return this.treats.reduce<Treat | undefined>((best, t) => (!best || t.eaten > best.eaten || (t.eaten === best.eaten && far(t) < far(best)) ? t : best), undefined);
+    return this.box.treats.reduce<Treat | undefined>(
+      (best, t) => (t.owner === this && (!best || t.eaten > best.eaten || (t.eaten === best.eaten && far(t) < far(best))) ? t : best),
+      undefined,
+    );
   }
 
   private eat(treat: Treat, dt: number): void {
-    const { pet } = this;
-    const reach = ((mouthAt(this.build()).x - IN_MOUTH) / UNITS + treat.toEdge(pet.x)) * pet.size;
+    const { pet, box } = this;
+    const reach = ((mouthAt(this.build()).x - IN_MOUTH) / UNITS) * pet.size + treat.toEdge(pet.x) * box.world.size;
     if (!this.reach(treat, reach, 0.12)) return;
     if (pet.pose !== 'eat') pet.rest('eat', 1);
     pet.left = 1;
     treat.pull(pet.x + (pet.facing === 'right' ? reach : -reach), dt);
     treat.bite(pet.x, dt / MEAL);
     if (treat.eaten < 1) return;
-    this.treats = this.treats.filter((t) => t !== treat);
+    box.remove(treat);
     pet.rest('happy', 1.6);
     this.onfed();
   }
 
-  private hunt(ball: Ball, dt: number): void {
+  /** Follows the ball with its eyes while somebody else has it. Returns false when it is too far away to care. */
+  private watch(ball: Ball): boolean {
     const { pet } = this;
+    if (pet.act !== 'rest' && pet.act !== 'go') return true;
+    if (pet.pose === 'sleep' || Math.abs(ball.x - pet.x) > pet.size * IN_SIGHT) return this.end();
+    if (pet.act === 'go' || pet.pose !== 'alert') pet.rest('alert', 0.5);
+    pet.left = 0.5;
+    pet.face(ball.x);
+    return true;
+  }
+
+  private hunt(ball: Ball, dt: number): void {
+    const { pet, box } = this;
     const { size } = pet;
     if (ball.held) {
       this.swing = 0;
@@ -144,12 +111,20 @@ export class Play {
     if (this.struck || this.swing > AFTER) return;
     this.struck = true;
     if (Math.abs(ball.x - pet.x) > size * 0.7 || Math.abs(ball.y - pet.y) > size) return;
-    this.fun = Math.max(0, this.fun - HIT_COSTS);
-    // Away from the animal, unless the wall is there.
-    const ahead = pet.facing === 'right' ? 1 : -1;
-    const room = ahead > 0 ? pet.world.width - ball.x : ball.x;
     const hard = this.random() < 0.3;
-    ball.kick((room < size ? -ahead : ahead) * size * (3 + this.random() * (hard ? 9 : 4)), -size * (hard ? 5 + this.random() * 5 : this.random() * 3));
+    const partner = box.partner(this);
+    if (partner) {
+      // Towards the other one, in a small arc when it sits behind this one.
+      const gap = partner.pet.x - ball.x;
+      const speed = Math.min(size * 11, Math.max(size * 3, Math.abs(gap) * 1.1));
+      ball.kick(Math.sign(gap || 1) * speed * (0.85 + this.random() * 0.3), -size * (hard ? 5 + this.random() * 4 : 1 + this.random() * 3));
+    } else {
+      // Away from the animal, unless the wall is there.
+      const ahead = pet.facing === 'right' ? 1 : -1;
+      const room = ahead > 0 ? pet.world.width - ball.x : ball.x;
+      ball.kick((room < size ? -ahead : ahead) * size * (3 + this.random() * (hard ? 9 : 4)), -size * (hard ? 5 + this.random() * 5 : this.random() * 3));
+    }
+    box.hit(this);
   }
 
   /** Runs to a toy until it lies `distance` in front of the animal. True when it is there. */
@@ -172,7 +147,9 @@ export class Play {
     const goal = left && (!right || Math.abs(here - pet.x) <= Math.abs(there - pet.x)) ? here : there;
     const gap = Math.abs(goal - pet.x);
     if (gap > size * slack) {
-      if (pet.act === 'go' || gap > size * slack * 1.5) pet.goTo(goal, gap > size * 1.2 || (pet.pose === 'run' && gap > size * 0.5));
+      // A toy that runs away is faster than a walk.
+      const escapes = !toy.air && Math.abs(toy.vx) > size * 0.5;
+      if (pet.act === 'go' || gap > size * slack * 1.5) pet.goTo(goal, escapes || gap > size * 1.2 || (pet.pose === 'run' && gap > size * 0.5));
       if (pet.act === 'go') return false;
     }
     if (toy.air) {

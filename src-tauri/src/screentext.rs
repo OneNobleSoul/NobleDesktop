@@ -1,25 +1,23 @@
 //! Copies text from the screen: the user selects an area, Windows reads it. Nothing leaves the PC, no
 //! picture is stored and no text goes into the log.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-
-use noble_core::clipboard::{is_excluded, looks_secret};
+use noble_core::clipboard::{is_excluded, looks_secret, with_windows_breaks};
 use noble_core::model::Settings;
 use noble_core::ocr::{factor, layout, ScreenText, ScreenTextForm, ScreenTextResult};
 use noble_win::clipboard::{write_secret, write_text, ClipContent, ClipEvent};
 use noble_win::label::{self, Tone};
 use noble_win::monitors::Rect;
-use noble_win::screen::{self, Picked, Picture};
+use noble_win::screen::{Picked, Picture};
 use noble_win::{appwindows, ocr, WinError};
 use tauri::{AppHandle, Manager};
 
 use crate::error::{AppError, Result};
 use crate::log::log;
+use crate::pick::{self, leave_flyout, say, Selecting};
 use crate::services::remember_clip;
 use crate::state::{lock, now_ms, AppState};
 use crate::tray;
-use crate::windows::{self, handle, FLYOUT};
+use crate::windows;
 
 /// How long the last result can still be corrected, in milliseconds.
 const KEPT_MS: i64 = 10 * 60 * 1000;
@@ -27,18 +25,11 @@ const KEPT_MS: i64 = 10 * 60 * 1000;
 /// Longest text that can be copied after it was edited, in characters.
 const MAX_CHARS: usize = 200_000;
 
-/// From the hotkey until the area is selected or the selection is cancelled.
-static SELECTING: AtomicBool = AtomicBool::new(false);
-
 /// Hides the flyout and opens the selection on a thread of its own. Returns at once. Cancels a selection
 /// that is open already. The result goes to the clipboard, to the label and, unless it is a secret or from
-/// an excluded program, to the history.
+/// an excluded program, to the history. Errors: `a game fills the screen`.
 pub fn start(app: &AppHandle) -> Result<()> {
-    if SELECTING.swap(true, Ordering::AcqRel) {
-        screen::close_picker();
-        return Ok(());
-    }
-    let selecting = Selecting;
+    let Some(selecting) = pick::begin(app)? else { return Ok(()) };
     let app = app.clone();
     std::thread::Builder::new().name("screen-text".into()).spawn(move || {
         let words = Words::of(&app.state::<AppState>().settings());
@@ -51,15 +42,6 @@ pub fn start(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-/// Ends with the selection, however that ends.
-struct Selecting;
-
-impl Drop for Selecting {
-    fn drop(&mut self) {
-        SELECTING.store(false, Ordering::Release);
-    }
-}
-
 fn run(app: &AppHandle, words: &Words, selecting: Selecting, near: &mut Option<Rect>) -> Result<()> {
     label::hide();
     // Nobody should draw a frame first and hear afterwards that it was for nothing.
@@ -67,9 +49,7 @@ fn run(app: &AppHandle, words: &Words, selecting: Selecting, near: &mut Option<R
         return Err(WinError::NoOcrLanguage.into());
     }
     leave_flyout(app);
-    let picked = screen::pick(words.hint)?;
-    drop(selecting);
-    let Some(Picked { area, scale, picture }) = picked else {
+    let Some(Picked { area, scale, picture }) = pick::area(app, selecting, words.hint)? else {
         return Ok(());
     };
     *near = Some(area);
@@ -106,37 +86,6 @@ fn run(app: &AppHandle, words: &Words, selecting: Selecting, near: &mut Option<R
     let (title, detail) = words.done(&best, secret);
     say(&title, &detail, *near, Tone::Normal, Some(open));
     Ok(())
-}
-
-fn say(text: &str, detail: &str, near: Option<Rect>, tone: Tone, on_click: Option<label::OnClick>) {
-    match label::show(text, detail, near, tone, on_click) {
-        Ok(()) | Err(WinError::Unsupported) => {}
-        Err(error) => log!("label: {error}"),
-    }
-}
-
-/// The panel would be on the picture, and the program before gets the focus back.
-fn leave_flyout(app: &AppHandle) {
-    let Some(flyout) = app.get_webview_window(FLYOUT) else { return };
-    if !noble_win::desktop::is_visible(handle(&flyout)) {
-        return;
-    }
-    if screen::can_hide_from_capture() {
-        // It may fade out slowly. Before it is shown again, `discreet::guard` puts this right.
-        let _ = screen::hide_from_capture(handle(&flyout), true);
-    }
-    if let Err(error) = windows::hide_flyout(app) {
-        log!("flyout: {error}");
-    }
-    let before = lock(&app.state::<AppState>().runtime).paste_target;
-    if before != 0 {
-        // That window may be closed by now.
-        let _ = appwindows::activate(before);
-    }
-    if !screen::can_hide_from_capture() {
-        std::thread::sleep(Duration::from_millis(300));
-    }
-    screen::wait_for_screen();
 }
 
 /// The program in the middle of the area, and whether one below the area is not to be recorded.
@@ -187,10 +136,6 @@ fn publish(app: &AppHandle, text: &str, secret: bool, source_app: String) -> Res
         log!("clipboard history: {error}");
     }
     Ok(())
-}
-
-fn with_windows_breaks(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\n', "\r\n")
 }
 
 fn complain(words: &Words, error: &AppError, near: Option<Rect>) {
@@ -324,11 +269,6 @@ mod tests {
             let (title, detail) = words.done("xK9#mP2$vL5!", true);
             assert!(!format!("{title}{detail}").contains("xK9"));
         }
-    }
-
-    #[test]
-    fn line_breaks_are_those_of_windows() {
-        assert_eq!(with_windows_breaks("a\nb\r\nc"), "a\r\nb\r\nc");
     }
 
     #[test]

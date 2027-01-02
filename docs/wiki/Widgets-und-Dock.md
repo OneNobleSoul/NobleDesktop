@@ -33,6 +33,24 @@ Bei maximierten Fenstern hast du die Wahl. Auf der Seite **Dock** unter **Maximi
 Spiele und Videos im Vollbild haben den Bildschirm weiter für sich. Verlässt du ein Spiel mit der Windows-Taste oder
 mit `Alt+Tab`, ist das Dock sofort wieder da.
 
+### Mehrere Bildschirme
+
+Auf der Seite **Dock** wählst du unter **Platz und Größe** bei **Bildschirme**, wo es ein Dock gibt:
+
+- **Nur der Hauptbildschirm:** So ist es am Anfang.
+- **Alle Bildschirme:** Das geht auch mit einem Rechtsklick auf das Dock und **Auf allen Bildschirmen**.
+- **Ausgewählte:** Du schaltest jeden Bildschirm einzeln. Einer bleibt immer an.
+
+Rand, Größe und angeheftete Programme sind überall gleich. Jedes Dock zeigt alle offenen Programme. Mit **Nur Fenster
+vom selben Bildschirm** zeigt es nur die von seinem. Fenster auf einem Bildschirm ohne Dock stehen dann im ersten.
+
+- Füllt ein Spiel einen Bildschirm, verschwindet nur das Dock dort.
+- Ziehst du einen Bildschirm ab, ist sein Dock weg, bis er wieder da ist. Ist kein ausgewählter angeschlossen, zeigt
+  der Hauptbildschirm das Dock.
+- NobleDesktop merkt sich die Nummer des Bildschirms. Steckst du um, kann das Dock auf einem anderen landen.
+- **Windows-Taskleiste ausblenden** gilt für alle Bildschirme, auch für die ohne Dock.
+- Jedes weitere Dock braucht etwas Arbeitsspeicher.
+
 ## Desktop-Symbole
 
 Auf der Seite **Dock** schaltest du unter **Desktop** mit **Desktop-Symbole ausblenden** die Symbole von

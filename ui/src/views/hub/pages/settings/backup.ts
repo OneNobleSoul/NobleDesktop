@@ -8,10 +8,12 @@ export const LARGE = 500 * 1024 ** 2;
 
 const one = translator({
   settings: ['Einstellungen', 'Settings'], looks: ['1 Look', '1 look'], notes: ['1 Notiz', '1 note'], lists: ['1 Eintrag in Listen', '1 entry in lists'],
+  snippets: ['1 Textbaustein', '1 text snippet'],
   boards: ['1 Pinnwand', '1 board'], media: ['1 Bild oder Video', '1 picture or video'], widgets: ['1 Widget', '1 widget'], workspaces: ['1 Arbeitsbereich', '1 workspace'],
 } satisfies Record<BackupPart, [string, string]>);
 const many = translator({
   settings: ['Einstellungen', 'Settings'], looks: ['{n} Looks', '{n} looks'], notes: ['{n} Notizen', '{n} notes'], lists: ['{n} Einträge in Listen', '{n} entries in lists'],
+  snippets: ['{n} Textbausteine', '{n} text snippets'],
   boards: ['{n} Pinnwände', '{n} boards'], media: ['{n} Bilder und Videos', '{n} pictures and videos'], widgets: ['{n} Widgets', '{n} widgets'], workspaces: ['{n} Arbeitsbereiche', '{n} workspaces'],
 } satisfies Record<BackupPart, [string, string]>);
 

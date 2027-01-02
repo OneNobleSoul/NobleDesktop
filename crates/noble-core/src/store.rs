@@ -4,10 +4,10 @@
 //! to `.corrupt` instead of being overwritten, so nothing the user wrote is lost for good.
 
 use crate::merge::merge_patch;
-use crate::model::{Habit, Note, ReadingItem, Reminder, Settings, ShelfItem, Task};
+use crate::model::{Habit, Note, ReadingItem, Reminder, Settings, ShelfItem, Task, TextSnippet};
 use crate::reminders::{is_date, parse_local};
 use crate::sanitize::{is_absolute_path, is_hex_color, is_id, is_web_url, sanitize_settings};
-use crate::{CoreError, Result};
+use crate::{snippets, CoreError, Result};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -202,14 +202,21 @@ pub struct SettingsStore {
 impl SettingsStore {
     /// Reads `settings.json` in `dir`. Without a usable file the defaults apply.
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
+        Self::open_beside(dir, &[])
+    }
+
+    /// The same. `taken` are the combinations the user has given to workspaces. An action that came with an
+    /// update leaves them alone.
+    pub fn open_beside(dir: impl AsRef<Path>, taken: &[&str]) -> Result<Self> {
         let path = dir.as_ref().join("settings.json");
         let settings = match read_json::<Map<String, Value>>(&path)? {
             None => Settings::default(),
             Some(stored) => {
-                let (settings, complete) = settings_from(&stored, |_| {});
+                let (mut settings, complete) = settings_from(&stored, |_| {});
                 if !complete {
                     keep_original(&path)?;
                 }
+                free_chosen_hotkeys(&mut settings.hotkeys, &stored, taken);
                 settings
             }
         };
@@ -263,9 +270,7 @@ pub fn settings_from(stored: &Map<String, Value>, adjust: impl FnOnce(&mut Setti
     let mut settings = whole.unwrap_or_else(|| salvage(stored));
     adjust(&mut settings);
     sanitize_settings(&mut settings);
-    if let Some(Value::Object(chosen)) = stored.get("hotkeys") {
-        free_chosen_hotkeys(&mut settings.hotkeys, chosen);
-    }
+    free_chosen_hotkeys(&mut settings.hotkeys, stored, &[]);
     (settings, complete)
 }
 
@@ -273,12 +278,15 @@ fn settings_value(settings: &Settings) -> Result<Value> {
     serde_json::to_value(settings).map_err(|error| invalid(format!("settings: {error}")))
 }
 
-/// An update can bring an action whose default combination the user has given to another one. The
-/// choice of the user stays, and the new action starts without a hotkey.
-fn free_chosen_hotkeys(hotkeys: &mut BTreeMap<String, String>, chosen: &Map<String, Value>) {
+/// An update can bring an action whose default combination the user has given to another one, or to a
+/// workspace. The choice of the user stays, and the new action starts without a hotkey.
+fn free_chosen_hotkeys(hotkeys: &mut BTreeMap<String, String>, stored: &Map<String, Value>, taken: &[&str]) {
+    let Some(Value::Object(chosen)) = stored.get("hotkeys") else {
+        return;
+    };
     let (old, new): (Vec<_>, Vec<_>) = hotkeys.iter_mut().partition(|(action, _)| chosen.contains_key(*action));
     for (_, keys) in new {
-        if old.iter().any(|(_, taken)| *taken == keys) {
+        if old.iter().any(|(_, other)| *other == keys) || taken.contains(&keys.as_str()) {
             keys.clear();
         }
     }
@@ -459,6 +467,35 @@ impl Item for Habit {
         }
         if let Some(day) = self.log.keys().find(|day| !is_date(day)) {
             return Err(invalid(format!("log: {day} is not a date")));
+        }
+        Ok(())
+    }
+}
+
+impl Item for TextSnippet {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn set_id(&mut self, id: String) {
+        self.id = id;
+    }
+    fn stamp(&mut self, previous: Option<&Self>, now_ms: i64) {
+        self.created_at = created_at(self.created_at, previous.map(|p| p.created_at), now_ms);
+        self.updated_at = now_ms;
+    }
+    fn validate(&self) -> Result<()> {
+        check_title("title", &self.title)?;
+        check_length("title", &self.title, snippets::MAX_TITLE)?;
+        check_length("text", &self.text, snippets::MAX_TEXT)?;
+        if self.text.is_empty() || self.text.contains('\0') {
+            return Err(invalid("text: must not be empty or contain the character 0"));
+        }
+        check_length("keywords", &self.keywords, snippets::MAX_KEYWORDS)?;
+        if self.fields.len() > snippets::MAX_FIELDS || !self.fields.iter().all(|name| snippets::is_field(name)) {
+            return Err(invalid(format!(
+                "fields: at most {} names in lower case are allowed",
+                snippets::MAX_FIELDS
+            )));
         }
         Ok(())
     }
@@ -649,7 +686,9 @@ fn ensure_ids<T: Item>(items: &mut [T]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Material, ModuleId, NoteStage, Repeat, Scheme};
+    use crate::model::{
+        BesideSettings, CompanionToy, DockScreens, HeadWear, Material, ModuleId, NeckWear, NoteStage, Repeat, Scheme, SecondCompanion,
+    };
     use serde_json::json;
     use tempfile::{tempdir, TempDir};
 
@@ -864,6 +903,48 @@ mod tests {
         let store = SettingsStore::open(dir.path()).unwrap();
         let settings = store.get();
         assert!(settings.dock.hide_taskbar && !settings.dock.reserve && !settings.desktop.hide_icons);
+        assert_eq!(
+            (settings.dock.screens, settings.dock.monitors.as_slice()),
+            (DockScreens::Main, &[0][..])
+        );
+    }
+
+    #[test]
+    fn settings_of_an_older_version_get_the_new_fields() {
+        let (dir, _path) = settings_file(
+            br#"{"dock": {"autohide": true}, "companion": {"monitor": 1, "climb": false}, "games": {"turbo": true, "extra": ["a.exe"]}, "recorder": {"fps": 30}}"#,
+        );
+        let settings = SettingsStore::open(dir.path()).unwrap().get().clone();
+        let defaults = Settings::default();
+        assert!(settings.dock.autohide && settings.games.turbo && !settings.companion.climb);
+        assert_eq!((settings.companion.monitor, settings.recorder.fps), (1, 30));
+        assert_eq!(settings.screenshot, defaults.screenshot);
+        assert!(!settings.screenshot.keep_own && settings.screenshot.folder.is_empty());
+        assert_eq!((settings.games.profiles, settings.games.beside), (vec![], defaults.games.beside));
+        assert!(settings.companion.rewards && !settings.companion.second.enabled);
+        assert_eq!(
+            (settings.companion.toy, settings.companion.second),
+            (CompanionToy::Yarn, SecondCompanion::default())
+        );
+        assert_eq!(settings.dock.screens, DockScreens::Main);
+    }
+
+    #[test]
+    fn something_new_costs_only_itself() {
+        let (dir, _path) = settings_file(
+            br#"{"games": {"turbo": true, "beside": {"auto": true, "monitor": 2, "tiles": ["clock", "future"]}},
+                "companion": {"toy": "boomerang", "second": {"enabled": true, "look": {"name": "Tom", "wear": {"head": "future", "neck": "medal"}}}},
+                "dock": {"screens": "left", "ownWindows": true}}"#,
+        );
+        let settings = SettingsStore::open(dir.path()).unwrap().get().clone();
+        let (games, companion) = (settings.games, settings.companion);
+        assert!(games.turbo && games.beside.auto && games.beside.monitor == 2);
+        assert_eq!(games.beside.tiles, BesideSettings::default().tiles);
+        assert_eq!((companion.toy, companion.second.enabled), (CompanionToy::Yarn, true));
+        let look = companion.second.look;
+        assert_eq!((look.name.as_str(), look.skin.as_str()), ("Tom", "ginger"));
+        assert_eq!((look.wear.head, look.wear.neck), (HeadWear::None, NeckWear::Medal));
+        assert_eq!((settings.dock.screens, settings.dock.own_windows), (DockScreens::Main, true));
     }
 
     #[test]
@@ -1030,7 +1111,18 @@ mod tests {
         assert_eq!(old["quick"], "Ctrl+Alt+C", "nobody else uses it");
         let taken = hotkeys(br#"{"hotkeys": {"mixer": "Ctrl+Alt+G", "board": "Ctrl+Alt+X"}}"#);
         assert_eq!((taken["discreet"].as_str(), taken["screenText"].as_str()), ("", ""));
+        assert_eq!(taken["screenshot"], "Ctrl+Alt+P");
+        assert_eq!(hotkeys(br#"{"hotkeys": {"mixer": "Ctrl+Alt+P"}}"#)["screenshot"], "");
         assert_eq!(hotkeys(b"{}"), Settings::default().hotkeys);
+
+        let beside_a_workspace = |content: &[u8]| {
+            let (dir, _path) = settings_file(content);
+            let store = SettingsStore::open_beside(dir.path(), &["", "Ctrl+Alt+P"]).unwrap();
+            store.get().hotkeys["screenshot"].clone()
+        };
+        assert_eq!(beside_a_workspace(br#"{"hotkeys": {"focus": "Ctrl+Alt+F"}}"#), "");
+        let known = br#"{"hotkeys": {"screenshot": "Ctrl+Alt+P"}}"#;
+        assert_eq!(beside_a_workspace(known), "Ctrl+Alt+P", "the action had it first");
     }
 
     #[test]
@@ -1133,6 +1225,41 @@ mod tests {
             assert!(notes.save(item, NOW).is_err(), "{bad}");
             assert_eq!(notes.list(), before);
         }
+    }
+
+    #[test]
+    fn a_snippet_keeps_what_was_not_changed() {
+        let dir = tempdir().unwrap();
+        let mut list = open::<TextSnippet>(&dir);
+        // `nmap {ziel}`
+        let first = list
+            .save(json!({"title": "Portscan", "text64": "bm1hcCB7emllbH0=", "fields": ["ziel"]}), NOW)
+            .unwrap();
+        assert_eq!((first.text.as_str(), first.created_at, first.updated_at), ("nmap {ziel}", NOW, NOW));
+        let changed = list.save(json!({"id": first.id, "title": "Ports"}), NOW + 5).unwrap();
+        assert_eq!((changed.title.as_str(), changed.text.as_str()), ("Ports", "nmap {ziel}"));
+        assert_eq!((changed.created_at, changed.updated_at), (NOW, NOW + 5));
+        assert!(!read(&dir.path().join("items.json")).contains("nmap"));
+
+        assert!(list.delete(&first.id).unwrap());
+        let restored = list.save(serde_json::to_value(&changed).unwrap(), NOW + 9).unwrap();
+        assert_eq!((restored.id, restored.created_at), (first.id, NOW));
+        assert_eq!(open::<TextSnippet>(&dir).list().len(), 1);
+    }
+
+    #[test]
+    fn a_damaged_snippet_costs_only_itself() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("items.json");
+        let entries = json!([
+            {"id": "a", "title": "gut", "text64": "eA=="},
+            {"id": "b", "title": "kaputt", "text64": "%%%"},
+            {"id": "c", "title": "leer"},
+        ]);
+        fs::write(&path, entries.to_string()).unwrap();
+        let titles: Vec<String> = open::<TextSnippet>(&dir).list().iter().map(|item| item.title.clone()).collect();
+        assert_eq!(titles, ["gut"]);
+        assert!(with_suffix(&path, "corrupt").exists());
     }
 
     #[test]

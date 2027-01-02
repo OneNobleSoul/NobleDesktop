@@ -3,9 +3,10 @@
 //! Look files come from strangers. Reading one validates every field, and nothing in it can point
 //! to a file or a network share.
 
-use crate::model::{Appearance, AppearancePart, CompanionBed, LocalText, Look, Settings, WallpaperKind, Wear};
+use crate::model::{Appearance, AppearancePart, CompanionBed, LocalText, Look, Settings, WallpaperKind, Wear, WidgetInstance};
 use crate::store::write_atomic;
 use crate::{CoreError, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
@@ -67,18 +68,118 @@ pub fn apply(settings: &mut Settings, look: &Look, keep: &[AppearancePart]) {
         next.companion.bed = current.companion.bed;
     }
     for part in keep {
-        match part {
-            AppearancePart::Wallpaper => next.wallpaper = current.wallpaper.clone(),
-            AppearancePart::Palette => next.palette = current.palette.clone(),
-            AppearancePart::Material => next.surface = current.surface.clone(),
-            AppearancePart::Effects => next.effects = current.effects.clone(),
-            AppearancePart::Companion => next.companion = current.companion.clone(),
-            AppearancePart::Cursor => next.cursor = current.cursor.clone(),
-            AppearancePart::Dock => next.dock = current.dock.clone(),
-            AppearancePart::Widgets => next.widgets = current.widgets.clone(),
-        }
+        copy_part(*part, &current, next);
     }
     settings.active_look = keep.is_empty().then(|| look.id.clone());
+}
+
+fn copy_part(part: AppearancePart, from: &Appearance, to: &mut Appearance) {
+    match part {
+        AppearancePart::Wallpaper => to.wallpaper.clone_from(&from.wallpaper),
+        AppearancePart::Palette => to.palette.clone_from(&from.palette),
+        AppearancePart::Material => to.surface.clone_from(&from.surface),
+        AppearancePart::Effects => to.effects.clone_from(&from.effects),
+        AppearancePart::Companion => to.companion.clone_from(&from.companion),
+        AppearancePart::Cursor => to.cursor.clone_from(&from.cursor),
+        AppearancePart::Dock => to.dock.clone_from(&from.dock),
+        AppearancePart::Widgets => to.widgets.clone_from(&from.widgets),
+    }
+}
+
+/// What a look for a game leaves alone: a dock that moves changes the space for windows while the game
+/// starts, and many games show the pointer.
+const NOT_IN_GAMES: [AppearancePart; 2] = [AppearancePart::Dock, AppearancePart::Cursor];
+const IN_GAMES: [AppearancePart; 6] = [
+    AppearancePart::Wallpaper,
+    AppearancePart::Palette,
+    AppearancePart::Material,
+    AppearancePart::Effects,
+    AppearancePart::Companion,
+    AppearancePart::Widgets,
+];
+
+/// An appearance and the look it came from.
+pub type Face = (Appearance, Option<String>);
+
+/// The look from before a game, and what was set for the game.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeptLook {
+    before: Face,
+    set: Appearance,
+}
+
+impl KeptLook {
+    /// Puts a look into the settings for the time of a game. They name no chosen look then, so that one the
+    /// user chooses meanwhile can be told apart.
+    pub fn apply(settings: &mut Settings, look: &Look) -> Self {
+        let before = (settings.appearance.clone(), settings.active_look.clone());
+        apply(settings, look, &NOT_IN_GAMES);
+        sanitize(&mut settings.appearance);
+        let set = settings.appearance.clone();
+        Self { before, set }
+    }
+
+    /// Gives back every part that is still as the game got it, and returns the look from before when something
+    /// of the user stays. Nobody would see that one again otherwise.
+    pub fn give_back(&self, settings: &mut Settings) -> Option<&Face> {
+        let mut face = (std::mem::take(&mut settings.appearance), settings.active_look.take());
+        let is_back = self.take_out(&mut face);
+        (settings.appearance, settings.active_look) = face;
+        (!is_back).then_some(&self.before)
+    }
+
+    /// For a way back that was noted during the game: it must not lead to the look of the game.
+    pub fn mend(&self, face: &mut Face) {
+        if face.1.is_none() && IN_GAMES.iter().all(|part| self.is_untouched(*part, &face.0)) {
+            self.take_out(face);
+        }
+    }
+
+    /// Returns whether all of it is as before, apart from the parts a game leaves alone.
+    fn take_out(&self, face: &mut Face) -> bool {
+        // Written down, but the app has crashed before the look was set.
+        if *face == self.before {
+            return true;
+        }
+        let (now, active_look) = face;
+        if active_look.is_some() {
+            return false;
+        }
+        let (before, look_before) = &self.before;
+        for part in IN_GAMES {
+            if self.is_untouched(part, now) {
+                copy_part(part, before, now);
+            }
+        }
+        if now == before {
+            active_look.clone_from(look_before);
+        }
+        IN_GAMES.iter().all(|part| is_same(*part, before, now))
+    }
+
+    /// Whether a part is still as the game got it. Widgets note in their options what they show, so those of the
+    /// game only count as changed when the user arranges them. Without widgets of its own the game shows those
+    /// of the user, and then every change counts.
+    fn is_untouched(&self, part: AppearancePart, now: &Appearance) -> bool {
+        let is_only_used =
+            || part == AppearancePart::Widgets && has_same_places(&self.set, now) && !has_same_places(&self.set, &self.before.0);
+        is_same(part, &self.set, now) || is_only_used()
+    }
+}
+
+/// The same widgets in the same places, whatever they show.
+fn has_same_places(a: &Appearance, b: &Appearance) -> bool {
+    let place = |widget: &WidgetInstance| WidgetInstance {
+        config: Default::default(),
+        ..widget.clone()
+    };
+    a.widgets.iter().map(place).eq(b.widgets.iter().map(place))
+}
+
+fn is_same(part: AppearancePart, a: &Appearance, b: &Appearance) -> bool {
+    let mut copy = b.clone();
+    copy_part(part, a, &mut copy);
+    copy == *b
 }
 
 /// Parses and validates without touching local paths, which are fine in the user's own collection.
@@ -589,6 +690,150 @@ mod tests {
             settings.appearance.companion.wear, dressed.appearance.companion.wear,
             "one with clothes changes all of them"
         );
+    }
+
+    /// Settings with the look `own`, and one for a game that changes every part.
+    fn before_a_game() -> (Settings, Look) {
+        let mut settings = Settings::default();
+        let mut own = look("own");
+        own.appearance.dock.icon_size = 60;
+        own.appearance.wallpaper.scene = "ocean".into();
+        apply(&mut settings, &own, &[]);
+        let mut game = look("arena");
+        game.appearance.wallpaper.scene = "aurora".into();
+        game.appearance.palette.accent = "#112233".into();
+        game.appearance.effects.intensity = 0.9;
+        game.appearance.companion.bed = CompanionBed::Box;
+        game.appearance.cursor.size = 64;
+        game.appearance.dock.icon_size = 32;
+        game.appearance.widgets.push(WidgetInstance {
+            id: "clock".into(),
+            kind: "clock".into(),
+            w: 200.0,
+            h: 200.0,
+            config: json!({ "zoom": 0.1 + 0.2 }).as_object().unwrap().clone(),
+            ..Default::default()
+        });
+        (settings, game)
+    }
+
+    #[test]
+    fn a_game_gets_a_look_and_gives_it_back() {
+        let (own, game) = before_a_game();
+        let mut settings = own.clone();
+        let kept = KeptLook::apply(&mut settings, &game);
+        assert_eq!(settings.appearance.wallpaper.scene, "aurora");
+        assert_eq!(settings.appearance.widgets.len(), 1);
+        assert_eq!(settings.appearance.dock, own.appearance.dock, "the work area stays");
+        assert_eq!(settings.appearance.cursor, own.appearance.cursor, "so does the pointer");
+        assert_eq!(settings.active_look, None);
+        let mut saved = settings.clone();
+        crate::sanitize::sanitize_settings(&mut saved);
+        assert_eq!(saved, settings, "the settings keep it as it is");
+
+        assert_eq!(kept.give_back(&mut settings), None);
+        assert_eq!(settings, own);
+        assert_eq!(kept.give_back(&mut settings), None, "nothing happens twice");
+        assert_eq!(settings, own);
+    }
+
+    #[test]
+    fn what_the_user_changes_in_a_game_stays() {
+        let (own, game) = before_a_game();
+        let start = || {
+            let mut settings = own.clone();
+            let kept = KeptLook::apply(&mut settings, &game);
+            (settings, kept)
+        };
+
+        let (mut settings, kept) = start();
+        settings.appearance.palette.accent = "#ff0000".into();
+        assert_eq!(kept.give_back(&mut settings), Some(&kept.before));
+        assert_eq!(settings.appearance.palette.accent, "#ff0000");
+        assert_eq!(settings.appearance.wallpaper, own.appearance.wallpaper);
+        assert_eq!(settings.appearance.widgets, own.appearance.widgets);
+        assert_eq!(settings.active_look, None, "a mix is no look");
+
+        let (mut settings, kept) = start();
+        settings.appearance.dock.icon_size = 70;
+        assert_eq!(kept.give_back(&mut settings), None, "nothing of the old look is lost");
+        assert_eq!((settings.appearance.dock.icon_size, &settings.active_look), (70, &None));
+        assert_eq!(settings.appearance.palette, own.appearance.palette);
+
+        // Another look, or the one of the game itself.
+        for chosen in [look("other"), game.clone()] {
+            let (mut settings, kept) = start();
+            apply(&mut settings, &chosen, &[]);
+            let now = settings.clone();
+            assert_eq!(kept.give_back(&mut settings), Some(&kept.before));
+            assert_eq!(settings, now, "{}", chosen.id);
+        }
+    }
+
+    #[test]
+    fn widgets_that_were_used_in_a_game_go_with_its_look() {
+        let note = |settings: &mut Settings| {
+            settings.appearance.widgets[0].config.insert("noteId".into(), "n1".into());
+        };
+        let (before, game) = before_a_game();
+        let mut settings = before.clone();
+        let kept = KeptLook::apply(&mut settings, &game);
+        note(&mut settings);
+        let mut noted = (settings.appearance.clone(), None);
+        kept.mend(&mut noted);
+        assert_eq!(noted.0.widgets, before.appearance.widgets);
+        let mut moved = settings.clone();
+        assert_eq!(kept.give_back(&mut settings), None);
+        assert_eq!(settings, before);
+
+        moved.appearance.widgets[0].x = 0.5;
+        let arranged = moved.appearance.widgets.clone();
+        assert!(kept.give_back(&mut moved).is_some());
+        assert_eq!(moved.appearance.widgets, arranged, "the user wants them there");
+
+        // The look of the game shows the same widgets as the desk.
+        let (mut settings, game) = before_a_game();
+        settings.appearance.widgets.clone_from(&game.appearance.widgets);
+        let kept = KeptLook::apply(&mut settings, &game);
+        note(&mut settings);
+        kept.give_back(&mut settings);
+        assert!(
+            settings.appearance.widgets[0].config.contains_key("noteId"),
+            "these are the ones of the user"
+        );
+    }
+
+    #[test]
+    fn a_way_back_does_not_lead_into_the_game() {
+        let (own, game) = before_a_game();
+        let mut settings = own.clone();
+        let kept = KeptLook::apply(&mut settings, &game);
+        let mut noted = (settings.appearance.clone(), None);
+        noted.0.cursor.size = 90;
+        kept.mend(&mut noted);
+        assert_eq!(noted.0.wallpaper, own.appearance.wallpaper);
+        assert_eq!(noted.0.cursor.size, 90);
+        for other in [(own.appearance.clone(), None), (settings.appearance.clone(), Some("arena".into()))] {
+            let mut same = other.clone();
+            kept.mend(&mut same);
+            assert_eq!(same, other);
+        }
+    }
+
+    #[test]
+    fn after_a_crash_the_look_comes_back_from_the_files() {
+        let (own, game) = before_a_game();
+        let read = |settings: &Settings| -> Settings { serde_json::from_str(&serde_json::to_string_pretty(settings).unwrap()).unwrap() };
+        let mut settings = own.clone();
+        let kept = KeptLook::apply(&mut settings, &game);
+        let kept: KeptLook = serde_json::from_slice(&serde_json::to_vec_pretty(&kept).unwrap()).unwrap();
+        let mut settings = read(&settings);
+        assert_eq!(kept.give_back(&mut settings), None);
+        assert_eq!(settings, read(&own));
+        // The look was written down, and the app has crashed before it was set.
+        let mut settings = read(&own);
+        assert_eq!(kept.give_back(&mut settings), None);
+        assert_eq!(settings, read(&own));
     }
 
     #[test]

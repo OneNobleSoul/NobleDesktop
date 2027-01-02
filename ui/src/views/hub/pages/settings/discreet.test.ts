@@ -48,6 +48,7 @@ afterEach(async () => {
 it('names every kind of window once', () => {
   expect(windowNames(['desk-1', 'desk-2', 'overlay-0', 'message-own-3', 'hub'])).toBe('Widgets, Companion and effects, Messages, this window');
   expect(windowNames(['den-0', 'den-1'])).toBe('Companion');
+  expect(windowNames(['dock-0', 'dock-1', 'beside-1', 'shot-a1b2'])).toBe('Dock, Second screen, Screenshot');
   expect(windowNames(['something-new'])).toBe('');
 });
 
@@ -79,6 +80,11 @@ it('switches off what a call has switched on', async () => {
   await settle();
   expect(backend.calls).toContainEqual(['discreet_set', { on: false }]);
   expect(toggle().getAttribute('aria-checked')).toBe('false');
+});
+
+it('names the game that has switched it on', async () => {
+  await open({ status: 'on', reason: 'game', app: 'VALORANT' });
+  expect(document.body.textContent).toContain('On while VALORANT runs.');
 });
 
 it('can ask again after an error', async () => {
