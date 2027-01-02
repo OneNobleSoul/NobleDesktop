@@ -24,21 +24,24 @@ mouse pointers, plus everyday tools. Local, no account, no telemetry.
   games and on battery.
 - **Widgets** for time, weather, tasks, habits, media, system and more. Build your own with HTML, CSS
   and JavaScript.
-- **Dock** that can replace the taskbar, with quick settings for Wi-Fi, sound and brightness.
+- **Dock** that can replace the taskbar, on every screen if you like, with quick settings for Wi-Fi,
+  sound and brightness.
 - **Island** at the top edge: music, lyrics, calls, appointments, messages and timers.
 - **Workspaces** that open programs and arrange their windows with one click.
 - **Notes and calendar:** plan the week, see appointments from Google, Outlook, iCloud or Nextcloud
   next to it and join video meetings with one click.
 - **Mood board** for collecting pictures and drawing, with background removal on your own PC.
 - **Companions:** cats, foxes, a shiba, a rabbit and a red panda walk along your windows and from screen
-  to screen, chase a ball and wear hats.
-- **Games:** playtime and breaks, plus crosshairs, a sensitivity converter and agent dice for VALORANT.
+  to screen, chase a ball and wear hats, in a pair if you like. Focus time and habits earn treats, and
+  treats bring new hats and toys.
+- **Games:** playtime and breaks, profiles with a look of their own and quieter programs for each game, a
+  view for the second screen, plus crosshairs, a sensitivity converter and agent dice for VALORANT.
 - **Focus:** timer, short sprints for ADHD, distraction guard and website blocker.
 - **Discreet mode** that keeps the windows of NobleDesktop out of recordings and shared screens. A few
   things [stay visible](docs/wiki/Diskret-Modus.md).
-- **Tools:** file search, copying text from the screen, encrypted clipboard history, file shelf,
-  per-app volume, screen recording, downloads with yt-dlp, cleanup, disk usage, uninstaller, night
-  light and turbo mode.
+- **Tools:** file search, screenshots with arrows and blacking out, copying text from the screen, text
+  snippets with placeholders, encrypted clipboard history, file shelf, per-app volume, screen
+  recording, downloads with yt-dlp, cleanup, disk usage, uninstaller, night light and turbo mode.
 - **Backup** of all settings and contents in one file, to keep or to move to another PC.
 
 Every feature can be switched off.

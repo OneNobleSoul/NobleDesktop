@@ -18,14 +18,18 @@ nimm sie mit auf einen neuen PC.
 | Pinnwände mit Bildern | Downloads |
 | Eigene Hintergründe und Fotos | Spielzeit |
 | Eigene Widgets | |
-| Arbeitsbereiche | |
+| Arbeitsbereiche | Gespeicherte Bildschirmfotos |
+| Textbausteine | |
+
+Spielprofile gehören zu den Einstellungen, die Leckerli des Begleiters zu den Aufgaben. Erstellst du die Sicherung
+beim Spielen, steht dein eigener Look darin und nicht der vom Spielprofil.
 
 Sind Hintergründe und Fotos zusammen größer als 500 MB, fehlt dort anfangs der Haken. Mehr als 4 GB passen
 nicht in eine Sicherung.
 
-**Die Datei ist nicht verschlüsselt.** Wer sie hat, kann deine Notizen lesen. Willst du sie in der Cloud
-oder auf einem Stick ablegen, pack sie vorher mit einem Passwort ein, zum Beispiel mit 7-Zip. Vor dem
-Einspielen packst du sie wieder aus.
+**Die Datei ist nicht verschlüsselt.** Wer sie hat, kann deine Notizen und Textbausteine lesen. Willst du sie
+in der Cloud oder auf einem Stick ablegen, pack sie vorher mit einem Passwort ein, zum Beispiel mit 7-Zip.
+Vor dem Einspielen packst du sie wieder aus.
 
 Für ein Skript oder die Aufgabenplanung gibt es einen Befehl, siehe [[Tastenkürzel-und-Befehle]].
 
@@ -34,9 +38,10 @@ Für ein Skript oder die Aufgabenplanung gibt es einen Befehl, siehe [[Tastenkü
 1. **Einstellungen > Sicherung** öffnen, auf **Sicherung einspielen** klicken und die Datei wählen.
 2. Anhaken, was du übernehmen willst.
 3. Die Art wählen:
-   - **Ergänzen:** Was hier schon da ist, bleibt. Bei Notizen und Pinnwänden gewinnt die neuere Fassung.
-     Einstellungen werden immer ganz übernommen.
+   - **Ergänzen:** Was hier schon da ist, bleibt. Bei Notizen, Pinnwänden und Textbausteinen gewinnt
+     die neuere Fassung. Einstellungen werden immer ganz übernommen.
    - **Ersetzen:** Die gewählten Bereiche werden ausgetauscht. Was nur auf diesem PC ist, ist danach weg.
+     Gesammelte Leckerli bleiben trotzdem.
 4. Die Liste **Gut zu wissen** lesen.
 5. Auf **Einspielen und neu starten** klicken. NobleDesktop startet kurz neu.
 

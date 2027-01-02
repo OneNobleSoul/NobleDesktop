@@ -11,7 +11,8 @@ hat eine eigene Seite.
 | Sprint | sehr kurze Runden, etwa bei ADHS oder wenn der Anfang schwerfällt | 10 Minuten, 3 Pause |
 | Tief | eine lange Phase ohne Unterbrechung | 90 Minuten |
 
-Unter **Zeiten anpassen** änderst du die Minuten.
+Unter **Zeiten anpassen** änderst du die Minuten. Für Phasen, die bis zum Ende laufen, sammelst du Leckerli, siehe
+[[Begleiter]].
 
 ## Gewohnheiten
 

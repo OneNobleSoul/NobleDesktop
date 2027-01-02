@@ -68,6 +68,7 @@ Lädt eine gesperrte Seite trotzdem, steht der Grund meist unter [[Fokus]] bei d
 | Es gibt noch keine Veröffentlichung | Es gibt nichts zum Herunterladen |
 | Das Update hat keine gültige Signatur | NobleDesktop hat es gelöscht und nicht gestartet. Melde das bitte |
 | Beende zuerst die Aufnahme | Das gilt auch vor dem Einspielen einer Sicherung |
+| Ein Bildschirmfoto ist noch nicht gespeichert | Das Bild speichern oder schließen. Das gilt auch vor dem Einspielen einer Sicherung |
 | Im Fenster ist noch etwas ungespeichert | Im Hauptfenster speichern, dann noch einmal |
 
 ## Problem melden

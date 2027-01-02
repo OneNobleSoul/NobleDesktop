@@ -14,13 +14,15 @@
 | `Strg+Alt+L` | nächster Look |
 | `Strg+Alt+G` | Diskret-Modus an oder aus |
 | `Strg+Alt+X` | Text vom Bildschirm kopieren |
+| `Strg+Alt+P` | Bildschirmfoto |
 | `Strg+Alt+H` | alles ausblenden |
 
 **Alles ausblenden** nimmt NobleDesktop vom Bildschirm und bringt Taskleiste und Desktop-Symbole zurück.
 Nochmal drücken holt es wieder.
 
 Unter **Einstellungen > Tastenkürzel** änderst du alle Kürzel. Jeder Arbeitsbereich kann ein eigenes haben,
-das legst du beim Bearbeiten des Arbeitsbereichs fest.
+das legst du beim Bearbeiten des Arbeitsbereichs fest. War `Strg+Alt+P` vor dem Update schon belegt, hat das
+Bildschirmfoto noch kein Kürzel.
 
 ## Befehle
 
@@ -36,6 +38,8 @@ Die App liegt in `%LOCALAPPDATA%\NobleDesktop`. Die Befehle wirken auch, wenn si
 | `nobledesktop --turbo <on\|off>` | schaltet Turbo |
 | `nobledesktop --discreet <on\|off>` | schaltet den Diskret-Modus |
 | `nobledesktop --copy-text` | lässt dich einen Rahmen ziehen und kopiert den Text darin |
+| `nobledesktop --screenshot` | lässt dich einen Rahmen ziehen und öffnet das Bildschirmfoto |
+| `nobledesktop --beside <on\|off>` | öffnet oder schließt die Ansicht für den zweiten Bildschirm |
 | `nobledesktop --workspace <Name>` | startet einen Arbeitsbereich |
 | `nobledesktop --flyout <Name>` | öffnet ein kleines Fenster: `clipboard`, `shelf`, `mixer`, `palette`, `quick`, `text` oder `desktop` |
 | `nobledesktop --backup <Datei>` | schreibt eine Sicherung ohne eigene Hintergründe und Fotos |

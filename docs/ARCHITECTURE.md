@@ -45,13 +45,24 @@ examples/widgets    a custom widget to start from
 | `wallpaper-N` | wallpaper | child of the desktop, behind the icons, one per monitor |
 | `desk-N` | desk | bottom of the z-order, widgets, click-through outside of widgets |
 | `den-N` | den | bottom of the z-order, in front of the widgets. Only with `companion.behind`, for the companion alone |
+| `beside-N` | beside | bottom of the z-order, between the companion and the widgets. Clock, music, mixer and so on for the screen beside a game. Takes no focus |
 | `overlay-N` | overlay | topmost, effects and companion, click-through outside of the companion |
-| `dock` | dock | topmost, floats above maximized windows. Reserves its edge as app bar only with `dock.reserve` |
+| `dock-N` | dock | topmost, one per chosen monitor, floats above maximized windows. Reserves its edge as app bar only with `dock.reserve`. That edge is in the restore journal, and the watchdog gives it back after a crash |
 | `island` | island | topmost at the top centre of the main monitor, click-through outside of the capsule or panel |
 | `flyout` | flyout | clipboard, shelf, mixer, palette, quick settings, copied text and the files of the desktop, hides when it loses focus |
+| `shot-N` | shot | normal window with own title bar, one per screenshot. N counts up and is no monitor |
 | `recorder` | recorder | small topmost bar while recording |
 | `message-ID` | remote page | WhatsApp, Telegram and so on. No access to any command |
 | `web` | remote page | pictures for the boards. Own profile, no access to any command |
+
+The layers on the desktop are, from front to back: `den-N`, `beside-N`, `desk-N`, `wallpaper-N`. `windows::level()`
+decides the order in which they get their place, because each one goes below what is there already. The companion and
+the view beside a game come in front of the programs only when the user asks for it (`desktop::bring_forward()`,
+`desktop::lift()`).
+
+`dock::is_on()` decides which monitors have a dock, and `hasDock` in `ui/src/lib/tools/screens.ts` is the same rule for
+the UI. While no chosen monitor is connected, the main one has it. Every dock gets the whole list of windows and picks
+its own. A flyout opens on the monitor of the dock that was clicked.
 
 Rules for the backend that are easy to break:
 
@@ -69,7 +80,7 @@ Rules for the backend that are easy to break:
 - Two questions about fullscreen: `is_fullscreen()` is true while an app fills the monitor and decides about
   pauses. `is_immersed()` also asks whether the user is in it, and decides whether dock, island and overlays
   stay away. They come back with the start menu or Alt+Tab, although the game still fills the screen.
-- `windows::monitors()` is the area for our own windows, without the strip of a floating dock.
+- `windows::monitors()` is the area for our own windows, each monitor without the strip of its own floating dock.
   Whatever other programs do is judged by `windows::system_monitors()`.
 - `windows::monitors()` reads the settings, so it panics before `AppState` exists. Code that runs earlier,
   such as the end of an import, may only use `windows::system_monitors()`.
@@ -84,12 +95,38 @@ With `companion.behind` the animal is in `den-N` instead, and the overlay only s
 the window with the animal, `companion::tell()` talks to the one that speaks. The animal stands still on
 `companion:rests`, not on `visuals:paused`: with `companion.awake` it goes on in turbo and on battery.
 
+`companion::second_at()` tells where a second animal is, and `secondAt` in `ui/src/views/overlay/homes.ts` is the same
+rule for the UI. The backend only remembers whether it is a `guest` of the first one because a game fills its own screen.
+After the game it is asked to go home (`leaving`), and `companion:call` then has `who`. Only the first one speaks.
+
+`rewards.rs` counts treats for focus and habits in `rewards.json` and tells the windows with the event `rewards`. The
+rules are in `noble_core::rewards`. The total never goes down, also not when a backup is imported.
+
 `games.rs` compares the names of the running programs with the list in `noble_core::games`. It must stay that way:
 no reading of a game's memory, files or local services, nothing injected, nothing drawn over a game that fills its
 screen. Protections against cheats such as Vanguard may ban the user for that. The dock, the workspaces, the
-clipboard and the list for your own games ask Windows for the path of a program with a window
+clipboard, the mixer and the list for your own games ask Windows for the path of a program with a window
 (`processes::exe_path`), with the weakest right there is. Turbo finds the programs it closes in the list of running
-ones and opens none of them.
+ones and opens none of them. The view beside a game leaves games out of its mixer before it asks for a path
+(`audio::state_without`), and no key is pressed in a game: `commands::clipboard::paste_target()` has no window then, and
+the text is only copied. Known games count there even when the user has taken them off the list (`games::is_game`).
+
+What a profile changes goes back after the game, every part on its own and only where it is still as the game got it.
+What the user has changed meanwhile stays.
+
+| Part | While the game runs | Way back |
+| --- | --- | --- |
+| Look (`games/profile.rs`) | in the settings, without dock and pointer. `activeLook` is null | `KeptLook`, also in `game-profile.json` for the next start after a crash |
+| Volumes (`games/volumes.rs`) | set once per program, when its sound is there | restore journal, also by the watchdog. A closed program or a missing device waits there |
+| Turbo | `games::wants_turbo()` decides, a profile of its own before the general switch | restore journal for the power plan |
+| Night light, discreet mode | `runtime.true_colors`, `discreet::set_game()` | only in memory, so they end with the app |
+
+`profile::own_settings()` are the settings without the look of the game. Backups use them. Locks are taken in the order
+settings, `KEPT`, undo.
+
+`beside.rs` is the only place that knows where the view beside a game is. It opens three seconds after a game has filled
+a screen, and only on a free one. Once open it stays there, also when a video covers it, until a game starts on top of it
+or the user chooses another screen.
 
 ## Discreet mode
 
@@ -102,6 +139,23 @@ visible. `quiet.js` replaces them in our pages. Notifications go through `notify
 says nothing about the content while the mode is on. Lists in message services and custom widgets
 stay visible, and the settings say so. People next to the screen see everything, so the texts never
 call the mode protected or secure.
+
+## Screenshots
+
+`pick.rs` lets the user select an area, for screenshots and for text from the screen. It refuses and ends while a game
+fills a screen. `discreet::leave_out()` keeps dock, island, companion and the view beside a game out of the picture.
+
+An unsaved picture is only in `AppState.shots`. The scheme `media` serves it to its own `shot-N` with `no-store`. The
+editor sends the finished PNG, and `noble_image::plain_png()` keeps nothing but the colours. Saving writes no `.bak`,
+because that would keep what the user has just blacked out. Quitting from the app asks first, and updates and imports are
+refused (`app::nothing_runs()`). `--quit`, the installer and the end of Windows do not ask, and the picture is gone.
+
+## Text snippets
+
+`noble_core::snippets` has the limits, the rules for terminals and the file, `ui/src/lib/snippets/fill.ts` fills the
+placeholders. The text is base64 in `snippets.json`, so that a virus scanner does not take the whole list because of one
+command. That is no encryption, and the texts of the app must not call it that. Inserting goes through
+`clipboard::write_secret()`, which keeps it out of every history.
 
 ## Remote pages
 
