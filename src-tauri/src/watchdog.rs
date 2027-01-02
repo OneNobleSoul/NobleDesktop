@@ -36,7 +36,13 @@ pub fn run(pid: u32, data: &Path) -> i32 {
         return 1;
     };
     // After a normal exit the journal no longer mentions any of these.
-    for change in [Change::Taskbar, Change::DesktopIcons, Change::NightLight, Change::PowerPlan] {
+    for change in [
+        Change::Taskbar,
+        Change::DesktopIcons,
+        Change::NightLight,
+        Change::PowerPlan,
+        Change::Volumes,
+    ] {
         if let Err(error) = restore::undo(&journal, change) {
             eprintln!("{error}");
         }

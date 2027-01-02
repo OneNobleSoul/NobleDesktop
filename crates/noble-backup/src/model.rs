@@ -1,6 +1,7 @@
 //! Types of the backup. Those with `Serialize` are mirrored in `ui/src/lib/types.ts`.
 
-use noble_core::model::{Habit, Look, Note, ReadingItem, Reminder, Settings, Task};
+use noble_core::model::{Habit, Look, Note, ReadingItem, Reminder, Settings, Task, TextSnippet};
+use noble_core::rewards::Rewards;
 use noble_core::workspaces::Workspace;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -15,8 +16,9 @@ pub enum BackupPart {
     Settings,
     Looks,
     Notes,
-    /// Tasks, habits, reminders and the reading list.
+    /// Tasks, habits, reminders, the reading list and the treats of the companion.
     Lists,
+    Snippets,
     /// Boards with their pictures.
     Boards,
     /// Own wallpapers, covers of notes and photos.
@@ -29,7 +31,7 @@ pub enum BackupPart {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ImportMode {
-    /// What is here stays. Of notes and boards the newer version wins.
+    /// What is here stays. Of notes, snippets and boards the newer version wins.
     Add,
     /// The chosen parts are exchanged.
     Replace,
@@ -191,6 +193,8 @@ pub struct Source {
     pub habits: Vec<Habit>,
     pub reminders: Vec<Reminder>,
     pub reading: Vec<ReadingItem>,
+    pub rewards: Rewards,
+    pub snippets: Vec<TextSnippet>,
     pub workspaces: Vec<Workspace>,
     /// Only for the note that they are not in the file.
     pub calendars: u32,

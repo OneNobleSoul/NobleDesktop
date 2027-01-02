@@ -3,21 +3,27 @@
   import { buildFor } from '$lib/companion/rig/builds';
   import { poseRig } from '$lib/companion/rig/poses';
   import { skinDef } from '$lib/companion/skins';
+  import { faces, heads, necks } from '$lib/companion/wear/names';
   import Button from '$lib/components/Button.svelte';
   import Field from '$lib/components/Field.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
+  import type { DeepPartial } from '$lib/ipc';
   import { app, patch } from '$lib/state/app.svelte';
   import { local, translator } from '$lib/state/i18n.svelte';
-  import { BEDS, FACE_WEAR, HEAD_WEAR, NECK_WEAR, type Companion, type CompanionBed, type FaceWear, type HeadWear, type LocalText, type NeckWear, type Wear } from '$lib/types';
+  import { BEDS, FACE_WEAR, HEAD_WEAR, NECK_WEAR, type Companion, type CompanionBed, type HeadWear, type LocalText, type Wear } from '$lib/types';
   import Section from '../../parts/Section.svelte';
   import Dressed from './Dressed.svelte';
 
   interface Props {
+    /** The animal that is dressed. */
+    pet: Companion;
+    set: (change: DeepPartial<Companion>) => void;
+    isUnlocked: (id: string) => boolean;
     /** What it has put on its head without being told. */
     byItself?: HeadWear;
     onbed: () => void;
   }
-  let { byItself, onbed }: Props = $props();
+  let { pet: c, set, isUnlocked, byItself, onbed }: Props = $props();
 
   const t = translator({
     title: ['Anziehen', 'Dressing up'], hint: ['Stoffe nehmen die Akzentfarbe deines Looks an.', 'Cloth takes on the accent colour of your look.'],
@@ -31,28 +37,16 @@
       'While nothing is on its head: a witch hat from 25 to 31 October, a Santa hat from 1 to 26 December, a party hat on New Year’s Eve and New Year’s Day.',
     ],
   });
-  // Long names may break at \u00AD where the pictures are narrow.
-  const nothing: LocalText = { de: 'Nichts', en: 'Nothing' };
-  const heads: Record<HeadWear, LocalText> = {
-    none: nothing, party: { de: 'Partyhut', en: 'Party hat' }, santa: { de: 'Weihnachts\u00ADmütze', en: 'Santa hat' }, witch: { de: 'Hexenhut', en: 'Witch hat' },
-    crown: { de: 'Krone', en: 'Crown' }, topHat: { de: 'Zylinder', en: 'Top hat' }, beanie: { de: 'Strick\u00ADmütze', en: 'Beanie' }, flower: { de: 'Blume', en: 'Flower' }, headset: 'Headset',
-  };
-  const faces: Record<FaceWear, LocalText> = {
-    none: nothing, glasses: { de: 'Brille', en: 'Glasses' }, sunglasses: { de: 'Sonnen\u00ADbrille', en: 'Sunglasses' }, hearts: { de: 'Herzbrille', en: 'Heart glasses' }, monocle: { de: 'Monokel', en: 'Monocle' },
-  };
-  const necks: Record<NeckWear, LocalText> = {
-    none: nothing, collar: { de: 'Halsband', en: 'Collar' }, bow: { de: 'Schleife', en: 'Bow' }, scarf: { de: 'Schal', en: 'Scarf' }, bandana: { de: 'Halstuch', en: 'Bandana' },
-  };
-  const beds: Record<CompanionBed, LocalText> = { none: nothing, cushion: { de: 'Kissen', en: 'Cushion' }, basket: { de: 'Korb', en: 'Basket' }, box: { de: 'Karton', en: 'Box' } };
+  const beds: Record<CompanionBed, LocalText> = { none: heads.none, cushion: { de: 'Kissen', en: 'Cushion' }, basket: { de: 'Korb', en: 'Basket' }, box: { de: 'Karton', en: 'Box' } };
 
-  const c = $derived(app.settings.appearance.companion);
-  const set = (companion: Partial<Omit<Companion, 'wear'>> & { wear?: Partial<Wear> }) => patch({ appearance: { companion } });
+  /** What it wears already stays in the list, also when it comes from a look or a backup. */
+  const offered = (id: string) => isUnlocked(id) || id === c.wear.head || id === c.wear.neck;
   const stop = () => patch(byItself === 'headset' ? { games: { headset: false } } : { companion: { seasonal: false } });
   interface Option { id: string; name: LocalText; on: boolean; wear: Wear; bed?: CompanionBed; choose: () => void }
   const rows = $derived<{ id: 'head' | 'face' | 'neck' | 'bed'; options: Option[] }[]>([
-    { id: 'head', options: HEAD_WEAR.map((head) => ({ id: head, name: heads[head], on: c.wear.head === head, wear: { ...c.wear, head }, choose: () => set({ wear: { head } }) })) },
+    { id: 'head', options: HEAD_WEAR.filter(offered).map((head) => ({ id: head, name: heads[head], on: c.wear.head === head, wear: { ...c.wear, head }, choose: () => set({ wear: { head } }) })) },
     { id: 'face', options: FACE_WEAR.map((face) => ({ id: face, name: faces[face], on: c.wear.face === face, wear: { ...c.wear, face }, choose: () => set({ wear: { face } }) })) },
-    { id: 'neck', options: NECK_WEAR.map((neck) => ({ id: neck, name: necks[neck], on: c.wear.neck === neck, wear: { ...c.wear, neck }, choose: () => set({ wear: { neck } }) })) },
+    { id: 'neck', options: NECK_WEAR.filter(offered).map((neck) => ({ id: neck, name: necks[neck], on: c.wear.neck === neck, wear: { ...c.wear, neck }, choose: () => set({ wear: { neck } }) })) },
     {
       id: 'bed',
       options: BEDS.map((bed) => ({

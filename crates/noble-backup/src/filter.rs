@@ -240,7 +240,11 @@ pub fn admit_workspaces(mut workspaces: Vec<Workspace>, here: &Here) -> Vec<Work
 /// Everything in the settings that is a path of this PC and no picture.
 pub fn hide_in_settings(settings: &mut Settings, here: &Here) {
     let pinned = settings.dock.pinned.iter_mut().map(|app| &mut app.target);
-    let others = [&mut settings.recorder.folder, &mut settings.downloads.folder];
+    let others = [
+        &mut settings.recorder.folder,
+        &mut settings.screenshot.folder,
+        &mut settings.downloads.folder,
+    ];
     for path in pinned.chain(&mut settings.files.folders).chain(others) {
         *path = hide_folders(path, here.folders);
     }
@@ -274,6 +278,9 @@ pub fn admit_settings(stored: &Map<String, Value>, current: &Settings, arrival: 
     for rule in &mut settings.auto_look.rules {
         rule.look_id = (arrival.look)(&rule.look_id).unwrap_or_default();
     }
+    for profile in &mut settings.games.profiles {
+        profile.look_id = (arrival.look)(&profile.look_id).unwrap_or_default();
+    }
     let monitors = arrival.here.monitors.max(1);
     let elsewhere = settings
         .appearance
@@ -298,7 +305,11 @@ fn show_paths(settings: &mut Settings, arrival: &Arrival, notes: &mut Notes) {
     });
     settings.files.folders.retain_mut(|folder| arrive(folder, arrival.here));
     let mut lost = before - settings.dock.pinned.len() - settings.files.folders.len();
-    for folder in [&mut settings.recorder.folder, &mut settings.downloads.folder] {
+    for folder in [
+        &mut settings.recorder.folder,
+        &mut settings.screenshot.folder,
+        &mut settings.downloads.folder,
+    ] {
         if !folder.is_empty() && !arrive(folder, arrival.here) {
             folder.clear();
             lost += 1;
@@ -470,6 +481,7 @@ mod tests {
                     "dock": { "pinned": [{ "id": "a", "name": "x", "target": path }, { "id": "b", "name": "x", "target": format!("{{home}}{path}") }] },
                     "files": { "folders": [path] },
                     "recorder": { "folder": path },
+                    "screenshot": { "folder": path },
                     "downloads": { "folder": path },
                 }));
                 let text = serde_json::to_string(&settings).unwrap();
@@ -495,13 +507,25 @@ mod tests {
             ] },
             "files": { "folders": [r"{home}\Bilder", r"E:\gone"] },
             "recorder": { "folder": r"E:\gone" },
+            "screenshot": { "folder": r"{home}\gone" },
         }));
         let targets: Vec<&str> = settings.dock.pinned.iter().map(|app| app.target.as_str()).collect();
         let app = r"C:\Users\Jürgen\AppData\Local\A\a.exe";
         assert_eq!(targets, [app, r"shell:AppsFolder\Some.App!App", "workspace:arbeit"]);
         assert_eq!(settings.files.folders, [r"C:\Users\Jürgen\Bilder"]);
-        assert_eq!(settings.recorder.folder, "");
-        assert_eq!(count(&notes, NoteId::Paths), 5);
+        assert_eq!((settings.recorder.folder.as_str(), settings.screenshot.folder.as_str()), ("", ""));
+        assert_eq!(count(&notes, NoteId::Paths), 6);
+    }
+
+    #[test]
+    fn the_folder_for_screenshots_moves_along() {
+        let mut settings = Settings::default();
+        settings.screenshot.folder = r"C:\Users\Jürgen\Pictures\Shots".into();
+        with_here(|here| hide_in_settings(&mut settings, here));
+        assert_eq!(settings.screenshot.folder, r"{home}\Pictures\Shots");
+        let (settings, notes, _) = arrived(serde_json::to_value(&settings).unwrap());
+        assert_eq!(settings.screenshot.folder, r"C:\Users\Jürgen\Pictures\Shots");
+        assert_eq!(count(&notes, NoteId::Paths), 0);
     }
 
     #[test]
@@ -541,6 +565,10 @@ mod tests {
                 "language": "en",
                 "activeLook": "meins",
                 "autoLook": { "enabled": true, "rules": [{ "id": "r", "lookId": "forest" }, { "id": "s", "lookId": "unknown" }] },
+                "games": { "profiles": [
+                    { "game": "valorant", "lookId": "forest", "turbo": true },
+                    { "game": "any", "lookId": "unknown", "discreet": true },
+                ] },
                 "hotkeys": { "palette": "A", "mixer": "Ctrl+Alt+M", "unknown": "B" },
                 "appearance": { "widgets": [{ "id": "a", "kind": "clock", "monitor": 1 }, { "id": "b", "kind": "clock", "monitor": 7 }] },
             }),
@@ -551,6 +579,8 @@ mod tests {
         assert_eq!(settings.active_look.as_deref(), Some("meins-2"));
         let rules: Vec<&str> = settings.auto_look.rules.iter().map(|rule| rule.look_id.as_str()).collect();
         assert_eq!(rules, ["forest-2", ""]);
+        let profiles: Vec<&str> = settings.games.profiles.iter().map(|profile| profile.look_id.as_str()).collect();
+        assert_eq!(profiles, ["forest-2", ""]);
         assert_eq!(
             (settings.hotkeys["palette"].as_str(), settings.hotkeys["mixer"].as_str()),
             ("Ctrl+Alt+Space", "Ctrl+Alt+M")

@@ -14,6 +14,11 @@ use std::collections::HashSet;
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
+/// Programs of Windows expect `\r\n` in the clipboard.
+pub fn with_windows_breaks(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\n', "\r\n")
+}
+
 /// Something that was just copied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewClip {
@@ -591,6 +596,11 @@ mod tests {
         }
         assert!(is_recorded(&"a ".repeat(MAX_TEXT_BYTES / 2)));
         assert!(!is_recorded(&"a ".repeat(MAX_TEXT_BYTES / 2 + 1)));
+    }
+
+    #[test]
+    fn line_breaks_are_not_doubled() {
+        assert_eq!(with_windows_breaks("a\nb\r\nc"), "a\r\nb\r\nc");
     }
 
     #[test]

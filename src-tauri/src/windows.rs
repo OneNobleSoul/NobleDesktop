@@ -17,7 +17,7 @@ use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::messages::is_remote_window;
 use crate::state::{lock, AppState};
-use crate::{companion, crashes, discreet, gone, worker};
+use crate::{beside, companion, crashes, discreet, gone, worker};
 
 pub const HUB: &str = "hub";
 pub const DOCK: &str = "dock";
@@ -31,7 +31,7 @@ const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreen
 --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required";
 
 /// Colour of a window until its page has loaded, which would be white otherwise.
-const NIGHT: Color = Color(12, 14, 26, 255);
+pub const NIGHT: Color = Color(12, 14, 26, 255);
 
 pub fn enabled(settings: &Settings, module: ModuleId) -> bool {
     settings.modules.get(&module).copied().unwrap_or(true)
@@ -79,7 +79,16 @@ fn allow(window: &WebviewWindow) -> Result<()> {
 }
 
 fn has_frame(label: &str) -> bool {
-    label == HUB || is_remote_window(label)
+    label == HUB || is_shot(label) || is_remote_window(label)
+}
+
+pub fn is_dock(label: &str) -> bool {
+    label == DOCK || label.starts_with("dock-")
+}
+
+/// True for the windows to edit a screenshot.
+pub fn is_shot(label: &str) -> bool {
+    label.starts_with("shot-")
 }
 
 /// Shows a window with a frame and gives it the focus.
@@ -135,8 +144,8 @@ pub fn raise_den(app: &AppHandle, label: &str, on: bool) {
     worker::queue(app, move |app| {
         let monitors = monitors(app);
         let Some(monitor) = monitors.get(index) else { return };
-        // The widgets go below it again.
-        for label in [format!("den-{index}"), format!("desk-{index}")] {
+        // The view beside a game and the widgets go below it again.
+        for label in [format!("den-{index}"), beside::label(index), format!("desk-{index}")] {
             let Some(window) = app.get_webview_window(&label) else { continue };
             let result = if on {
                 noble_win::desktop::bring_forward(handle(&window)).map_err(Into::into)
@@ -206,9 +215,21 @@ fn wanted(settings: &Settings, monitors: usize, hidden: bool) -> BTreeSet<String
 
 fn is_layer(label: &str) -> bool {
     [DOCK, ISLAND].contains(&label)
-        || ["wallpaper-", "desk-", "den-", "overlay-"]
+        || ["wallpaper-", "desk-", "den-", "overlay-", "beside-"]
             .iter()
             .any(|prefix| label.starts_with(prefix))
+}
+
+/// Order in which the layers get their place. Each window of the desktop goes below what is there, so the
+/// animal walks in front of the view beside a game, and that one covers the widgets. They are placed
+/// relative to the wallpaper, so that one has to exist first.
+fn level(label: &str) -> u8 {
+    match label.split('-').next() {
+        Some("wallpaper") => 0,
+        Some("den") => 1,
+        Some("beside") => 2,
+        _ => 3,
+    }
 }
 
 pub fn monitor_index(label: &str) -> Option<usize> {
@@ -245,6 +266,9 @@ pub fn reconcile(app: &AppHandle) {
             wanted.insert(format!("overlay-{visits}"));
             wanted.insert(companion::stage(&settings, visits));
         }
+        if let Some(at) = beside::at(app).filter(|at| !hidden && *at < monitors.len()) {
+            wanted.insert(beside::label(at));
+        }
         for (label, window) in app.webview_windows() {
             if !is_layer(&label) {
                 continue;
@@ -265,10 +289,9 @@ pub fn reconcile(app: &AppHandle) {
                 lock(&state.hits).remove(&label);
             }
         }
-        // The desk is placed relative to the wallpaper, so that one has to exist first. Each desk goes below
-        // what is there, so `den-0` comes before `desk-0` and the animal walks in front of the widgets.
-        let (first, rest): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|label| label.starts_with("wallpaper-"));
-        for label in first.into_iter().chain(rest) {
+        let mut wanted: Vec<_> = wanted.into_iter().collect();
+        wanted.sort_by_key(|label| level(label));
+        for label in wanted {
             let monitor = monitor_index(&label).and_then(|i| monitors.get(i)).or(monitors.first());
             let Some(monitor) = monitor else { continue };
             let result = match app.get_webview_window(&label) {
@@ -332,7 +355,7 @@ pub fn system_monitors(app: &AppHandle) -> Vec<Monitor> {
         .collect()
 }
 
-fn builder<'a>(app: &'a AppHandle, label: &str, query: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+pub fn builder<'a>(app: &'a AppHandle, label: &str, query: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html?{query}").into()))
         .title("NobleDesktop")
         .additional_browser_args(BROWSER_ARGS)
@@ -380,16 +403,21 @@ fn create_layer(app: &AppHandle, label: &str, monitor: &Monitor) -> Result<()> {
             .focusable(false)
             .build()?,
         "den" => bare(app, label, &query).focusable(false).build()?,
+        "beside" => bare(app, label, &query)
+            .transparent(false)
+            .background_color(NIGHT)
+            .focusable(false)
+            .build()?,
         "overlay" => bare(app, label, &query).focusable(false).always_on_top(true).build()?,
         _ => bare(app, label, &query).always_on_top(true).inner_size(400.0, 80.0).build()?,
     };
     crashes::watch(&window);
-    if view == "desk" {
+    if ["desk", "beside"].contains(&view) {
         mute(&window);
     }
     place(&window, monitor)?;
     // Windows shows a window of the desktop with its place. To show it once more would raise it above the programs.
-    let is_shown = cfg!(windows) && ["desk", "den"].contains(&view);
+    let is_shown = cfg!(windows) && ["desk", "den", "beside"].contains(&view);
     if is_shown || gives_way(&window) {
         return Ok(());
     }
@@ -435,7 +463,7 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
     }
     if hwnd == 0 {
         // Good enough for development.
-        let area = if label.starts_with("desk-") {
+        let area = if label.starts_with("desk-") || label.starts_with("beside-") {
             monitor.work_area()
         } else if label == ISLAND {
             island_rect(&window.state::<AppState>().settings(), monitor)
@@ -454,7 +482,7 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
     for _ in 0..2 {
         if label.starts_with("wallpaper-") {
             noble_win::desktop::attach_wallpaper(hwnd, &monitor.bounds())?;
-        } else if label.starts_with("desk-") {
+        } else if label.starts_with("desk-") || label.starts_with("beside-") {
             noble_win::desktop::make_desk_window(hwnd, &monitor.work_area())?;
         } else if label.starts_with("den-") {
             noble_win::desktop::make_desk_window(hwnd, &monitor.bounds())?;
@@ -822,6 +850,23 @@ mod tests {
         assert_eq!((x, y), (178.0, 0.0));
         (m.work_x, m.work_width) = (200, 1720);
         assert_eq!(centred(&m, 1000.0, 600.0).1 .0, 348.0);
+    }
+
+    #[test]
+    fn the_view_lies_between_animal_and_widgets() {
+        let mut layers = ["desk-1", "overlay-1", "beside-1", DOCK, "den-1", "wallpaper-1"];
+        layers.sort_by_key(|label| level(label));
+        assert_eq!(layers, ["wallpaper-1", "den-1", "beside-1", "desk-1", "overlay-1", DOCK]);
+        assert!(layers.into_iter().all(is_layer));
+        assert!(is_dock(DOCK) && is_dock("dock-1") && !is_dock("desk-1"));
+        assert_eq!(monitor_on_top("beside-1"), None, "programs may cover it");
+    }
+
+    /// Nobody may close an editor only because monitors or settings changed.
+    #[test]
+    fn an_editor_is_a_usual_window() {
+        assert!(is_shot("shot-3") && has_frame("shot-3"));
+        assert!(!is_layer("shot-3") && monitor_on_top("shot-3").is_none());
     }
 
     #[test]

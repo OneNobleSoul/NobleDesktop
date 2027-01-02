@@ -49,9 +49,23 @@ it('switches discreet mode the other way, and not where Windows cannot do it', a
   expect(find('discreet', { discreet: discreet('unsupported') })).toBeUndefined();
 });
 
-it('is out of the way before text is copied from the screen', async () => {
-  await find('screen-text')!.run();
-  expect(calls).toEqual([['flyout_hide'], ['screen_text']]);
+it.each([['screen-text', 'screen_text'], ['screenshot', 'screenshot']])('is out of the way before the screen is frozen for %s', async (id, cmd) => {
+  await find(id)!.run();
+  expect(calls).toEqual([['flyout_hide'], [cmd]]);
+});
+
+it('names the toy, and both animals while they are together', () => {
+  app.env = { monitors: [{ index: 0 }, { index: 1 }] } as typeof app.env;
+  const names = () => ['ball', 'putAway', 'nap'].map((act) => find(`companion-${act}`)!.name);
+  const { companion } = app.settings;
+  expect(names()).toEqual(['Throw a ball for Noble', 'Put the ball away', 'Put Noble to bed or wake it up']);
+  Object.assign(companion, { toy: 'mouse', second: { ...companion.second, enabled: true } });
+  expect(names()).toEqual(['Wind up a mouse for Noble and Mia', 'Put the mouse away', 'Put Noble and Mia to bed or wake them up']);
+  // A screen of its own, as long as that one is connected.
+  Object.assign(companion, { toy: 'tennis', second: { ...companion.second, apart: true } });
+  expect(names()[0]).toBe('Throw a tennis ball for Noble');
+  companion.second.monitor = 2;
+  expect(names()[0]).toBe('Throw a tennis ball for Noble and Mia');
 });
 
 it('starts every workspace by its name', async () => {

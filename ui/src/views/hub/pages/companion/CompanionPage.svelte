@@ -1,9 +1,11 @@
 <script lang="ts">
   import Companion from '$lib/companion/Companion.svelte';
+  import { Rewards as Earned } from '$lib/companion/rewards.svelte';
   import { skins, type Pose } from '$lib/companion/skins';
   import { Wardrobe } from '$lib/companion/wardrobe.svelte';
   import Field from '$lib/components/Field.svelte';
   import TextField from '$lib/components/TextField.svelte';
+  import type { DeepPartial } from '$lib/ipc';
   import { app, patch } from '$lib/state/app.svelte';
   import { local, translator } from '$lib/state/i18n.svelte';
   import type { Companion as Settings, CompanionBehavior } from '$lib/types';
@@ -15,12 +17,15 @@
   import { percent } from '../../util/format';
   import Dressed from './Dressed.svelte';
   import Play from './Play.svelte';
+  import Rewards from './Rewards.svelte';
   import WearSection from './WearSection.svelte';
   import Whereabouts from './Whereabouts.svelte';
 
   const t = translator({
     title: ['Begleiter', 'Companion'],
     lead: ['Läuft über deinen Desktop, sitzt auf Fenstern und erinnert dich an Pausen.', 'Walks across your desktop, sits on windows and reminds you of breaks.'],
+    second: ['Zweites Tier', 'Second animal'],
+    secondHint: ['Ein eigenes Tier mit eigenem Namen. Die beiden jagen sich, teilen sich den Ball und schlafen nebeneinander.', 'An animal of its own with its own name. The two chase each other, share the ball and sleep side by side.'],
     animal: ['Tier', 'Animal'], cats: ['Katzen', 'Cats'], others: ['Andere Tiere', 'Other animals'],
     character: ['Charakter', 'Character'],
     name: ['Name', 'Name'], nameHint: ['So stellt sich dein Begleiter vor.', 'This is how your companion introduces itself.'],
@@ -34,7 +39,7 @@
 
   const c = $derived(app.settings.appearance.companion);
   const a = $derived(app.settings.appearance);
-  const set = (companion: Partial<Settings>) => patch({ appearance: { companion } });
+  const set = (companion: DeepPartial<Settings>) => void patch({ appearance: { companion } });
   const groups = [
     { id: 'cats', list: skins.filter((s) => s.species === 'cat') },
     { id: 'others', list: skins.filter((s) => s.species !== 'cat') },
@@ -47,6 +52,7 @@
   let calm: ReturnType<typeof setTimeout> | undefined;
   const pose = $derived<Pose>(mood ?? (c.behavior === 'sleep' ? 'sleep' : 'sit'));
   const wardrobe = new Wardrobe();
+  const earned = new Earned();
 
   function look(e: PointerEvent): void {
     if (!stage) return;
@@ -74,6 +80,9 @@
     </button>
   {/snippet}
 
+  <!-- stub: P4 -->
+  <Section title={t('second')} id="second"><p class="lead">{t('secondHint')}</p></Section>
+
   <Section title={t('animal')} id="animal">
     {#each groups as group (group.id)}
       <div class="skins" role="group" aria-label={t(group.id)}>
@@ -88,7 +97,7 @@
   </Section>
 
   <!-- A new bed is tried at once. -->
-  <WearSection byItself={wardrobe.byItself} onbed={() => feel('sleep', 4000)} />
+  <WearSection pet={c} {set} isUnlocked={(id) => earned.isUnlocked(id)} byItself={wardrobe.byItself} onbed={() => feel('sleep', 4000)} />
 
   <Section title={t('character')} id="character">
     <div>
@@ -100,12 +109,14 @@
 
   <Whereabouts />
   <Play />
+  <Rewards />
 </StylePage>
 
 <style>
   .stage { position: relative; display: grid; place-items: end center; height: 320px; width: 100%; padding: 0 0 54px; border: 0; border-radius: var(--r-tile); background: var(--bg); overflow: hidden; box-shadow: 0 18px 44px rgb(0 0 0 / 0.28); }
   .pet { position: relative; transform: scale(var(--s)); transform-origin: 50% 100%; transition: transform 0.2s var(--ease); }
   .stage strong { position: absolute; bottom: 14px; padding: 4px 14px; border-radius: 14px; background: rgb(var(--bg-rgb) / 0.75); font: 650 16px/1.3 var(--font-display); }
+  .lead { max-width: 64ch; color: var(--muted); text-wrap: pretty; }
   .skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(104px, 50% - 4px), 1fr)); gap: 8px; }
   .skins button { display: grid; justify-items: center; align-content: start; gap: 8px; padding: 12px 6px 10px; border: 0; border-radius: var(--r-tile); background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; text-align: center; }
   .skins button:hover { background: var(--hover); color: var(--text); }

@@ -1,7 +1,8 @@
 //! Watches the clipboard for the history and writes entries back.
 //!
 //! What we write ourselves carries a marker format, so the listener does not report it again.
-//! Content that password managers flag as private is never read.
+//! Content that password managers flag as private is never read, except when the user inserts it with
+//! [`current_text`].
 
 use crate::{Result, WinError};
 use std::io::Cursor;
@@ -50,6 +51,11 @@ pub fn write_text(text: &str) -> Result<()> {
     imp::write_text(text)
 }
 
+/// The text that is in the clipboard now, and whether its program marked it as private. Our own counts too.
+pub fn current_text() -> Result<Option<(String, bool)>> {
+    imp::current_text()
+}
+
 /// Copies a password. Neither our history nor the one of Windows or its cloud keeps it.
 pub fn write_secret(text: &str) -> Result<()> {
     imp::write_secret(text)
@@ -69,7 +75,12 @@ pub fn write_files(paths: &[PathBuf]) -> Result<()> {
 
 /// Copies an image as PNG and as bitmap for apps that do not understand PNG.
 pub fn write_png(png: &[u8]) -> Result<()> {
-    imp::write_png(png, &decode_png(png)?)
+    imp::write_png(png, &decode_png(png)?, false)
+}
+
+/// Like [`write_png`], for a picture that no history keeps, see [`write_secret`].
+pub fn write_private_png(png: &[u8]) -> Result<()> {
+    imp::write_png(png, &decode_png(png)?, true)
 }
 
 /// Straight RGBA pixels, rows from top to bottom.
@@ -312,7 +323,11 @@ mod imp {
         Err(WinError::Unsupported)
     }
 
-    pub fn write_png(_: &[u8], _: &Image) -> Result<()> {
+    pub fn write_png(_: &[u8], _: &Image, _: bool) -> Result<()> {
+        Err(WinError::Unsupported)
+    }
+
+    pub fn current_text() -> Result<Option<(String, bool)>> {
         Err(WinError::Unsupported)
     }
 }
@@ -610,8 +625,17 @@ mod imp {
     }
 
     fn read_text(clipboard: &Clipboard) -> Option<ClipContent> {
-        let bytes = clipboard.bytes(u32::from(CF_UNICODETEXT.0), 2 * MAX_TEXT_BYTES)?;
-        decode_text(&bytes).map(ClipContent::Text)
+        plain_text(clipboard).map(ClipContent::Text)
+    }
+
+    fn plain_text(clipboard: &Clipboard) -> Option<String> {
+        decode_text(&clipboard.bytes(u32::from(CF_UNICODETEXT.0), 2 * MAX_TEXT_BYTES)?)
+    }
+
+    pub fn current_text() -> Result<Option<(String, bool)>> {
+        let window = MessageWindow::new()?;
+        let clipboard = Clipboard::open(window.0)?;
+        Ok(plain_text(&clipboard).map(|text| (text, is_private(&clipboard))))
     }
 
     fn read_files(clipboard: &Clipboard) -> Option<ClipContent> {
@@ -666,13 +690,7 @@ mod imp {
     }
 
     pub fn write_secret(text: &str) -> Result<()> {
-        const NO: [u8; 4] = [0; 4];
-        write(&[
-            (format(PRIVATE[0]), &NO),
-            (format(ALLOW_HISTORY), &NO),
-            (format(ALLOW_CLOUD), &NO),
-            (u32::from(CF_UNICODETEXT.0), &encode_text(text)),
-        ])
+        write_private(&[(u32::from(CF_UNICODETEXT.0), &encode_text(text))])
     }
 
     pub fn write_files(paths: &[PathBuf]) -> Result<()> {
@@ -680,8 +698,15 @@ mod imp {
         write(&[(u32::from(CF_HDROP.0), &file_list(paths)), (format(DROP_EFFECT), &COPY)])
     }
 
-    pub fn write_png(png: &[u8], image: &Image) -> Result<()> {
+    pub fn write_png(png: &[u8], image: &Image, is_private: bool) -> Result<()> {
+        let write = if is_private { write_private } else { write };
         write(&[(format(PNG), png), (u32::from(CF_DIBV5.0), &encode_dib(image))])
+    }
+
+    fn write_private(formats: &[(u32, &[u8])]) -> Result<()> {
+        const NO: &[u8] = &[0; 4];
+        let flags = [PRIVATE[0], ALLOW_HISTORY, ALLOW_CLOUD].map(|flag| (format(flag), NO));
+        write(&[&flags, formats].concat())
     }
 
     fn write(formats: &[(u32, &[u8])]) -> Result<()> {
@@ -840,6 +865,7 @@ mod imp {
             assert_ignored(&events, || write_text("own").unwrap());
             assert_ignored(&events, || write_secret("aB3$kL9!mQ2x").unwrap());
             assert_ignored(&events, || super::super::write_png(&png).unwrap());
+            assert_ignored(&events, || super::super::write_private_png(&png).unwrap());
             assert_ignored(&events, || super::super::write_files(&[std::env::current_exe().unwrap()]).unwrap());
         }
 
@@ -871,7 +897,33 @@ mod imp {
                 assert_eq!(c.bytes(format(PNG), usize::MAX), Some(png));
                 let bitmap = c.bytes(CF_DIBV5.0.into(), usize::MAX).unwrap();
                 assert_eq!(decode_dib(&bitmap), Some(sample()));
+                assert!(!is_private(c));
             });
+        }
+
+        #[test]
+        fn a_private_picture_can_be_pasted_but_is_not_kept() {
+            let _desktop = desktop_lock();
+            let png = encode_png(&sample()).unwrap();
+            super::super::write_private_png(&png).unwrap();
+            with_open_clipboard(|c| {
+                assert_eq!(c.bytes(format(PNG), usize::MAX), Some(png));
+                assert!(c.has(CF_DIBV5.0.into()));
+                for flag in [PRIVATE[0], ALLOW_HISTORY, ALLOW_CLOUD, OWN] {
+                    assert!(c.has(format(flag)));
+                }
+            });
+        }
+
+        #[test]
+        fn the_current_text_says_whether_it_is_private() {
+            let _desktop = desktop_lock();
+            write_text("own").unwrap();
+            assert_eq!(current_text().unwrap(), Some(("own".into(), false)));
+            write_secret("geheim").unwrap();
+            assert_eq!(current_text().unwrap(), Some(("geheim".into(), true)));
+            super::super::write_png(&encode_png(&sample()).unwrap()).unwrap();
+            assert_eq!(current_text().unwrap(), None);
         }
 
         /// Holds the clipboard open until the returned sender is dropped.

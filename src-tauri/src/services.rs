@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 
 use noble_core::clipboard as history;
 use noble_core::focus::{FocusPhase, FocusState};
+use noble_core::games::wants_turbo;
 use noble_core::guard::{GuardStep, GuardWindow};
-use noble_core::model::{CompanionBehavior, FocusMode, GuardAction, ModuleId, Settings};
+use noble_core::model::{FocusMode, GuardAction, ModuleId, Settings};
 use noble_win::clipboard::{ClipContent, ClipEvent};
 use noble_win::media::MediaState;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, EventTarget, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::error::Result;
@@ -22,7 +23,7 @@ use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, now_local, now_ms, now_wall, AppState, HitRect};
 use crate::windows::{self, enabled, handle, monitor_index, FLYOUT, HUB, ISLAND};
-use crate::{actions, companion, island, messages, sync, worker};
+use crate::{actions, beside, companion, island, messages, rewards, sync, worker};
 
 /// Runs `step` until the app ends. `step` returns the pause before the next run. The thread can be woken
 /// earlier with `unpark`.
@@ -264,12 +265,8 @@ impl Desktop {
     fn step(&mut self, app: &AppHandle) -> Duration {
         let settings = app.state::<AppState>().settings();
         self.ticks = self.ticks.wrapping_add(1);
-        // A sleeping companion stays in its corner and needs no window edges, and neither does one behind them.
-        let roams = enabled(&settings, ModuleId::Companion)
-            && settings.companion.climb
-            && !settings.companion.behind
-            && settings.appearance.companion.behavior != CompanionBehavior::Sleep;
-        if roams {
+        let climbs = companion::climbs(&settings);
+        if climbs {
             self.platforms(app);
         }
         const OFTEN: Duration = Duration::from_millis(100);
@@ -286,10 +283,11 @@ impl Desktop {
             }
             self.pauses(app, &settings);
             companion::check(app, &self.fullscreen);
+            beside::check(app, &self.fullscreen);
             self.health(app, &settings);
             crate::discreet::check(app);
         }
-        if roams || hurries {
+        if climbs || hurries {
             OFTEN
         } else {
             SELDOM
@@ -297,16 +295,21 @@ impl Desktop {
     }
 
     fn platforms(&mut self, app: &AppHandle) {
-        let index = companion::monitor(app);
-        let Some(monitor) = windows::monitors(app).into_iter().nth(index) else {
+        let monitors = windows::monitors(app);
+        let places = companion::places(app).into_iter();
+        let found: Vec<_> = places
+            .filter_map(|index| Some((index, noble_win::appwindows::platforms(monitors.get(index)?))))
+            .collect();
+        if found.is_empty() {
             return;
-        };
-        let platforms = noble_win::appwindows::platforms(&monitor);
-        let hash = hash_json(&(index, &platforms));
+        }
+        let hash = hash_json(&found);
         // Repeated every two seconds, because the overlay forgets them when it reloads.
         if hash != self.platforms_hash || self.ticks.is_multiple_of(20) {
             self.platforms_hash = hash;
-            companion::tell(app, "platforms", platforms);
+            for (index, platforms) in found {
+                let _ = app.emit_to(companion::label(index), "platforms", platforms);
+            }
         }
     }
 
@@ -324,9 +327,10 @@ impl Desktop {
         let monitors = windows::system_monitors(app);
         let state = app.state::<AppState>();
         let saving = settings.performance.pause_on_battery && noble_win::power::on_battery();
-        let (turbo, turbo_auto) = {
+        let (turbo, turbo_auto, in_game) = {
             let runtime = lock(&state.runtime);
-            (runtime.turbo, runtime.turbo_auto)
+            let in_game = runtime.game.is_some() && wants_turbo(&settings.games, runtime.profile.as_ref());
+            (runtime.turbo, runtime.turbo_auto, in_game)
         };
         let look = || -> Vec<bool> { monitors.iter().map(noble_win::appwindows::is_fullscreen).collect() };
         let mut fullscreen = look();
@@ -348,7 +352,7 @@ impl Desktop {
             self.told = Some(Instant::now());
         }
         for (label, window) in app.webview_windows() {
-            if messages::is_remote_window(&label) {
+            if messages::is_remote_window(&label) || windows::is_shot(&label) {
                 continue;
             }
             let above = windows::monitor_on_top(&label);
@@ -362,11 +366,16 @@ impl Desktop {
                 // A window above a game would cost it the direct path to the screen.
                 let _ = windows::set_visible(&window, !gone);
             }
+            let is_view = beside::is_view(&label);
+            // Windows does not count our own view as something that covers them.
+            let under_view = ["wallpaper-", "desk-"].iter().any(|prefix| label.starts_with(prefix));
             let covered = !on_top
                 && settings.performance.pause_when_covered
-                && index.and_then(|i| monitors.get(i)).is_some_and(noble_win::appwindows::is_covered);
+                && (index.and_then(|i| monitors.get(i)).is_some_and(noble_win::appwindows::is_covered)
+                    || under_view && index.is_some_and(|i| beside::covers(app, i)));
             let hidden = gone || !on_top && at(&fullscreen) && settings.performance.pause_on_fullscreen;
-            let paused = saving || covered || hidden || (turbo && settings.turbo.pause_visuals);
+            // Nothing moves in the view, and a song that stands still would be wrong.
+            let paused = covered || hidden || !is_view && (saving || turbo && settings.turbo.pause_visuals);
             let before = lock(&state.runtime).paused.insert(label.clone(), paused);
             if before != Some(paused) || again {
                 let _ = app.emit_to(label.as_str(), "visuals:paused", paused);
@@ -379,7 +388,6 @@ impl Desktop {
                 }
             }
         }
-        let in_game = settings.games.turbo && crate::games::running(app).is_some();
         let wanted = in_game || settings.turbo.auto_fullscreen && fullscreen.contains(&true);
         // Only when that changes, so the user can still switch it off during a game.
         if wanted != std::mem::replace(&mut self.turbo_wanted, wanted) {
@@ -408,7 +416,7 @@ impl Desktop {
             && app.webview_windows().iter().any(|(label, window)| {
                 let hwnd = handle(window);
                 (label.starts_with("wallpaper-") && !noble_win::desktop::is_attached(hwnd))
-                    || ((label.starts_with("desk-") || label.starts_with("den-"))
+                    || (["desk-", "den-", "beside-"].iter().any(|prefix| label.starts_with(prefix))
                         && !noble_win::desktop::is_desk_window(hwnd)
                         && crate::discreet::guard(window).is_ok())
             });
@@ -418,7 +426,8 @@ impl Desktop {
             && ([(ModuleId::Wallpaper, "wallpaper-0"), (ModuleId::Widgets, "desk-0")]
                 .into_iter()
                 .any(|(module, label)| enabled(settings, module) && app.get_webview_window(label).is_none())
-                || companion::is_lost(app, settings));
+                || companion::is_lost(app, settings)
+                || beside::is_lost(app, settings));
         // A new taskbar means that Explorer was restarted. It has forgotten the edge of the dock.
         let taskbar = noble_win::taskbar::id();
         let before = if taskbar == 0 {
@@ -538,14 +547,20 @@ fn clock(app: &AppHandle) {
     let state = app.state::<AppState>();
     let settings = state.settings();
     let today = now_local().date().to_julian_day();
-    let change = {
+    let (change, minutes) = {
+        let now = now_ms();
         let mut focus = lock(&state.focus);
         focus.set_day(today);
-        focus.tick(now_ms())
+        // The next phase may have another length.
+        let minutes = focus.state(now).total_ms / 60_000;
+        (focus.tick(now), minutes)
     };
     if let Some(change) = change {
         focus_changed(app);
         if !change.missed {
+            if change.from == FocusPhase::Work {
+                rewards::focus_done(app, u32::try_from(minutes).unwrap_or(0));
+            }
             let (title, body) = phase_text(change.to, crate::tray::is_german(&settings));
             notify(app, title, body, settings.focus.sound);
         }
@@ -659,6 +674,10 @@ impl Plan {
 
     /// Applies a look when its rule starts. Later changes by hand stay until the next rule.
     fn auto_look(&mut self, app: &AppHandle, settings: &Settings) {
+        if crate::games::profile::holds_look(app) {
+            // A rule that starts now counts as soon as the game is over.
+            return;
+        }
         let now = now_wall();
         let minutes = u16::from(now.hour()) * 60 + u16::from(now.minute());
         let rule = noble_core::schedule::active_rule(&settings.auto_look, now.weekday().number_from_monday(), minutes);
@@ -721,7 +740,8 @@ pub fn apply_night_light(app: &AppHandle) {
     let state = app.state::<AppState>();
     let settings = state.settings();
     let now = now_local();
-    let kelvin = if enabled(&settings, ModuleId::NightLight) && settings.night_light.enabled {
+    let pauses = lock(&state.runtime).true_colors;
+    let kelvin = if enabled(&settings, ModuleId::NightLight) && settings.night_light.enabled && !pauses {
         noble_core::night::target_kelvin(&settings.night_light, &settings.weather, now_wall(), now.offset())
     } else {
         noble_core::night::NEUTRAL_KELVIN
@@ -746,6 +766,8 @@ struct Meters {
     sampler: noble_win::stats::Sampler,
     ticks: u32,
     audio_hash: u64,
+    /// Of the list in the view for a second screen.
+    beside_hash: u64,
     media: Option<Playing>,
 }
 
@@ -789,12 +811,23 @@ impl Meters {
         }
         let panel = [ModuleId::Mixer, ModuleId::Quick].into_iter().any(|m| enabled(&settings, m)) && visible(FLYOUT);
         let mixer = panel || (enabled(&settings, ModuleId::Mixer) && shows(&["mixer"]));
+        // The view for a second screen has a list of its own, without games.
+        let for_view = |to: &EventTarget| matches!(to, EventTarget::WebviewWindow { label } if beside::is_view(label));
         if mixer || island::needs_audio(app, &settings) {
             if let Ok(audio) = noble_win::audio::state() {
                 let hash = hash_json(&audio);
                 if hash != self.audio_hash {
                     self.audio_hash = hash;
-                    let _ = app.emit("audio", audio);
+                    let _ = app.emit_filter("audio", audio, |to| !for_view(to));
+                }
+            }
+        }
+        if beside::shows_mixer(app) {
+            if let Ok(audio) = beside::audio(app) {
+                let hash = hash_json(&audio);
+                if hash != self.beside_hash {
+                    self.beside_hash = hash;
+                    let _ = app.emit_filter("audio", audio, for_view);
                 }
             }
         }

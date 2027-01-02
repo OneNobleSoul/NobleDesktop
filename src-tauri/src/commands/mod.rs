@@ -21,9 +21,11 @@ pub mod pictures;
 pub mod quick;
 pub mod recorder;
 pub mod report;
+pub mod screenshot;
 pub mod screentext;
 pub mod settings;
 pub mod shell;
+pub mod snippets;
 pub mod system;
 pub mod update;
 pub mod workspaces;
@@ -35,7 +37,7 @@ use tauri::ipc::Invoke;
 use tauri::WebviewWindow;
 
 use crate::error::{AppError, Result};
-use crate::windows::HUB;
+use crate::windows::{is_shot, HUB};
 
 pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -85,6 +87,7 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         desktop::companion_do,
         desktop::companion_nap,
         desktop::companion_front,
+        desktop::rewards_state,
         desktop::dock_resize,
         desktop::focus_window,
         desktop::set_edit_mode,
@@ -165,6 +168,8 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         games::games_state,
         games::games_programs,
         games::games_forget,
+        games::beside_state,
+        games::beside_show,
         workspaces::workspaces_list,
         workspaces::workspace_capture,
         workspaces::workspace_save,
@@ -197,6 +202,15 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         screentext::screen_text_languages,
         screentext::screen_text_last,
         screentext::screen_text_copy,
+        screenshot::screenshot,
+        screenshot::shot_open,
+        screenshot::shot_copy,
+        screenshot::shot_save,
+        screenshot::shot_unsaved,
+        snippets::snippet_clipboard,
+        snippets::snippet_paste,
+        snippets::snippets_export,
+        snippets::snippets_import,
         backup::backup_state,
         backup::backup_create,
         backup::backup_open,
@@ -242,7 +256,16 @@ pub fn only_hub(window: &WebviewWindow) -> Result<()> {
 
 /// Refuses a command in every window but these.
 pub fn only_in(window: &WebviewWindow, labels: &[&str]) -> Result<()> {
-    if labels.contains(&window.label()) {
+    only_if(labels.contains(&window.label()))
+}
+
+/// Refuses a command in every window but the ones to edit a screenshot. Each one only reaches its own picture.
+pub fn only_shot(window: &WebviewWindow) -> Result<()> {
+    only_if(is_shot(window.label()))
+}
+
+fn only_if(may: bool) -> Result<()> {
+    if may {
         Ok(())
     } else {
         Err(AppError::msg("this only works in the main window"))

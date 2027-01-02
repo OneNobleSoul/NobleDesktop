@@ -1,4 +1,4 @@
-//! Tasks, notes, reminders, reading list and file shelf.
+//! Tasks, notes, reminders, reading list, file shelf, habits and text snippets.
 
 use std::path::{Path, PathBuf};
 
@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::error::{AppError, Result};
 use crate::log::log;
+use crate::rewards;
 use crate::state::{lock, now_ms, AppState};
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -20,6 +21,7 @@ pub enum Kind {
     Reading,
     Shelf,
     Habits,
+    Snippets,
 }
 
 impl Kind {
@@ -31,6 +33,7 @@ impl Kind {
             Kind::Reading => "reading",
             Kind::Shelf => "shelf",
             Kind::Habits => "habits",
+            Kind::Snippets => "snippets",
         }
     }
 }
@@ -59,6 +62,7 @@ pub async fn items_list(state: State<'_, AppState>, kind: Kind) -> Result<Value>
         Kind::Reminders => to_json(lock(&items.reminders).list()),
         Kind::Reading => to_json(lock(&items.reading).list()),
         Kind::Habits => to_json(lock(&items.habits).list()),
+        Kind::Snippets => to_json(lock(&items.snippets).list()),
         Kind::Shelf => {
             let mut list = lock(&items.shelf).list().to_vec();
             for item in &mut list {
@@ -79,8 +83,12 @@ pub async fn items_save(app: AppHandle, state: State<'_, AppState>, kind: Kind, 
         Kind::Reading => save(&items.reading, item),
         Kind::Shelf => save(&items.shelf, item),
         Kind::Habits => save(&items.habits, item),
+        Kind::Snippets => save(&items.snippets, item),
     }?;
     app.emit("items", Changed { kind: kind.name() })?;
+    if matches!(kind, Kind::Habits) {
+        rewards::habits_changed(&app);
+    }
     Ok(saved)
 }
 
@@ -94,6 +102,7 @@ pub async fn items_delete(app: AppHandle, state: State<'_, AppState>, kind: Kind
         Kind::Reading => lock(&items.reading).delete(&id)?,
         Kind::Shelf => lock(&items.shelf).delete(&id)?,
         Kind::Habits => lock(&items.habits).delete(&id)?,
+        Kind::Snippets => lock(&items.snippets).delete(&id)?,
     };
     app.emit("items", Changed { kind: kind.name() })?;
     Ok(())

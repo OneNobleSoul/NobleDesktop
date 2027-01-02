@@ -35,7 +35,7 @@ function days(): PlayedDay[] {
 export function gamesMock(emit: Emit, empty: boolean): Handlers<'games_state' | 'games_programs' | 'games_forget'> {
   const mode = param('game');
   const running = games.find((g) => g.id === mode);
-  const state: GamesState = { running: running ? { ...running, since: Date.now() - 84 * 60_000 } : null, known: games, days: empty ? [] : days() };
+  const state: GamesState = { running: running ? { ...running, since: Date.now() - 84 * 60_000 } : null, profile: null, known: games, days: empty ? [] : days() };
   return {
     games_state: () => {
       if (mode === 'loading') return new Promise<GamesState>(() => {});

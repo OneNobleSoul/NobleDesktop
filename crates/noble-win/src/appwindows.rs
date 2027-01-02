@@ -23,6 +23,8 @@ pub struct AppWindow {
     pub app_id: String,
     pub minimized: bool,
     pub focused: bool,
+    /// Position in [`crate::monitors::list`]. For a minimized window the monitor it goes back to.
+    pub monitor: u32,
 }
 
 /// The visible part of the top edge of a window, something the companion can stand on.
@@ -540,6 +542,7 @@ mod imp {
 
     pub fn list() -> Vec<AppWindow> {
         let focused = root_owner(focused_window());
+        let monitors = crate::monitors::list();
         top_level_windows()
             .into_iter()
             .filter(|w| process_id(*w) != std::process::id() && is_app(*w))
@@ -555,6 +558,9 @@ mod imp {
                     app_id: crate::processes::app_id(pid).unwrap_or_default(),
                     minimized: is_minimized(window),
                     focused: window == focused,
+                    monitor: screen_of(window)
+                        .and_then(|(screen, _)| monitors.iter().find(|m| (m.x, m.y) == (screen.x, screen.y)))
+                        .map_or(0, |m| m.index),
                 })
             })
             .collect()
@@ -776,6 +782,17 @@ mod imp {
         unsafe { MonitorFromRect(&rect.into(), MONITOR_DEFAULTTONEAREST) }
     }
 
+    /// The monitor of a window and its work area.
+    fn screen_of(window: HWND) -> Option<(Rect, Rect)> {
+        let mut monitor = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the pointer is valid and `cbSize` announces the size of the structure.
+        unsafe { GetMonitorInfoW(monitor_of(window), &mut monitor) }.ok().ok()?;
+        Some((monitor.rcMonitor.into(), monitor.rcWork.into()))
+    }
+
     /// The visible frame a maximized or minimized window goes back to.
     fn normal_frame(window: HWND) -> Option<Rect> {
         let mut info = WINDOWPLACEMENT {
@@ -784,17 +801,11 @@ mod imp {
         };
         // SAFETY: the pointer is valid and `length` announces the size of the structure.
         unsafe { GetWindowPlacement(window, &mut info) }.ok()?;
-        let mut monitor = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: as above.
-        unsafe { GetMonitorInfoW(monitor_of(window), &mut monitor) }.ok().ok()?;
         // Windows counts these from the corner of the work area instead of the monitor.
-        let (work, screen) = (monitor.rcWork, monitor.rcMonitor);
+        let (screen, work) = screen_of(window)?;
         let mut rect = Rect::from(info.rcNormalPosition);
-        rect.x = rect.x.saturating_add(work.left - screen.left);
-        rect.y = rect.y.saturating_add(work.top - screen.top);
+        rect.x = rect.x.saturating_add(work.x - screen.x);
+        rect.y = rect.y.saturating_add(work.y - screen.y);
         Some(margin(window).remove_from(rect))
     }
 
@@ -1957,8 +1968,9 @@ mod tests {
             app_id: "P_1!App".into(),
             minimized: false,
             focused: true,
+            monitor: 1,
         };
-        let expected = serde_json::json!({ "hwnd": 5, "title": "T", "process": "p.exe", "exe": "C:\\p.exe", "appId": "P_1!App", "minimized": false, "focused": true });
+        let expected = serde_json::json!({ "hwnd": 5, "title": "T", "process": "p.exe", "exe": "C:\\p.exe", "appId": "P_1!App", "minimized": false, "focused": true, "monitor": 1 });
         assert_eq!(serde_json::to_value(window).unwrap(), expected);
         let platform = PlatformRect {
             hwnd: 5,

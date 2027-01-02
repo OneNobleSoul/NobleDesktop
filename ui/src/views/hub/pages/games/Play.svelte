@@ -14,6 +14,7 @@
   import { open } from '../../state/hub.svelte';
   import PlayChart from './PlayChart.svelte';
   import PlayKnown from './PlayKnown.svelte';
+  import SecondScreen from './SecondScreen.svelte';
 
   const t = translator({
     idle: ['Gerade läuft kein Spiel', 'No game is running'], off: ['Spiele werden nicht erkannt', 'Games are not recognized'],
@@ -75,6 +76,7 @@
       {#if withCompanion}<Field label={t('headset')} hint={t('headsetHint')}><Toggle checked={g.headset} label={t('headset')} onchange={(headset) => set({ headset })} /></Field>{/if}
     </div>
   </Section>
+  <SecondScreen />
   <PlayKnown known={live.value.known} />
 </div>
 

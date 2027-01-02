@@ -2,6 +2,7 @@
 import Archive from '@lucide/svelte/icons/archive';
 import Bug from '@lucide/svelte/icons/bug';
 import CalendarClock from '@lucide/svelte/icons/calendar-clock';
+import Camera from '@lucide/svelte/icons/camera';
 import CircleOff from '@lucide/svelte/icons/circle-off';
 import ClipboardList from '@lucide/svelte/icons/clipboard-list';
 import Cookie from '@lucide/svelte/icons/cookie';
@@ -16,6 +17,7 @@ import NotebookPen from '@lucide/svelte/icons/notebook-pen';
 import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
 import Pause from '@lucide/svelte/icons/pause';
 import Play from '@lucide/svelte/icons/play';
+import Rat from '@lucide/svelte/icons/rat';
 import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 import ScanText from '@lucide/svelte/icons/scan-text';
 import Shuffle from '@lucide/svelte/icons/shuffle';
@@ -24,6 +26,7 @@ import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import SlidersVertical from '@lucide/svelte/icons/sliders-vertical';
 import Square from '@lucide/svelte/icons/square';
 import SquareCheck from '@lucide/svelte/icons/square-check';
+import TextQuote from '@lucide/svelte/icons/text-quote';
 import Timer from '@lucide/svelte/icons/timer';
 import Undo from '@lucide/svelte/icons/undo-2';
 import Video from '@lucide/svelte/icons/video';
@@ -64,14 +67,21 @@ const t = translator({
   media: ['Musik anhalten oder fortsetzen', 'Pause or resume music'],
   mediaNext: ['Nächster Titel', 'Next track'],
   ball: ['Ball für {name} werfen', 'Throw a ball for {name}'],
+  tennis: ['Tennisball für {name} werfen', 'Throw a tennis ball for {name}'],
+  mouse: ['Maus für {name} aufziehen', 'Wind up a mouse for {name}'],
   putAway: ['Ball wegräumen', 'Put the ball away'],
+  mouseAway: ['Maus wegräumen', 'Put the mouse away'],
   treat: ['{name} ein Leckerli geben', 'Give {name} a treat'],
   laser: ['Laserpointer für {name}', 'Laser pointer for {name}'],
   nap: ['{name} schlafen legen oder wecken', 'Put {name} to bed or wake it up'],
+  napBoth: ['{name} schlafen legen oder wecken', 'Put {name} to bed or wake them up'],
+  both: ['{first} und {second}', '{first} and {second}'],
   message: ['{name} öffnen', 'Open {name}'],
   discreetOn: ['Diskret-Modus einschalten', 'Switch discreet mode on'],
   discreetOff: ['Diskret-Modus ausschalten', 'Switch discreet mode off'],
   screenText: ['Text vom Bildschirm kopieren', 'Copy text from the screen'],
+  screenshot: ['Bildschirmfoto machen', 'Take a screenshot'],
+  snippets: ['Textbausteine verwalten', 'Manage text snippets'],
   workspace: ['{name} starten', 'Start {name}'],
   workspaceDetail: ['Arbeitsbereich', 'Workspace'],
   join: ['Dem Treffen beitreten', 'Join the meeting'],
@@ -113,6 +123,23 @@ function focusActions(focus: FocusState | null): PaletteItem[] {
   );
 }
 
+/** What the companion can be told. Two animals in one window hear it together. */
+function companionActions(): PaletteItem[] {
+  const { appearance, companion: { toy, second } } = app.settings;
+  const together = second.enabled && (!second.apart || !app.env.monitors.some((m) => m.index === second.monitor));
+  const name = together ? t('both', { first: appearance.companion.name, second: second.look.name }) : appearance.companion.name;
+  const mouse = toy === 'mouse';
+  const list = [
+    ['ball', toy === 'yarn' ? 'ball' : toy, mouse ? Rat : Volleyball, 'wolle spielen yarn play'],
+    ['putAway', mouse ? 'mouseAway' : 'putAway', CircleOff, 'wolle entfernen aufräumen yarn remove tidy'],
+    ['treat', 'treat', Cookie, 'füttern feed'],
+    ['laser', 'laser', Crosshair, 'spielen play'],
+    ['nap', together ? 'napBoth' : 'nap', Moon, 'schlaf sleep nap'],
+  ] as const;
+  return list.map(([act, text, glyph, keywords]) =>
+    action(`companion-${act}`, t(text, { name }), glyph, () => call('companion_do', { act }), { keywords: `katze tier begleiter cat pet companion ${keywords}` }));
+}
+
 export function nextLook(looks: Look[], active: string | null): Look | undefined {
   return looks[(looks.findIndex((l) => l.id === active) + 1) % looks.length];
 }
@@ -145,6 +172,7 @@ export function actions({ focus, turbo, looks, discreet, workspaces, appointment
       keywords: 'bildschirm teilen präsentation anruf share screen presentation call', hotkey: settings.hotkeys.discreet,
     })] : []),
     // The palette would be in the picture of the screen.
+    action('screenshot', t('screenshot'), Camera, () => call('flyout_hide').then(() => call('screenshot')), { keywords: 'screenshot foto bildschirm schwärzen verpixeln snip redact', hotkey: settings.hotkeys.screenshot }),
     action('screen-text', t('screenText'), ScanText, () => call('flyout_hide').then(() => call('screen_text')), { keywords: 'ocr erkennen bild recognize picture', hotkey: settings.hotkeys.screenText }),
     ...(enabled('workspaces') ? workspaces.map((w) => action(`workspace-${w.id}`, t('workspace', { name: w.name }), PanelsTopLeft, () => call('workspace_start', { id: w.id }), {
       detail: t('workspaceDetail'), keywords: 'arbeitsbereich fenster anordnen workspace windows layout', hotkey: w.hotkey,
@@ -161,9 +189,9 @@ export function actions({ focus, turbo, looks, discreet, workspaces, appointment
       action('media-toggle', t('media'), Play, () => call('media_control', { action: 'playPause' }), { keywords: 'play pause spotify song' }),
       action('media-next', t('mediaNext'), SkipForward, () => call('media_control', { action: 'next' }), { keywords: 'song skip lied music musik' }),
     ] : []),
-    ...(enabled('companion') ? ([['ball', Volleyball, 'wolle spielen yarn play'], ['putAway', CircleOff, 'wolle entfernen aufräumen yarn remove tidy'], ['treat', Cookie, 'füttern feed'], ['laser', Crosshair, 'spielen play'], ['nap', Moon, 'schlaf sleep nap']] as const).map(([act, glyph, keywords]) =>
-      action(`companion-${act}`, t(act, { name: settings.appearance.companion.name }), glyph, () => call('companion_do', { act }), { keywords: `katze tier begleiter cat pet companion ${keywords}` })) : []),
+    ...(enabled('companion') ? companionActions() : []),
     ...(enabled('messages') ? settings.messages.filter((m) => m.enabled).map((m) => action(`message-${m.id}`, t('message', { name: m.name }), MessageCircle, () => call('messages_open', { id: m.id }), { keywords: 'nachrichten chat messages' })) : []),
+    action('snippets', t('snippets'), TextQuote, () => call('open_hub', { page: 'capture', tab: 'snippets' }), { keywords: 'vorlage befehl platzhalter template command placeholder payload' }),
     // The page asks GitHub and shows the report. Only the hub may do either.
     action('update', t('update'), RefreshCw, () => call('open_hub', { page: 'about', tab: 'check' }), { keywords: 'neue version new aktualisieren upgrade' }),
     action('backup', t('backup'), Archive, () => call('open_hub', { page: 'settings', tab: 'restore' }), { keywords: 'sichern export import umzug restore' }),

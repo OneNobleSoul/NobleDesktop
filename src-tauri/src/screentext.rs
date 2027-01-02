@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use noble_core::clipboard::{is_excluded, looks_secret};
+use noble_core::clipboard::{is_excluded, looks_secret, with_windows_breaks};
 use noble_core::model::Settings;
 use noble_core::ocr::{factor, layout, ScreenText, ScreenTextForm, ScreenTextResult};
 use noble_win::clipboard::{write_secret, write_text, ClipContent, ClipEvent};
@@ -189,10 +189,6 @@ fn publish(app: &AppHandle, text: &str, secret: bool, source_app: String) -> Res
     Ok(())
 }
 
-fn with_windows_breaks(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\n', "\r\n")
-}
-
 fn complain(words: &Words, error: &AppError, near: Option<Rect>) {
     let (text, detail, on_click): (_, _, Option<label::OnClick>) = match error {
         AppError::Win(WinError::NoOcrLanguage) => (words.no_language, words.add_language, Some(Box::new(open_languages))),
@@ -324,11 +320,6 @@ mod tests {
             let (title, detail) = words.done("xK9#mP2$vL5!", true);
             assert!(!format!("{title}{detail}").contains("xK9"));
         }
-    }
-
-    #[test]
-    fn line_breaks_are_those_of_windows() {
-        assert_eq!(with_windows_breaks("a\nb\r\nc"), "a\r\nb\r\nc");
     }
 
     #[test]

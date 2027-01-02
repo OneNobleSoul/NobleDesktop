@@ -226,6 +226,31 @@ pub fn needs_den(settings: &Settings, index: usize, monitors: usize) -> bool {
     settings.companion.behind && enabled(settings, ModuleId::Companion) && needs_overlay(settings, index, monitors)
 }
 
+/// Everything in the settings that decides about windows for the animals.
+pub fn placement(settings: &Settings) -> impl PartialEq + use<> {
+    let companion = &settings.companion;
+    let apart = companion.second.enabled && companion.second.apart;
+    (
+        companion.monitor,
+        companion.everywhere,
+        companion.behind,
+        apart,
+        companion.second.monitor,
+    )
+}
+
+/// True when an animal may walk on the windows. One that sleeps stays in its corner and needs no window
+/// edges, and neither does one behind them.
+pub fn climbs(settings: &Settings) -> bool {
+    let companion = &settings.companion;
+    let second = companion.second.enabled.then_some(&companion.second.look);
+    let mut animals = [&settings.appearance.companion].into_iter().chain(second);
+    enabled(settings, ModuleId::Companion)
+        && companion.climb
+        && !companion.behind
+        && animals.any(|animal| animal.behavior != CompanionBehavior::Sleep)
+}
+
 /// Explorer has taken the animal along.
 pub fn is_lost(app: &AppHandle, settings: &Settings) -> bool {
     settings.companion.behind && enabled(settings, ModuleId::Companion) && app.get_webview_window(&stage(settings, monitor(app))).is_none()
@@ -253,8 +278,13 @@ fn at(app: &AppHandle, settings: &Settings) -> usize {
     place.at
 }
 
+/// Every monitor with an animal, the one of the first animal at the front.
+pub fn places(app: &AppHandle) -> Vec<usize> {
+    vec![monitor(app)]
+}
+
 /// The overlay of a monitor. It speaks for the animal wherever that lives.
-fn label(monitor: usize) -> String {
+pub fn label(monitor: usize) -> String {
     format!("overlay-{monitor}")
 }
 
@@ -669,6 +699,38 @@ mod tests {
         let mut without = settings(1, true);
         without.modules.insert(ModuleId::Companion, false);
         assert_eq!(needs(&without), [0], "reminders need a place for their bubble");
+    }
+
+    #[test]
+    fn only_some_settings_decide_about_windows() {
+        let before = settings(0, false);
+        let differs = |change: &dyn Fn(&mut Settings)| {
+            let mut after = before.clone();
+            change(&mut after);
+            placement(&before) != placement(&after)
+        };
+        assert!(!differs(&|s| s.companion.second.look.name = "Tom".into()));
+        assert!(!differs(&|s| s.companion.climb = false) && !differs(&|s| s.companion.second.apart = true));
+        assert!(differs(&|s| s.companion.monitor = 1) && differs(&|s| s.companion.everywhere = true));
+        assert!(differs(&|s| s.companion.behind = true) && differs(&|s| s.companion.second.monitor = 2));
+        assert!(differs(&|s| (s.companion.second.enabled, s.companion.second.apart) = (true, true)));
+    }
+
+    #[test]
+    fn it_climbs_unless_all_sleep() {
+        let mut settings = settings(0, false);
+        assert!(climbs(&settings));
+        settings.appearance.companion.behavior = CompanionBehavior::Sleep;
+        assert!(!climbs(&settings));
+        settings.companion.second.enabled = true;
+        assert!(climbs(&settings), "the second one is awake");
+        settings.companion.behind = true;
+        assert!(!climbs(&settings));
+        (settings.companion.behind, settings.companion.climb) = (false, false);
+        assert!(!climbs(&settings));
+        settings.companion.climb = true;
+        settings.modules.insert(ModuleId::Companion, false);
+        assert!(!climbs(&settings));
     }
 
     #[test]

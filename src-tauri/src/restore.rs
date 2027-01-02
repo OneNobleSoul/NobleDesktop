@@ -10,6 +10,7 @@ use noble_core::store::SettingsStore;
 use serde_json::Value;
 
 use crate::error::{AppError, Result};
+use crate::games::volumes;
 use crate::mute;
 use crate::state::{lock, now_ms};
 
@@ -24,10 +25,11 @@ pub enum Change {
     Autostart,
     Hosts,
     Microphones,
+    Volumes,
 }
 
 impl Change {
-    pub const ALL: [Change; 8] = [
+    pub const ALL: [Change; 9] = [
         Self::Cursor,
         Self::PowerPlan,
         Self::Taskbar,
@@ -36,6 +38,7 @@ impl Change {
         Self::Autostart,
         Self::Hosts,
         Self::Microphones,
+        Self::Volumes,
     ];
 
     pub fn id(self) -> &'static str {
@@ -48,6 +51,7 @@ impl Change {
             Self::Autostart => "autostart",
             Self::Hosts => "hosts",
             Self::Microphones => "microphones",
+            Self::Volumes => "volumes",
         }
     }
 
@@ -62,6 +66,7 @@ impl Change {
             Self::Autostart => ("Start mit Windows", "Start with Windows"),
             Self::Hosts => ("Websperre", "Site blocker"),
             Self::Microphones => ("Stumme Mikrofone", "Muted microphones"),
+            Self::Volumes => ("Lautstärke von Programmen", "Volume of programs"),
         }
     }
 }
@@ -105,6 +110,7 @@ pub fn undo(journal: &Mutex<Journal>, change: Change) -> Result<()> {
         Change::Hosts => crate::blocker::remove()?,
         // Keeps the ones in the journal that cannot be reached.
         Change::Microphones => return mute::end(journal),
+        Change::Volumes => return volumes::undo(journal),
     }
     lock(journal).forget(change.id())?;
     Ok(())

@@ -5,8 +5,11 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::GamesSettings;
+use crate::model::{GameProfile, GamesSettings};
 use crate::reminders::is_date;
+
+/// Id of the profile for every game without one of its own.
+pub const ANY: &str = "any";
 
 /// Different games on one day.
 const MAX_PER_DAY: usize = 50;
@@ -89,6 +92,25 @@ pub fn running(programs: &HashSet<String>, settings: &GamesSettings, before: Opt
         id: id.clone(),
         name: name(id),
     })
+}
+
+/// True while any game runs, also one the user has taken off the list.
+pub fn any_running(programs: &HashSet<String>, settings: &GamesSettings) -> bool {
+    programs.iter().any(|program| is_known(program)) || settings.extra.iter().any(|program| programs.contains(program))
+}
+
+/// The profile of this game, or the one for every game.
+pub fn profile_for<'a>(settings: &'a GamesSettings, id: &str) -> Option<&'a GameProfile> {
+    let of = |wanted: &str| settings.profiles.iter().find(|profile| profile.game == wanted);
+    of(id).or_else(|| of(ANY))
+}
+
+/// Whether turbo belongs to a game with this profile. Only one of its own decides that alone.
+pub fn wants_turbo(settings: &GamesSettings, profile: Option<&GameProfile>) -> bool {
+    match profile {
+        Some(profile) if profile.game != ANY => profile.turbo,
+        _ => settings.turbo,
+    }
 }
 
 /// Seconds per day and game.
@@ -247,6 +269,48 @@ mod tests {
         let list = programs(&["cs2.exe", "valorant-win64-shipping.exe"]);
         assert_eq!(running(&list, &settings, Some("cs2")).unwrap().id, "cs2");
         assert_eq!(running(&list, &settings, Some("roblox")).unwrap().id, "valorant");
+    }
+
+    #[test]
+    fn a_game_that_was_taken_off_the_list_is_still_a_game() {
+        let settings = GamesSettings {
+            extra: vec!["my game.exe".into()],
+            skip: vec!["roblox".into()],
+            ..GamesSettings::default()
+        };
+        assert!(any_running(&programs(&["explorer.exe", "robloxplayerbeta.exe"]), &settings));
+        assert!(any_running(&programs(&["my game.exe"]), &settings));
+        assert!(!any_running(&programs(&["explorer.exe", "steam.exe", ""]), &settings));
+        assert!(!any_running(&HashSet::new(), &settings));
+    }
+
+    #[test]
+    fn a_game_has_its_own_profile_or_the_one_for_all() {
+        let profile = |game: &str, turbo| GameProfile {
+            game: game.into(),
+            turbo,
+            ..GameProfile::default()
+        };
+        let mut settings = GamesSettings {
+            profiles: vec![profile("valorant", false), profile(ANY, true)],
+            turbo: true,
+            ..GamesSettings::default()
+        };
+        assert_eq!(profile_for(&settings, "valorant"), Some(&settings.profiles[0]));
+        assert_eq!(profile_for(&settings, "my game.exe"), Some(&settings.profiles[1]));
+        assert!(
+            !wants_turbo(&settings, profile_for(&settings, "valorant")),
+            "its own profile decides"
+        );
+        assert!(wants_turbo(&settings, profile_for(&settings, "cs2")));
+        settings.turbo = false;
+        assert!(
+            !wants_turbo(&settings, profile_for(&settings, "cs2")),
+            "the profile for all has no say in it"
+        );
+        settings.profiles = vec![profile("cs2", true)];
+        assert_eq!(profile_for(&settings, "valorant"), None);
+        assert!(!wants_turbo(&settings, None) && wants_turbo(&settings, profile_for(&settings, "cs2")));
     }
 
     #[test]

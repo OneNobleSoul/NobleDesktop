@@ -24,7 +24,7 @@ it('reports the final place of the panel while it is still sliding in, and again
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(230, 70, 440, 580));
   app.settings = defaultSettings();
   app.settings.modules.clipboard = false;
-  app.env = { platform: 'windows', version: '1', osBuild: 1, dataDir: '', demo: false, monitors: [] };
+  app.env = { platform: 'windows', version: '1', osBuild: 1, dataDir: '', demo: false, monitors: [], workAreas: [] };
   history.replaceState(null, '', '?view=flyout&panel=clipboard');
   flyout = mount(Flyout, { target: document.body });
   await vi.waitFor(() => {

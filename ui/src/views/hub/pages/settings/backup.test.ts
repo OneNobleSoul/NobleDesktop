@@ -81,6 +81,7 @@ it('says what a remark means', () => {
   expect(noteText(note('kept', 2000))).toBe('2.000 Einträge waren hier schon aktuell.');
   expect(counted({ id: 'notes', items: 1 })).toBe('1 Notiz');
   expect(counted({ id: 'notes', items: 0 })).toBe('0 Notizen');
+  expect([1, 3].map((items) => counted({ id: 'snippets', items }))).toEqual(['1 Textbaustein', '3 Textbausteine']);
 });
 
 it('only warns about parts that are chosen', () => {

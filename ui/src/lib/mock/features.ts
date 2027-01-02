@@ -2,6 +2,7 @@
 
 import type { Args, Commands, Events, Result } from '../ipc';
 import { backupMock } from './backup';
+import { besideMock } from './beside';
 import { boardMock } from './board';
 import { calendarMock } from './calendar';
 import { desktopMock } from './desktop';
@@ -14,7 +15,10 @@ import { guestsMock } from './guests';
 import { islandMock } from './island';
 import { quickMock } from './quick';
 import { reportMock } from './report';
+import { rewardsMock } from './rewards';
+import { screenshotMock } from './screenshot';
 import { screenTextMock } from './screentext';
+import { snippetsMock } from './snippets';
 import { updatesMock } from './updates';
 import { workspacesMock } from './workspaces';
 
@@ -32,10 +36,14 @@ export const featureMocks = (emit: Emit, empty: boolean) => ({
   ...workspacesMock(emit, empty),
   ...calendarMock(emit, empty),
   ...companionMock(emit, empty),
+  ...rewardsMock(emit, empty),
   ...gamesMock(emit, empty),
+  ...besideMock(emit, empty),
   ...guestsMock(emit, empty),
   ...discreetMock(emit, empty),
   ...screenTextMock(emit, empty),
+  ...screenshotMock(emit, empty),
+  ...snippetsMock(emit, empty),
   ...backupMock(emit, empty),
   ...updatesMock(emit, empty),
   ...reportMock(emit, empty),

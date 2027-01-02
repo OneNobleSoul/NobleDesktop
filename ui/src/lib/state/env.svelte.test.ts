@@ -9,7 +9,7 @@ const get = vi.hoisted(() => vi.fn());
 vi.mock('../ipc', () => ({ call: get, on: () => () => {} }));
 
 const monitor: MonitorInfo = { index: 0, name: 'A', x: 0, y: 0, width: 1920, height: 1080, scale: 1, primary: true, workX: 0, workY: 0, workWidth: 1920, workHeight: 1000 };
-const env = (change: Partial<MonitorInfo> = {}): Env => ({ platform: 'windows', version: '1', osBuild: 1, dataDir: '', demo: false, monitors: [{ ...monitor, ...change }] });
+const env = (change: Partial<MonitorInfo> = {}): Env => ({ platform: 'windows', version: '1', osBuild: 1, dataDir: '', demo: false, monitors: [{ ...monitor, ...change }], workAreas: [] });
 let stop: () => void;
 
 beforeEach(() => {

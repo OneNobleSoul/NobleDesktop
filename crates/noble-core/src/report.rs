@@ -3,7 +3,7 @@
 //! It is built from a fixed list of facts, never from the settings as a whole, so a field somebody
 //! adds to the settings later cannot end up in it.
 
-use crate::model::{ModuleId, Settings, WallpaperKind, HOTKEY_ACTIONS};
+use crate::model::{DockScreens, ModuleId, SecondCompanion, Settings, WallpaperKind, HOTKEY_ACTIONS};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -292,7 +292,7 @@ pub fn sections(settings: &Settings, numbers: &Numbers) -> Vec<(&'static str, Ve
                     id(&look.effects.kind)
                 ),
                 format!(
-                    "companion {} {}, screen {}{}{}{}, cursor {} {} px",
+                    "companion {} {}, screen {}{}{}{}{}, cursor {} {} px",
                     built_in(SKINS, &look.companion.skin),
                     id(&look.companion.behavior),
                     settings.companion.monitor + 1,
@@ -303,6 +303,7 @@ pub fn sections(settings: &Settings, numbers: &Numbers) -> Vec<(&'static str, Ve
                         (false, false) => ", does not climb",
                     },
                     if settings.companion.awake { ", always awake" } else { "" },
+                    second_animal(&settings.companion.second),
                     id(&look.cursor.shape),
                     look.cursor.size
                 ),
@@ -315,7 +316,7 @@ pub fn sections(settings: &Settings, numbers: &Numbers) -> Vec<(&'static str, Ve
         (
             "Dock",
             vec![format!(
-                "{}, {} px, taskbar {}, {}",
+                "{}, {} px, taskbar {}, {}{}",
                 id(&look.dock.edge),
                 look.dock.icon_size,
                 if settings.dock.hide_taskbar && is_on(ModuleId::Dock) {
@@ -323,7 +324,12 @@ pub fn sections(settings: &Settings, numbers: &Numbers) -> Vec<(&'static str, Ve
                 } else {
                     "visible"
                 },
-                if settings.dock.autohide { "hides itself" } else { "always there" }
+                if settings.dock.autohide { "hides itself" } else { "always there" },
+                match settings.dock.screens {
+                    DockScreens::Main => "",
+                    DockScreens::All => ", on all screens",
+                    DockScreens::Chosen => ", on chosen screens",
+                }
             )],
         ),
         (
@@ -389,6 +395,23 @@ fn listed(items: Vec<String>) -> String {
     } else {
         items.join(", ")
     }
+}
+
+/// Without its name, which the user has chosen.
+fn second_animal(second: &SecondCompanion) -> String {
+    if !second.enabled {
+        return String::new();
+    }
+    let place = if second.apart {
+        format!("own screen {}", second.monitor + 1)
+    } else {
+        "with the first".into()
+    };
+    format!(
+        ", second {} {}, {place}",
+        built_in(SKINS, &second.look.skin),
+        id(&second.look.behavior)
+    )
 }
 
 fn built_in<'a>(list: &[&'a str], id: &str) -> &'a str {
@@ -856,6 +879,10 @@ mod tests {
         settings.appearance.wallpaper.scene = PRIVATE.into();
         settings.appearance.companion.skin = PRIVATE.into();
         settings.appearance.companion.name = PRIVATE.into();
+        settings.companion.second.enabled = true;
+        settings.companion.second.look.name = PRIVATE.into();
+        settings.companion.second.look.skin = PRIVATE.into();
+        settings.screenshot.folder = PRIVATE.into();
         settings.appearance.widgets = ["clock", "clock", "guest-private", PRIVATE]
             .map(|kind| WidgetInstance {
                 kind: kind.into(),
@@ -893,6 +920,7 @@ mod tests {
         for part in [
             "scene other",
             "companion other roam",
+            "second other roam, with the first",
             "clock 2, other 2",
             "changed: palette",
             "Ctrl+Alt+V",
@@ -901,6 +929,24 @@ mod tests {
         ] {
             assert!(report.contains(part), "{part}: {report}");
         }
+    }
+
+    #[test]
+    fn docks_and_animals_are_only_named_when_there_are_more() {
+        let lines = |change: &dyn Fn(&mut Settings)| {
+            let mut settings = Settings::default();
+            change(&mut settings);
+            format!("{:?}", sections(&settings, &Numbers::default()))
+        };
+        let usual = lines(&|_| {});
+        assert!(!usual.contains(", second") && !usual.contains("on all screens"), "{usual}");
+        assert!(lines(&|s| s.dock.screens = DockScreens::All).contains("always there, on all screens"));
+        assert!(lines(&|s| s.dock.screens = DockScreens::Chosen).contains("always there, on chosen screens"));
+        let apart = lines(&|s| (s.companion.second.enabled, s.companion.second.apart) = (true, true));
+        assert!(
+            apart.contains(", second ginger roam, own screen 2, cursor") && !apart.contains("Mia"),
+            "{apart}"
+        );
     }
 
     /// The names come from the UI, which has the lists.

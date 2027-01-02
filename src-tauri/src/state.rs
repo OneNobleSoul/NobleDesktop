@@ -12,8 +12,9 @@ use noble_core::guard::GuardState;
 use noble_core::guests::GuestStore;
 use noble_core::journal::Journal;
 use noble_core::looks::LookStore;
-use noble_core::model::{Appearance, ClipEntry, Habit, Note, ReadingItem, Reminder, Settings, ShelfItem, Task};
+use noble_core::model::{Appearance, ClipEntry, GameProfile, Habit, Note, ReadingItem, Reminder, Settings, ShelfItem, Task, TextSnippet};
 use noble_core::ocr::ScreenTextResult;
+use noble_core::rewards::Rewards;
 use noble_core::store::{read_with, renew_backup, write_atomic, Collection, Loaded, SettingsStore};
 use noble_core::workspaces::Workspace;
 use serde::de::DeserializeOwned;
@@ -25,6 +26,7 @@ use crate::commands::backup::BackupJob;
 use crate::error::{AppError, Result};
 use crate::guests::Offer;
 use crate::log::log;
+use crate::screenshot::Shot;
 use crate::update::Updates;
 use crate::{discreet, workspaces};
 
@@ -83,6 +85,13 @@ impl Paths {
     pub fn playtime_file(&self) -> PathBuf {
         self.data.join("playtime.json")
     }
+    /// The look from before a game, while the game has one of its own.
+    pub fn game_profile_file(&self) -> PathBuf {
+        self.data.join("game-profile.json")
+    }
+    pub fn rewards_file(&self) -> PathBuf {
+        self.data.join("rewards.json")
+    }
     /// Which look by time was applied last.
     pub fn auto_look_file(&self) -> PathBuf {
         self.data.join("auto-look.txt")
@@ -121,6 +130,7 @@ pub struct Items {
     pub reading: Mutex<Collection<ReadingItem>>,
     pub shelf: Mutex<Collection<ShelfItem>>,
     pub habits: Mutex<Collection<Habit>>,
+    pub snippets: Mutex<Collection<TextSnippet>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -168,6 +178,11 @@ pub struct Runtime {
     pub companion: crate::companion::Whereabouts,
     /// The game that runs.
     pub game: Option<crate::games::Running>,
+    /// The profile in force, as it was when the game started.
+    pub profile: Option<GameProfile>,
+    /// The night light pauses for a game.
+    pub true_colors: bool,
+    pub beside: crate::beside::Beside,
     /// Texts that wait until an overlay can show them.
     pub speech: Vec<String>,
 }
@@ -199,7 +214,10 @@ pub struct AppState {
     pub recordings: Mutex<HashMap<String, Recording>>,
     /// Pictures and videos the windows may load, see `media`.
     pub files: Mutex<HashMap<String, PathBuf>>,
+    /// Pictures of the editor windows by label.
+    pub shots: Mutex<HashMap<String, Shot>>,
     pub playtime: Mutex<Playtime>,
+    pub rewards: Mutex<Rewards>,
     pub workspaces: Mutex<Collection<Workspace>>,
     /// The workspace that is being set up and the way back.
     pub workspace_run: Mutex<workspaces::Run>,
@@ -244,6 +262,7 @@ impl AppState {
                 reading: Mutex::new(Collection::open(data, "reading")?),
                 shelf: Mutex::new(Collection::open(data, "shelf")?),
                 habits: Mutex::new(Collection::open(data, "habits")?),
+                snippets: Mutex::new(Collection::open(data, "snippets")?),
             },
             clips: Mutex::new(clips),
             focus: Mutex::new(
@@ -260,7 +279,9 @@ impl AppState {
             disk: Mutex::default(),
             recordings: Mutex::default(),
             files: Mutex::default(),
+            shots: Mutex::default(),
             playtime: Mutex::new(crate::games::open(&paths)),
+            rewards: Mutex::new(crate::rewards::open(&paths)),
             workspaces: Mutex::new(Collection::open(data, "workspaces")?),
             workspace_run: Mutex::new(workspaces::Run::open(&paths)),
             calendars: Mutex::new(Calendars::open(&paths)),

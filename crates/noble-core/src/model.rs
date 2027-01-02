@@ -99,7 +99,11 @@ str_enum!(HeadWear {
     TopHat,
     Beanie,
     Flower,
-    Headset
+    Headset,
+    Beret,
+    Propeller,
+    Pirate,
+    Graduate
 });
 str_enum!(FaceWear {
     #[default]
@@ -115,7 +119,8 @@ str_enum!(NeckWear {
     Collar,
     Bow,
     Scarf,
-    Bandana
+    Bandana,
+    Medal
 });
 str_enum!(CompanionBed {
     None,
@@ -124,6 +129,15 @@ str_enum!(CompanionBed {
     Basket,
     Box
 });
+str_enum!(
+    /// What is thrown for the animal.
+    CompanionToy {
+        #[default]
+        Yarn,
+        Tennis,
+        Mouse
+    }
+);
 str_enum!(CursorShape {
     #[default]
     System,
@@ -136,6 +150,15 @@ str_enum!(CursorShape {
     Pixel,
     Blade
 });
+str_enum!(
+    /// Which monitors have a dock.
+    DockScreens {
+        #[default]
+        Main,
+        All,
+        Chosen
+    }
+);
 str_enum!(DockEdge {
     #[default]
     Bottom,
@@ -524,6 +547,12 @@ pub struct DockSettings {
     /// the dock hides itself.
     pub reserve: bool,
     pub show_running: bool,
+    pub screens: DockScreens,
+    /// For `Chosen`: places in the list of monitors, 0 is the main one. While none of them is
+    /// connected, the main one has the dock.
+    pub monitors: Vec<u32>,
+    /// Each dock lists only the windows on its own monitor.
+    pub own_windows: bool,
 }
 impl Default for DockSettings {
     fn default() -> Self {
@@ -533,6 +562,9 @@ impl Default for DockSettings {
             autohide: false,
             reserve: false,
             show_running: true,
+            screens: DockScreens::Main,
+            monitors: vec![0],
+            own_windows: false,
         }
     }
 }
@@ -553,6 +585,10 @@ pub struct CompanionSettings {
     pub awake: bool,
     /// It puts on a hat on a few days of the year, unless it wears one already.
     pub seasonal: bool,
+    /// Focus, water and habits are counted and bring new things to wear and to play with.
+    pub rewards: bool,
+    pub toy: CompanionToy,
+    pub second: SecondCompanion,
 }
 impl Default for CompanionSettings {
     fn default() -> Self {
@@ -563,6 +599,36 @@ impl Default for CompanionSettings {
             behind: false,
             awake: false,
             seasonal: true,
+            rewards: true,
+            toy: CompanionToy::Yarn,
+            second: SecondCompanion::default(),
+        }
+    }
+}
+
+/// A second animal. It belongs to the user and stays the same with every look.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SecondCompanion {
+    pub enabled: bool,
+    /// It has a monitor of its own. Otherwise it is always with the first one.
+    pub apart: bool,
+    /// Only with `apart`. While that one is not connected it is with the first animal.
+    pub monitor: u32,
+    pub look: Companion,
+}
+impl Default for SecondCompanion {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            apart: false,
+            monitor: 1,
+            look: Companion {
+                skin: "ginger".into(),
+                name: "Mia".into(),
+                size: 0.8,
+                ..Companion::default()
+            },
         }
     }
 }
@@ -847,6 +913,7 @@ pub enum DiscreetStatus {
 pub enum DiscreetReason {
     Manual,
     Call,
+    Game,
 }
 
 /// PNG as data URL with its size.
@@ -862,6 +929,15 @@ pub struct ScreenPicture {
 pub struct ScreenTextSettings {
     /// Language tag such as `de-DE`. Empty takes the languages of Windows.
     pub language: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScreenshotSettings {
+    /// Empty means `Pictures\NobleDesktop`.
+    pub folder: String,
+    /// Dock, island and companion stay on the picture.
+    pub keep_own: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -908,6 +984,8 @@ pub struct GamesSettings {
     /// Agents the dice leave out, and names it does not know yet.
     pub agents_skip: Vec<String>,
     pub agents_extra: Vec<String>,
+    pub profiles: Vec<GameProfile>,
+    pub beside: BesideSettings,
 }
 impl Default for GamesSettings {
     fn default() -> Self {
@@ -923,6 +1001,63 @@ impl Default for GamesSettings {
             crosshairs: vec![],
             agents_skip: vec![],
             agents_extra: vec![],
+            profiles: vec![],
+            beside: BesideSettings::default(),
+        }
+    }
+}
+
+/// What is set while a game runs. Everything off or empty leaves things as they are.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GameProfile {
+    /// Id as in `games::Game`, or `any` for every game without a profile of its own.
+    pub game: String,
+    /// Empty keeps the look.
+    pub look_id: String,
+    /// Not read in the profile `any`, where `GamesSettings::turbo` counts.
+    pub turbo: bool,
+    /// The night light pauses.
+    pub true_colors: bool,
+    pub discreet: bool,
+    pub volumes: Vec<GameVolume>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GameVolume {
+    /// File name such as `discord.exe`, or `system` for the sounds of Windows.
+    pub program: String,
+    /// Percent, 0 to 100.
+    pub volume: u32,
+}
+
+str_enum!(BesideTile {
+    #[default]
+    Clock,
+    Music,
+    Mixer,
+    Messages,
+    Playtime
+});
+
+/// The view for another monitor while a game runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BesideSettings {
+    /// Opens by itself while a game fills a monitor.
+    pub auto: bool,
+    /// Where it opens, 0 is the main monitor.
+    pub monitor: u32,
+    pub tiles: Vec<BesideTile>,
+}
+impl Default for BesideSettings {
+    fn default() -> Self {
+        use BesideTile::*;
+        Self {
+            auto: false,
+            monitor: 1,
+            tiles: vec![Clock, Music, Mixer, Messages, Playtime],
         }
     }
 }
@@ -959,12 +1094,13 @@ pub struct Settings {
     pub downloads: DownloadSettings,
     pub discreet: DiscreetSettings,
     pub screen_text: ScreenTextSettings,
+    pub screenshot: ScreenshotSettings,
     pub calendar: CalendarSettings,
     pub games: GamesSettings,
 }
 
 /// `Ctrl+Alt` is `AltGr`. Letters that write a character on a German keyboard (Q, E, M) stay free.
-pub const HOTKEY_ACTIONS: [(&str, &str); 11] = [
+pub const HOTKEY_ACTIONS: [(&str, &str); 12] = [
     ("palette", "Ctrl+Alt+Space"),
     ("clipboard", "Ctrl+Alt+V"),
     ("shelf", "Ctrl+Alt+S"),
@@ -976,6 +1112,7 @@ pub const HOTKEY_ACTIONS: [(&str, &str); 11] = [
     ("hideAll", "Ctrl+Alt+H"),
     ("discreet", "Ctrl+Alt+G"),
     ("screenText", "Ctrl+Alt+X"),
+    ("screenshot", "Ctrl+Alt+P"),
 ];
 
 impl Default for Settings {
@@ -1051,6 +1188,7 @@ impl Default for Settings {
             downloads: DownloadSettings::default(),
             discreet: DiscreetSettings::default(),
             screen_text: ScreenTextSettings::default(),
+            screenshot: ScreenshotSettings::default(),
             calendar: CalendarSettings::default(),
             games: GamesSettings::default(),
         }
@@ -1120,6 +1258,22 @@ pub struct Habit {
     pub log: BTreeMap<String, u32>,
     pub order: f64,
     pub created_at: i64,
+}
+
+/// A text the user keeps to insert it again. `{ziel}` is replaced when the name is in `fields`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TextSnippet {
+    pub id: String,
+    pub title: String,
+    /// Base64 in the file, so a virus scanner does not take the whole list because of one text.
+    #[serde(rename = "text64", with = "crate::snippets::base64_text")]
+    pub text: String,
+    pub keywords: String,
+    /// Names in lower case without braces. All others stay in the text as they are.
+    pub fields: Vec<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
 str_enum!(Repeat {

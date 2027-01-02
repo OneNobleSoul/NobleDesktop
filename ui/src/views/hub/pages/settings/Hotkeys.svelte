@@ -20,11 +20,12 @@
     board: ['Bilder sammeln und zeichnen', 'Collect pictures and draw'],
     discreet: ['Nimmt NobleDesktop aus Aufnahmen und geteilten Bildschirmen heraus', 'Leaves NobleDesktop out of recordings and shared screens'],
     screenText: ['Rahmen ziehen, Text ist kopiert', 'Drag a frame and the text is copied'],
+    screenshot: ['Rahmen ziehen und das Bild bearbeiten', 'Drag a frame and edit the picture'],
     hideAll: ['Nimmt NobleDesktop vom Bildschirm und bringt Taskleiste und Desktop-Symbole zurück. Nochmal drücken holt es wieder.', 'Takes NobleDesktop off the screen and brings the taskbar and desktop icons back. Press again to restore it.'],
   });
 
   const hint = (id: HotkeyAction) => t(id === 'palette' && enabled('files') ? 'paletteFiles' : id);
-  const actions: HotkeyAction[] = ['palette', 'clipboard', 'shelf', 'mixer', 'focus', 'nextLook', 'hideAll', 'quick', 'board', 'discreet', 'screenText'];
+  const actions: HotkeyAction[] = ['palette', 'clipboard', 'shelf', 'mixer', 'focus', 'nextLook', 'hideAll', 'quick', 'board', 'discreet', 'screenText', 'screenshot'];
   const keys = $derived(app.settings.hotkeys);
   /** Combinations another program holds. */
   let taken = $state.raw<string[]>([]);

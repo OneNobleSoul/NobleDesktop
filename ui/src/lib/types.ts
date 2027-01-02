@@ -16,17 +16,22 @@ export const EFFECTS = [
 ] as const;
 export type EffectKind = (typeof EFFECTS)[number];
 export type CompanionBehavior = 'roam' | 'followMouse' | 'sleep';
-export const HEAD_WEAR = ['none', 'party', 'santa', 'witch', 'crown', 'topHat', 'beanie', 'flower', 'headset'] as const;
+export const HEAD_WEAR = ['none', 'party', 'santa', 'witch', 'crown', 'topHat', 'beanie', 'flower', 'headset', 'beret', 'propeller', 'pirate', 'graduate'] as const;
 export type HeadWear = (typeof HEAD_WEAR)[number];
 export const FACE_WEAR = ['none', 'glasses', 'sunglasses', 'hearts', 'monocle'] as const;
 export type FaceWear = (typeof FACE_WEAR)[number];
-export const NECK_WEAR = ['none', 'collar', 'bow', 'scarf', 'bandana'] as const;
+export const NECK_WEAR = ['none', 'collar', 'bow', 'scarf', 'bandana', 'medal'] as const;
 export type NeckWear = (typeof NECK_WEAR)[number];
 export const BEDS = ['none', 'cushion', 'basket', 'box'] as const;
 export type CompanionBed = (typeof BEDS)[number];
+/** What is thrown for the animal. */
+export const TOYS = ['yarn', 'tennis', 'mouse'] as const;
+export type CompanionToy = (typeof TOYS)[number];
 export const CURSOR_SHAPES = ['system', 'arrow', 'heart', 'star', 'paw', 'dot', 'crosshair', 'pixel', 'blade'] as const;
 export type CursorShape = (typeof CURSOR_SHAPES)[number];
 export type DockEdge = 'bottom' | 'left' | 'right' | 'top';
+/** Which monitors have a dock. */
+export type DockScreens = 'main' | 'all' | 'chosen';
 export type FocusMode = 'pomodoro' | 'sprint' | 'deep';
 export type GuardAction = 'nudge' | 'closeTab' | 'minimize';
 export type NightMode = 'manual' | 'schedule' | 'sun';
@@ -65,9 +70,20 @@ export interface Effects { kind: EffectKind; intensity: number; wind: number; fo
 export interface Companion { skin: string; name: string; behavior: CompanionBehavior; size: number; wear: Wear; bed: CompanionBed }
 /** What the animal wears. The colour of cloth comes from the palette. */
 export interface Wear { head: HeadWear; face: FaceWear; neck: NeckWear }
-/** How the animal gets onto a monitor. The numbers belong to `hand`: the user has carried it there and let go. */
-export interface Arrival { side: 'left' | 'right' | 'hand'; x?: number; y?: number; vx?: number; vy?: number }
-export interface CompanionPlace { monitor: number; arrival: Arrival | null }
+export type Who = 'first' | 'second';
+/** A second animal. It belongs to the user and stays the same with every look. */
+export interface SecondCompanion {
+  enabled: boolean;
+  /** It has a screen of its own. Otherwise it is always with the first one. */
+  apart: boolean;
+  /** Only with `apart`. While that one is not connected it is with the first animal. */
+  monitor: number;
+  look: Companion;
+}
+/** How the animal gets onto a monitor. The numbers belong to `hand`: the user has carried it there and let go. `who` was in the hand. */
+export interface Arrival { side: 'left' | 'right' | 'hand'; x?: number; y?: number; vx?: number; vy?: number; who?: Who }
+/** `second` is only for an animal that lives apart and was just put down. */
+export interface CompanionPlace { monitor: number; arrival: Arrival | null; second?: Arrival | null }
 /** Something the user can do with it. */
 export type CompanionAct = 'ball' | 'putAway' | 'treat' | 'laser' | 'nap';
 export interface Cursor { shape: CursorShape; color: string; size: number }
@@ -111,7 +127,25 @@ export interface AutoLookRule { id: string; lookId: string; from: string; to: st
 /** `target` is a program, or `workspace:<id>`. */
 export interface PinnedApp { id: string; name: string; target: string }
 export interface MessageService { id: string; name: string; url: string; enabled: boolean }
-export type HotkeyAction = 'palette' | 'clipboard' | 'shelf' | 'mixer' | 'focus' | 'nextLook' | 'hideAll' | 'quick' | 'board' | 'discreet' | 'screenText';
+export type HotkeyAction = 'palette' | 'clipboard' | 'shelf' | 'mixer' | 'focus' | 'nextLook' | 'hideAll' | 'quick' | 'board' | 'discreet' | 'screenText' | 'screenshot';
+
+export const BESIDE_TILES = ['clock', 'music', 'mixer', 'messages', 'playtime'] as const;
+export type BesideTile = (typeof BESIDE_TILES)[number];
+/** `program` is a file name such as `discord.exe`, or `system` for the sounds of Windows. The volume is in percent, 0 to 100. */
+export interface GameVolume { program: string; volume: number }
+/** What is set while a game runs. Everything off or empty leaves things as they are. */
+export interface GameProfile {
+  /** Id of a game, or `any` for every game without a profile of its own. */
+  game: string;
+  /** Empty keeps the look. */
+  lookId: string;
+  /** Not read in the profile `any`, where `games.turbo` counts. */
+  turbo: boolean;
+  /** The night light pauses. */
+  trueColors: boolean;
+  discreet: boolean;
+  volumes: GameVolume[];
+}
 
 export interface Settings {
   version: number;
@@ -123,11 +157,24 @@ export interface Settings {
   autoLook: { enabled: boolean; rules: AutoLookRule[] };
   performance: { wallpaperFps: number; renderScale: number; pauseOnFullscreen: boolean; pauseOnBattery: boolean; pauseWhenCovered: boolean };
   /** `reserve` keeps maximized windows off the strip of the dock. Without meaning while the dock hides itself. */
-  dock: { pinned: PinnedApp[]; hideTaskbar: boolean; autohide: boolean; reserve: boolean; showRunning: boolean };
+  dock: {
+    pinned: PinnedApp[]; hideTaskbar: boolean; autohide: boolean; reserve: boolean; showRunning: boolean;
+    screens: DockScreens;
+    /** For `chosen`: places in the monitor list, 0 is the main one. While none of them is connected, the main monitor has the dock. */
+    monitors: number[];
+    /** Each dock lists only the windows on its own monitor. */
+    ownWindows: boolean;
+  };
   /** The icons of Windows. The files stay where they are. */
   desktop: { hideIcons: boolean };
   /** Habits of the companion that stay the same with every look. */
-  companion: { monitor: number; everywhere: boolean; climb: boolean; behind: boolean; awake: boolean; seasonal: boolean };
+  companion: {
+    monitor: number; everywhere: boolean; climb: boolean; behind: boolean; awake: boolean; seasonal: boolean;
+    /** Focus, water and habits are counted and bring new things to wear and to play with. */
+    rewards: boolean;
+    toy: CompanionToy;
+    second: SecondCompanion;
+  };
   clipboard: { maxEntries: number; retentionDays: number; excludedApps: string[]; skipSecrets: boolean; captureImages: boolean };
   focus: { workMin: number; breakMin: number; longBreakMin: number; rounds: number; sprintMin: number; sprintBreakMin: number; deepMin: number; sound: boolean };
   guard: { keywords: string[]; processes: string[]; action: GuardAction; graceSec: number; onlyDuringFocus: boolean };
@@ -148,6 +195,8 @@ export interface Settings {
   discreet: { enabled: boolean; auto: boolean };
   /** Tag such as `de-DE`, or empty for the languages of Windows. */
   screenText: { language: string };
+  /** No folder means `Pictures\NobleDesktop`. */
+  screenshot: { folder: string; /** Dock, island and companion stay on the picture. */ keepOwn: boolean };
   calendar: { remindMin: number };
   games: {
     /** Programs that count as games besides the known ones, such as `game.exe`. */
@@ -164,6 +213,9 @@ export interface Settings {
     crosshairs: Crosshair[];
     /** Agents the dice leave out, and names it does not know yet. */
     agentsSkip: string[]; agentsExtra: string[];
+    profiles: GameProfile[];
+    /** The view for a second screen. `auto` opens it while a game fills a screen. */
+    beside: { auto: boolean; monitor: number; tiles: BesideTile[] };
   };
 }
 
@@ -202,6 +254,8 @@ export interface ClipEntry {
   id: string; kind: ClipKind; text: string; image: string; width: number; height: number;
   sourceApp: string; pinned: boolean; createdAt: number;
 }
+/** As stored. The text is base64, `lib/snippets/store.ts` decodes it. Names in `fields` are replaced, all others stay in the text. */
+export interface StoredSnippet { id: string; title: string; text64: string; keywords: string; fields: string[]; createdAt: number; updatedAt: number }
 
 /** Collections reachable through `items_list`, `items_save` and `items_delete`. */
 export interface Collections {
@@ -211,6 +265,7 @@ export interface Collections {
   reading: ReadingItem;
   shelf: ShelfItem;
   habits: Habit;
+  snippets: StoredSnippet;
 }
 export type CollectionName = keyof Collections;
 
@@ -223,11 +278,13 @@ export interface Env {
   version: string;
   osBuild: number;
   monitors: MonitorInfo[];
+  /** Work areas as Windows and Chromium know them, in physical pixels: without a floating dock taken off. Same order as the monitors. */
+  workAreas: Rect[];
   dataDir: string;
   /** True in the browser preview, where system features are simulated. */
   demo: boolean;
 }
-export interface AppWindow { hwnd: number; title: string; process: string; exe: string; appId: string; minimized: boolean; focused: boolean }
+export interface AppWindow { hwnd: number; title: string; process: string; exe: string; appId: string; minimized: boolean; focused: boolean; /** Index of the monitor it is on. For a minimized window the one it returns to. */ monitor: number }
 export interface StartApp { id: string; name: string; target: string }
 export interface AudioSession { id: string; name: string; process: string; exe: string; volume: number; muted: boolean; active: boolean }
 export interface MicState { available: boolean; device: string; volume: number; muted: boolean }
@@ -370,7 +427,7 @@ export interface UpdateState {
 
 // Backup, mirrored in crates/noble-backup/src/model.rs
 
-export const BACKUP_PARTS = ['settings', 'looks', 'notes', 'lists', 'boards', 'media', 'widgets', 'workspaces'] as const;
+export const BACKUP_PARTS = ['settings', 'looks', 'notes', 'lists', 'snippets', 'boards', 'media', 'widgets', 'workspaces'] as const;
 export type BackupPart = (typeof BACKUP_PARTS)[number];
 /** `add` keeps what is here and newer, `replace` takes the parts from the file as they are. */
 export type BackupMode = 'add' | 'replace';
@@ -404,11 +461,11 @@ export interface BackupProgress { stage: 'collect' | 'write' | 'check' | 'unpack
 
 /** `partly`: Windows refuses a window, so it stays hidden. */
 export type DiscreetStatus = 'off' | 'on' | 'partly' | 'unsupported';
-export type DiscreetReason = 'manual' | 'call';
+export type DiscreetReason = 'manual' | 'call' | 'game';
 export interface DiscreetState {
   status: DiscreetStatus;
   reason: DiscreetReason | null;
-  /** Program of the call, or empty. */
+  /** Program of the call, name of the game, or empty. */
   app: string;
   /** Labels of the windows that stay hidden. */
   hidden: string[];
@@ -429,6 +486,22 @@ export interface ScreenTextResult {
   secret: boolean;
   at: number;
 }
+
+// Screenshots
+
+/** Picture of an editor window. `url` only works in that window. */
+export interface ShotInfo { url: string; width: number; height: number; /** Scale of its monitor. */ scale: number }
+
+// Text snippets
+
+/** `secret`: marked as private, or it looks like a password. */
+export interface ClipText { text: string; secret: boolean }
+/** `ask` lets the backend come back with a question first, when a terminal would run the text at once. */
+export type SnippetHow = 'ask' | 'always' | 'copy';
+/** `app` is the process such as `cmd.exe`, only for `ask`. */
+export interface SnippetPasted { outcome: 'pasted' | 'copied' | 'ask'; app: string }
+/** `known` were there already. */
+export interface SnippetsImported { added: number; known: number }
 
 // Calendar, mirrored in crates/noble-core/src/calendar.rs
 
@@ -492,11 +565,21 @@ export interface RunningGame extends Game { /** Unix milliseconds. */ since: num
 export interface PlayedDay { /** `YYYY-MM-DD` */ date: string; /** The longest first. */ games: (Game & { seconds: number })[] }
 export interface GamesState {
   running: RunningGame | null;
+  /** Key of the profile in force. */
+  profile: string | null;
   /** Recognized without any setting. */
   known: Game[];
   /** Days with games from the last 90, the oldest first. */
   days: PlayedDay[];
 }
+
+/** The view for a second screen. `monitor` is where it is open. */
+export interface BesideState { monitor: number | null; byHand: boolean }
+
+// Rewards, mirrored in crates/noble-core/src/rewards.rs
+
+/** `gained` and `fresh` are only filled in the event: what just came in, and the ids it has unlocked. */
+export interface RewardsState { total: number; unlocks: { id: string; at: number }[]; gained: number; fresh: string[] }
 
 // Workspaces, mirrored in crates/noble-core/src/workspaces.rs
 

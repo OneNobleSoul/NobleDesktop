@@ -24,13 +24,14 @@ use super::{blocking, only_hub};
 use crate::error::{AppError, Result};
 use crate::log::log;
 use crate::state::{lock, now_ms, now_wall, AppState};
-use crate::{app, calendar, services, tray, windows};
+use crate::{app, calendar, games, services, tray, windows};
 
-const ALL_BUT_MEDIA: [BackupPart; 7] = [
+const ALL_BUT_MEDIA: [BackupPart; 8] = [
     BackupPart::Settings,
     BackupPart::Looks,
     BackupPart::Notes,
     BackupPart::Lists,
+    BackupPart::Snippets,
     BackupPart::Boards,
     BackupPart::Widgets,
     BackupPart::Workspaces,
@@ -202,15 +203,18 @@ fn source(app: &AppHandle) -> Source {
     }
     let state = app.state::<AppState>();
     let looks = lock(&state.looks).list();
+    let rewards = lock(&state.rewards).clone();
     Source {
         version: env!("CARGO_PKG_VERSION"),
-        settings: state.settings(),
+        settings: games::profile::own_settings(app),
         looks: looks.into_iter().filter(|look| !look.builtin).collect(),
         notes: copy(&state.items.notes),
         tasks: copy(&state.items.tasks),
         habits: copy(&state.items.habits),
         reminders: copy(&state.items.reminders),
         reading: copy(&state.items.reading),
+        rewards,
+        snippets: copy(&state.items.snippets),
         workspaces: copy(&state.workspaces),
         calendars: calendar::list(app).len() as u32,
         data: state.paths.data.clone(),

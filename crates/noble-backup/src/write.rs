@@ -58,13 +58,19 @@ pub fn parts(source: &Source) -> Vec<BackupPartInfo> {
     let (widget_count, widget_bytes) = named("widgets/", &widgets, |entry| matches!(entry, Entry::Widget(_)));
     let (_, data_bytes) = named("widgets/", &widgets, |entry| matches!(entry, Entry::WidgetData(_)));
     let media: Vec<u64> = references(source).iter().filter_map(|path| size_of_media(path)).collect();
-    let lists = source.tasks.len() + source.habits.len() + source.reminders.len() + source.reading.len();
-    let list_bytes = json_size(&source.tasks) + json_size(&source.habits) + json_size(&source.reminders) + json_size(&source.reading);
+    let mut lists = source.tasks.len() + source.habits.len() + source.reminders.len() + source.reading.len();
+    let mut list_bytes = json_size(&source.tasks) + json_size(&source.habits) + json_size(&source.reminders) + json_size(&source.reading);
+    // Without a list of their own these would be lost.
+    if source.rewards.total > 0 {
+        lists += 1;
+        list_bytes += json_size(&source.rewards);
+    }
     let all = [
         (BackupPart::Settings, 1, json_size(&source.settings)),
         (BackupPart::Looks, source.looks.len(), json_size(&source.looks)),
         (BackupPart::Notes, source.notes.len(), json_size(&source.notes)),
         (BackupPart::Lists, lists, list_bytes),
+        (BackupPart::Snippets, source.snippets.len(), json_size(&source.snippets)),
         // Pictures can wait for the first board.
         (
             BackupPart::Boards,
@@ -149,6 +155,10 @@ pub fn write(file: File, source: &Source, here: &Here, parts: &[BackupPart], job
         files.push((Entry::Habits, list(&source.habits)?));
         files.push((Entry::Reminders, list(&source.reminders)?));
         files.push((Entry::Reading, list(&source.reading)?));
+        files.push((Entry::Rewards, json(&source.rewards)?));
+    }
+    if chosen(BackupPart::Snippets) {
+        files.push((Entry::Snippets, list(&source.snippets)?));
     }
     if chosen(BackupPart::Workspaces) {
         let mut all = source.workspaces.clone();
@@ -617,7 +627,9 @@ mod tests {
                 "notes",
                 "reading",
                 "reminders",
+                "rewards",
                 "settings",
+                "snippets",
                 "tasks",
                 "widgets",
                 "workspaces"
@@ -669,13 +681,15 @@ mod tests {
         let pc = full();
         let found = parts(&source(pc.path()));
         let counts: Vec<(BackupPart, u32)> = found.iter().map(|part| (part.id, part.items)).collect();
-        assert_eq!(counts, ALL.into_iter().zip([1, 1, 2, 5, 1, 2, 1, 1]).collect::<Vec<_>>());
+        assert_eq!(counts, ALL.into_iter().zip([1, 1, 2, 6, 2, 1, 2, 1, 1]).collect::<Vec<_>>());
         assert!(found.iter().all(|part| part.bytes > 0));
         let media = found.iter().find(|part| part.id == BackupPart::Media).unwrap();
         assert_eq!(media.bytes, 9);
         let empty = tempfile::tempdir().unwrap();
-        let ids: Vec<BackupPart> = parts(&source(empty.path())).iter().map(|part| part.id).collect();
-        assert_eq!(ids, [BackupPart::Settings]);
+        let ids = |data: &Path| parts(&source(data)).iter().map(|part| part.id).collect::<Vec<_>>();
+        assert_eq!(ids(empty.path()), [BackupPart::Settings]);
+        fs::write(empty.path().join("rewards.json"), r#"{ "total": 1 }"#).unwrap();
+        assert_eq!(ids(empty.path()), [BackupPart::Settings, BackupPart::Lists]);
     }
 
     #[test]

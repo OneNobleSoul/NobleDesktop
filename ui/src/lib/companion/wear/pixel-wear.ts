@@ -17,6 +17,10 @@ const HATS: Partial<Record<HeadWear, Picture>> = {
   beanie: ['...www...', '...www...', '..aabaa..', '.abaabaa.', '.abaabaa.', 'bbbbbbbbb'],
   headset: ['...bbbbbbbbb...', '.bb.........bb.', '.b...........b.', '.b...........b.', 'aa...........aa', 'aw...........wa', 'aa...........aa', 'aa...........aa'],
   flower: ['aa.aa......', 'aabaa......', '.bgb.......', 'aabaal.....', 'aa.aall....', '...........'],
+  beret: ['.....b....', '..aaaaaa..', '.aaaaaaaa.', 'aaaaaaaaaa', '.bbbbbbb..'],
+  propeller: ['ggg.rrr', '...k...', '..raa..', '.rraaa.', '.rraaa.', 'kkkkkkk'],
+  pirate: ['....kkk....', '..kkkkkkk..', '.kkkwkwkkk.', 'kkkkwwwkkkk', 'ggg.....ggg'],
+  graduate: ['...nnn...', '.nnnnnnn.', 'nnnngnnnn', '..kkkkk.g', '..kkkkk.g'],
 };
 
 function stamp(picture: Picture, col: number, row: number, put: Put): void {
@@ -63,6 +67,7 @@ export function pixelGlasses(kind: FaceWear, eyes: readonly (readonly [number, n
 
 const BOW: Picture = ['aa...aa', 'aaabaaa', 'aaabaaa', 'bb...bb'];
 const BELL: Picture = ['gw', 'gg'];
+const MEDAL: Picture = ['.a.', 'ggg', 'gwg', 'ggg'];
 const ENDS: Picture = ['aaa', 'aaa', 'www', 'bbb'];
 /** Curled up, the neck only shows behind the cheek. In the space of the head. */
 const NAPE = [[-31, -27], [-37, -23], [-41, -17], [-44, -11], [-45, -5], [-45, 1], [-44, 7], [-41, 13]] as const;
@@ -94,6 +99,7 @@ export function pixelNeck(kind: NeckWear, throat: number, cell: (x: number, y: n
   }
   const [col, row] = cell(throat, sag(throat));
   if (kind === 'collar') stamp(BELL, col - 1, row + 1, hung);
+  else if (kind === 'medal') stamp(MEDAL, col - 1, row + 1, hung);
   else if (kind === 'bow') stamp(BOW, col - 3, row, hung);
   else if (kind === 'scarf') stamp(ENDS, col - 1, row + 2, hung);
 }

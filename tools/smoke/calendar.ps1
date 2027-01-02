@@ -1,19 +1,11 @@
 # Calendar: a local file with an appointment, week, island and reminder.
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Security.Cryptography.ProtectedData
+Add-Type -AssemblyName System.Security.Cryptography.ProtectedData
 $log = "$data\nobledesktop.log"
 $file = "$env:TEMP\Rauchkalender.ics"
 $id = '00c0ffee00c0ffee'
 $content = "$data\calendar-$id.bin"
 $lines = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
 
-function WaitFor([int] $seconds, [scriptblock] $block) {
-  $end = (Get-Date).AddSeconds($seconds)
-  do {
-    $found = & $block
-    if ($found) { return $found }
-    Start-Sleep 1
-  } while ((Get-Date) -lt $end)
-}
 # As a server writes it: folded lines, a zone with the name of Windows and a link in the text.
 function WriteFile([string] $title) {
   # Within the time of the reminder, so it is announced at once.
@@ -33,20 +25,6 @@ function WriteFile([string] $title) {
   [IO.File]::WriteAllText($file, $text)
 }
 
-$automation = [System.Windows.Automation.AutomationElement]
-function Windows { $automation::RootElement.FindAll('Children', [System.Windows.Automation.PropertyCondition]::new($automation::ProcessIdProperty, (App).Id)) }
-# The names of everything in our windows or in one of them, as a screen reader gets them.
-function Names($windows = (Windows)) {
-  $cache = [System.Windows.Automation.CacheRequest]::new()
-  $cache.Add($automation::NameProperty)
-  $active = $cache.Activate()
-  try {
-    foreach ($window in $windows) {
-      $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Cached.Name }
-    }
-  }
-  finally { $active.Dispose() }
-}
 # The widgets on the desktop show appointments too, so the page is only looked for in the window of the hub.
 $hub = $null
 function PageShows([string] $text, [int] $seconds = 30) { [bool](WaitFor $seconds { @(Names $hub) -like "*$text*" }) }

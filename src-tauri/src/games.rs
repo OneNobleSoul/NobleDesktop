@@ -1,6 +1,9 @@
 //! Notices that a game runs, counts how long, and reminds of a break. It only reads the list of running
 //! programs, never anything of the game itself.
 
+pub mod profile;
+pub mod volumes;
+
 use std::time::{Duration, Instant};
 
 use noble_core::games::{self, BreakTimer, Game, PlayedDay, Playtime};
@@ -33,6 +36,8 @@ pub struct Running {
 #[derive(Debug, Clone, Serialize)]
 pub struct GamesState {
     pub running: Option<Running>,
+    /// Key of the profile in force.
+    pub profile: Option<String>,
     /// What is recognized without any setting.
     pub known: Vec<Game>,
     /// The last 90 days with games, the oldest first.
@@ -53,10 +58,17 @@ fn first_day() -> String {
 }
 
 pub fn state(app: &AppHandle) -> GamesState {
+    let state = app.state::<AppState>();
+    let (running, profile) = {
+        let runtime = lock(&state.runtime);
+        (runtime.game.clone(), runtime.profile.as_ref().map(|profile| profile.game.clone()))
+    };
+    let days = lock(&state.playtime).since(&first_day());
     GamesState {
-        running: running(app),
+        running,
+        profile,
         known: games::known(),
-        days: lock(&app.state::<AppState>().playtime).since(&first_day()),
+        days,
     }
 }
 

@@ -17,13 +17,22 @@
   const SPIKES = 'M-15.5 5Q0 11 15.5 5L18 -9 12 -1.5 9.5 -12.5 4.8 -0.5 0 -14.5 -4.8 -0.5 -9.5 -12.5 -12 -1.5 -18 -9Z';
   const PETAL = 'M0 -1.5C-5 -4 -5.6 -10 -2.4 -11.6Q0 -12.4 2.4 -11.6C5.6 -10 5 -4 0 -1.5Z';
   const LEAVES = 'M-1 3C-9 2 -14 6 -15.5 11C-9 12.5 -3 10 -1 3ZM3 -2C8 -8 14 -8.5 18 -6.5C15 -0.5 9 2 3 -2Z';
-  const TONES: Partial<Record<HeadWear, Tones>> = { santa: RED, witch: NIGHT, crown: GOLD, topHat: INK };
+  const BERET = 'M-24 4C-27 -6 -18 -16 0 -17C16 -18 29 -11 27 -1C26 5 16 6 0 7C-10 7.5 -20 8 -24 4Z';
+  const CAP = 'M-19 6C-20 -8 -12 -15 0 -15S20 -8 19 6Q0 12 -19 6Z';
+  const BLADE = 'M0 0C-6 -5 -15 -5 -17 -1.5C-15 2 -6 2 0 0Z';
+  const TRICORN = 'M-30 2C-27 -10 -14 -12 -9 -20Q0 -26 9 -20C14 -12 27 -10 30 2C18 -3 9 5 0 5S-18 -3 -30 2Z';
+  const TONES: Partial<Record<HeadWear, Tones>> = { santa: RED, witch: NIGHT, crown: GOLD, topHat: INK, pirate: INK, graduate: INK };
 
   const tones = $derived(TONES[kind] ?? CLOTH);
   const main = $derived(`url(#${id}-hat)`);
   /** Details on the front move with the face. */
   const slide = $derived(Math.round(f.turn * 50) / 10);
   const tip = (x: number, y: number) => swung(x, y, -9, -18, f.flop);
+  /** The propeller turns with the head, seen from the side. Never so narrow that it is gone. */
+  const spin = $derived.by(() => {
+    const width = Math.round(Math.cos((f.flop * 4 * Math.PI) / 180) * 100) / 100;
+    return Math.abs(width) < 0.2 ? 0.2 : width;
+  });
   const sack = $derived(`M-20 6C-20 -2 -18 -8 -14.5 -11.5C-17 -15 ${tip(-20, -15)} ${tip(-23, -9.5)}L${tip(-31, -13)}C${tip(-24, -31)} -5 -35 8 -26.5C17 -20 20 -7 20 6Q0 13 -20 6Z`);
 </script>
 
@@ -100,6 +109,40 @@
         <g fill="none" stroke={CLOTH.top} stroke-width="1.6" stroke-linecap="round" opacity=".7">{#each [0, 1, 2, 3, 4] as i (i)}<path d="M0 -5.5V-9" transform="rotate({i * 72})" />{/each}</g>
         <circle r="3.6" fill={GOLD.base} /><circle cx="-0.7" cy="-0.9" r="1.9" fill={GOLD.top} />
       </g>
+    {:else if kind === 'beret'}
+      <path d="M3 -17Q4 -22 7 -23" fill="none" stroke={glow ?? CLOTH.line} stroke-width="5.4" stroke-opacity={glow ? 1 : 0.7} stroke-linecap="round" />
+      <path d="M3 -16Q4 -22 7 -23" fill="none" stroke={CLOTH.base} stroke-width="3" stroke-linecap="round" />
+      <path d={BERET} fill={main} {...edge(CLOTH, glow)} />
+      <path d="M-15 -8Q-7 -14 3 -14" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity=".22" />
+      <path d="M-22 4Q0 11 24 2" fill="none" stroke={CLOTH.low} stroke-width="4" stroke-linecap="round" />
+    {:else if kind === 'propeller'}
+      <path d={CAP} fill={main} {...edge(CLOTH, glow)} />
+      <clipPath id="{id}-cap"><path d={CAP} /></clipPath>
+      <g clip-path="url(#{id}-cap)" fill={RED.base}>
+        <path d="M0 -15.5C-4 -9 -5.5 0 -5 12H5C5.5 0 4 -9 0 -15.5Z" />
+        <path d="M0 -15.5C-11 -12 -16 -3 -16 9H-22V-16ZM0 -15.5C11 -12 16 -3 16 9H22V-16Z" />
+      </g>
+      <path d="M-19 5Q0 13 19 5Q16 14 0 15Q-16 14 -19 5Z" fill={CLOTH.low} {...edge(CLOTH, glow)} />
+      <path d="M0 -14V-19" stroke={glow ?? GOLD.line} stroke-width="3" stroke-linecap="round" />
+      <g transform="translate(0 -19) scale({spin} 1)">
+        <path d={BLADE} fill={GOLD.base} {...edge(GOLD, glow)} /><path d={BLADE} fill={RED.base} {...edge(RED, glow)} transform="scale(-1 1)" />
+      </g>
+      <circle cy="-19.4" r="2.1" fill={GOLD.top} stroke={GOLD.line} stroke-width=".8" />
+    {:else if kind === 'pirate'}
+      <path d={TRICORN} fill={main} {...edge(INK, glow)} />
+      <path d="M-29 1C-18 -3 -9 4 0 4S18 -3 29 1" fill="none" stroke={GOLD.base} stroke-width="2.2" stroke-linecap="round" />
+      <path d="M-11 -14Q0 -21 8 -18" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".16" />
+      <g fill={TRIM.base} transform="translate({slide} -8)">
+        <ellipse cy="1.6" rx="4" ry="3.3" />
+        {#each [[-5, -1.6], [-1.9, -4.6], [1.9, -4.6], [5, -1.6]] as [x, y] (x)}<circle cx={x} cy={y} r="1.6" />{/each}
+      </g>
+    {:else if kind === 'graduate'}
+      <path d="M-15 3C-15 -4 -14 -8 -13 -10H13C14 -8 15 -4 15 3Q0 9 -15 3Z" fill={INK.low} {...edge(INK, glow)} />
+      <path d="M0 -21L30 -12L0 -3L-30 -12Z" fill={main} {...edge(INK, glow)} />
+      <path d="M-26 -12L0 -19.6L10 -16.6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity=".22" />
+      <path d="M0 -12L20 -9L{swung(21, 3, 20, -9, f.flop)}" fill="none" stroke={GOLD.low} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M{swung(21, 2, 20, -9, f.flop)}L{swung(18.4, 9.5, 20, -9, f.flop)}L{swung(23.8, 9.5, 20, -9, f.flop)}Z" fill={GOLD.base} {...edge(GOLD, glow)} stroke-width="1.6" />
+      <circle cy="-12" r="1.8" fill={GOLD.top} />
     {/if}
   {/if}
 </g>

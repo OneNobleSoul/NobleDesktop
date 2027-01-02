@@ -12,7 +12,7 @@ use crate::log::log;
 use crate::restore::{self, Change};
 use crate::state::{lock, AppState};
 use crate::windows::{self, enabled};
-use crate::{hotkeys, messages, services, tray, worker};
+use crate::{companion, hotkeys, messages, services, tray, worker};
 
 /// Changes the settings, saves them, tells every window and applies the difference.
 pub fn update(app: &AppHandle, change: impl FnOnce(&mut SettingsStore) -> noble_core::Result<()>) -> Result<Settings> {
@@ -42,7 +42,11 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut SettingsStore) -> noble_
 pub fn apply(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
     let changed = |differs: &dyn Fn(&Settings) -> bool| old.is_none_or(differs);
 
-    if changed(&|o| o.modules != new.modules || o.companion != new.companion) {
+    if changed(&|o| {
+        o.modules != new.modules
+            || companion::placement(o) != companion::placement(new)
+            || (o.dock.screens, &o.dock.monitors) != (new.dock.screens, &new.dock.monitors)
+    }) {
         windows::reconcile(app);
     }
     if changed(&|o| o.modules != new.modules || o.messages != new.messages) {
@@ -79,17 +83,19 @@ pub fn apply(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
     if changed(&|o| o.language != new.language || o.active_look != new.active_look || o.modules != new.modules) {
         tray::rebuild(app);
     }
-    if changed(&|o| {
-        o.night_light != new.night_light
-            || o.modules.get(&ModuleId::NightLight) != new.modules.get(&ModuleId::NightLight)
-            || o.weather != new.weather
-    }) {
+    let is_other_light =
+        |o: &Settings| o.night_light != new.night_light || o.modules.get(&ModuleId::NightLight) != new.modules.get(&ModuleId::NightLight);
+    if old.is_some_and(is_other_light) {
+        // What the user sets now counts more than the colours for a game.
+        lock(&app.state::<AppState>().runtime).true_colors = false;
+    }
+    if changed(&|o| is_other_light(o) || o.weather != new.weather) {
         worker::queue(app, services::apply_night_light);
     }
     if changed(&|o| o.discreet != new.discreet) {
         worker::queue(app, crate::discreet::refresh);
     }
-    if changed(&|o| o.dock != new.dock || o.appearance.dock != new.appearance.dock) {
+    if changed(&|o| o.modules != new.modules || o.dock != new.dock || o.appearance.dock != new.appearance.dock) {
         crate::dock::layout(app);
     }
 }
@@ -116,7 +122,7 @@ fn report(what: &str, result: Result<()>) {
 /// Pointer that is active at the moment, to skip steps while a colour is being dragged.
 static APPLIED_CURSOR: Mutex<Option<Cursor>> = Mutex::new(None);
 
-fn apply_cursor(app: &AppHandle) {
+pub fn apply_cursor(app: &AppHandle) {
     let state = app.state::<AppState>();
     let cursor = wanted_cursor(&state.settings());
     if lock(&APPLIED_CURSOR).as_ref() == Some(&cursor) {

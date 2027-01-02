@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use super::{blocking, data_url};
 use crate::companion::{self, Act, Arrival, Place, Spot};
 use crate::error::Result;
+use crate::rewards::{self, RewardsState};
 use crate::state::{lock, AppState, HitRect};
 use crate::{actions, dock, island, tray, windows};
 
@@ -122,6 +123,12 @@ pub async fn companion_nap(window: WebviewWindow, on: bool) -> Result<()> {
 pub async fn companion_front(window: WebviewWindow, on: bool) -> Result<()> {
     windows::raise_den(window.app_handle(), window.label(), on);
     Ok(())
+}
+
+/// What focus, water and habits have brought so far.
+#[tauri::command]
+pub async fn rewards_state(app: AppHandle) -> Result<RewardsState> {
+    Ok(rewards::state(&app))
 }
 
 /// Something wants to be typed into. Clicks alone do not give the focus to desk and island.

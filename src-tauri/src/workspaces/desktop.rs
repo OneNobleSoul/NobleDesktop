@@ -148,6 +148,7 @@ mod tests {
             app_id: app_id.into(),
             minimized: false,
             focused: false,
+            monitor: 0,
         }
     }
 

@@ -24,6 +24,7 @@
   import AppPicker from './AppPicker.svelte';
   import EdgePicker from './EdgePicker.svelte';
   import { maximizedOf, maximizedPatch, type Maximized } from './maximized';
+  import Screens from './Screens.svelte';
 
   const t = translator({
     title: ['Dock', 'Dock'],
@@ -72,6 +73,7 @@
 <StylePage title={t('title')} lead={t('lead')} module="dock">
   <Section title={t('place')} id="place">
     <div>
+      <Screens />
       <Field label={t('edge')}><EdgePicker label={t('edge')} value={style.edge} onchange={(edge) => setStyle({ edge })} /></Field>
       <Field label={t('size')}><Range label={t('size')} value={style.iconSize} min={28} max={80} step={2} format={pixels} oninput={(iconSize) => setStyle({ iconSize })} /></Field>
       <Field label={t('magnify')}><Toggle checked={style.magnify} label={t('magnify')} onchange={(magnify) => setStyle({ magnify })} /></Field>

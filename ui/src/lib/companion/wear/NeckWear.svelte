@@ -2,7 +2,7 @@
   // Neck pieces, see anchors.ts for their space. The head is drawn over them.
   import type { NeckWear } from '../../types';
   import type { Frame } from '../rig/frame';
-  import { CLOTH, edge, GOLD, TRIM } from './cloth';
+  import { CLOTH, edge, GOLD, RED, TRIM } from './cloth';
   import { swung } from './shapes';
 
   interface Props { kind: NeckWear; f: Frame; id: string; glow?: string }
@@ -78,6 +78,15 @@
         <path d="M-4 -1Q-9 -4.5 -13 -4M-4 1Q-9 3.5 -12 3.5M4 -1Q9 -4.5 13 -4M4 1Q9 3.5 12 3.5" fill="none" stroke={CLOTH.far} stroke-width="1.3" stroke-linecap="round" opacity=".6" />
         <rect x="-3.8" y="-4.4" width="7.6" height="8.8" rx="3" fill={CLOTH.base} {...edge(CLOTH, glow)} />
         <path d="M-1.6 -2.6H1.6" stroke={CLOTH.top} stroke-width="1.5" stroke-linecap="round" />
+      </g>
+    {:else if kind === 'medal'}
+      {@render strap()}
+      <g transform="translate({f.throat} {sag + 1}) rotate({f.swing})">
+        <path d="M-9 -2L0 9L9 -2L4.4 -2.6L0 2.6L-4.4 -2.6Z" fill={RED.base} {...edge(RED, glow)} />
+        <circle cy="14" r="7" fill={GOLD.base} {...edge(GOLD, glow)} />
+        <circle cy="14" r="5.5" fill="none" stroke={GOLD.low} stroke-width="1" />
+        <path d="M0 9.6L1.3 12.6 4.5 12.9 2.1 15 2.8 18.2 0 16.5 -2.8 18.2 -2.1 15 -4.5 12.9 -1.3 12.6Z" fill={GOLD.top} />
+        <circle cx="-3.4" cy="10.4" r="1.1" fill="#fff" opacity=".8" />
       </g>
     {:else if kind === 'bandana'}
       <path d="M-20.5 -5Q0 7 20.5 -5C21 -1 19 3 16 6L{tip}L-16 6C-19 3 -21 0 -20.5 -5Z" fill={main} {...edge(CLOTH, glow)} />

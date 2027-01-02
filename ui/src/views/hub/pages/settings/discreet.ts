@@ -10,6 +10,8 @@ const NAMES: Record<string, LocalText> = {
   desk: 'Widgets',
   den: { de: 'Begleiter', en: 'Companion' },
   overlay: { de: 'Begleiter und Effekte', en: 'Companion and effects' },
+  beside: { de: 'Zweiter Bildschirm', en: 'Second screen' },
+  shot: { de: 'Bildschirmfoto', en: 'Screenshot' },
   recorder: { de: 'Bildschirmaufnahme', en: 'Screen recording' },
   message: { de: 'Nachrichten', en: 'Messages' },
   web: { de: 'Webseiten', en: 'Websites' },

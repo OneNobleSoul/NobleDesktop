@@ -5,7 +5,7 @@ use noble_core::boards::{BoardDoc, BoardInfo, BoardStore};
 use noble_core::guests::{GuestStore, Package};
 use noble_core::looks::LookStore;
 use noble_core::model::{Look, Settings};
-use noble_core::store::{write_json, Collection, SettingsStore};
+use noble_core::store::{read_json, write_json, Collection, SettingsStore};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -15,11 +15,12 @@ use std::sync::atomic::AtomicBool;
 use tempfile::TempDir;
 use time::macros::datetime;
 
-pub const ALL: [BackupPart; 8] = [
+pub const ALL: [BackupPart; 9] = [
     BackupPart::Settings,
     BackupPart::Looks,
     BackupPart::Notes,
     BackupPart::Lists,
+    BackupPart::Snippets,
     BackupPart::Boards,
     BackupPart::Media,
     BackupPart::Widgets,
@@ -71,6 +72,8 @@ pub fn source(data: &Path) -> Source {
         habits: Collection::open(data, "habits").unwrap().list().to_vec(),
         reminders: Collection::open(data, "reminders").unwrap().list().to_vec(),
         reading: Collection::open(data, "reading").unwrap().list().to_vec(),
+        rewards: read_json(&data.join("rewards.json")).unwrap().unwrap_or_default(),
+        snippets: Collection::open(data, "snippets").unwrap().list().to_vec(),
         workspaces: Collection::open(data, "workspaces").unwrap().list().to_vec(),
         calendars: 2,
         data: data.into(),
@@ -147,6 +150,17 @@ pub fn full() -> TempDir {
     list(
         "reading.json",
         json!([{ "id": "l1", "title": "Artikel", "url": "https://example.org/a" }]),
+    );
+    list(
+        "rewards.json",
+        json!({ "total": 7, "days": { "2026-12-31": { "focusMin": 50, "habits": ["h1", "water"] } } }),
+    );
+    list(
+        "snippets.json",
+        json!([
+            { "id": "s1", "title": "Gruß", "text64": "SGFsbG8ge25hbWV9", "keywords": "mail", "fields": ["name"], "createdAt": 1000, "updatedAt": 5000 },
+            { "id": "s2", "title": "Ende", "text64": "VHNjaMO8w58=", "createdAt": 1000, "updatedAt": 6000 },
+        ]),
     );
     list(
         "workspaces.json",

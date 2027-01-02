@@ -164,6 +164,39 @@ pub fn guard(window: &WebviewWindow) -> Result<()> {
     }
 }
 
+/// Windows that are missing in captures until this is dropped.
+pub struct LeftOut(Vec<WebviewWindow>);
+
+impl Drop for LeftOut {
+    fn drop(&mut self) {
+        for window in &self.0 {
+            // The mode may have begun or ended meanwhile.
+            let _ = guard(window);
+        }
+    }
+}
+
+/// Leaves the visible windows with these labels out of a picture of the screen, without the whole mode.
+/// Does nothing where Windows cannot do that. Nobody may hold a lock here, the windows are asked.
+pub fn leave_out(app: &AppHandle, which: impl Fn(&str) -> bool) -> LeftOut {
+    let mut left = LeftOut(Vec::new());
+    if !screen::can_hide_from_capture() {
+        return left;
+    }
+    for (label, window) in app.webview_windows() {
+        let hwnd = handle(&window);
+        if which(&label) && desktop::is_visible(hwnd) && !screen::is_hidden_from_capture(hwnd) {
+            // One that refuses is on the picture, where the user sees it before selecting an area.
+            let _ = screen::hide_from_capture(hwnd, true);
+            left.0.push(window);
+        }
+    }
+    if !left.0.is_empty() {
+        screen::wait_for_screen();
+    }
+    left
+}
+
 /// Remembers whether Windows would still show this window.
 fn note(window: &WebviewWindow, is_refused: bool) {
     let state = window.state::<AppState>();
@@ -331,7 +364,7 @@ fn bring_back(app: &AppHandle, labels: &BTreeSet<String>) {
     }
     windows::reconcile(app);
     // The layers come with `reconcile`, and a panel only opens when the user wants it.
-    let comes_back = |label: &str| [HUB, RECORDER].contains(&label) || is_remote_window(label);
+    let comes_back = |label: &str| [HUB, RECORDER].contains(&label) || windows::is_shot(label) || is_remote_window(label);
     for label in labels.iter().filter(|label| comes_back(label)) {
         if let Some(window) = app.get_webview_window(label) {
             if let Err(error) = windows::set_visible(&window, true) {
