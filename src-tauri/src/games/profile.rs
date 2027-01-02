@@ -49,6 +49,10 @@ pub fn begin(app: &AppHandle, profile: &GameProfile, name: &str) {
 pub fn follow(app: &AppHandle) {
     let state = app.state::<AppState>();
     let profile = lock(&state.runtime).profile.clone();
+    if !LEFT.load(Ordering::Relaxed) && profile.as_ref().is_none_or(|profile| profile.look_id.is_empty()) {
+        // Only does something when the settings could not be saved at the end of a game, which is in the log.
+        let _ = give_back_look(app);
+    }
     let wanted = profile.map(|profile| profile.volumes).unwrap_or_default();
     if wanted.is_empty() || LEFT.load(Ordering::Relaxed) {
         return volumes::settle(&state.journal);
@@ -146,7 +150,10 @@ pub fn settle(app: &AppHandle, was_imported: bool) {
             let result = put_back(&state, &mut lock(&state.settings), &kept);
             match result {
                 Ok(()) => log!("the look from before a game is back"),
-                Err(error) => log!("look from before a game: {error}"),
+                Err(error) => {
+                    log!("look from before a game: {error}");
+                    *lock(&KEPT) = Some(kept);
+                }
             }
         }
         // Also takes away a damaged file.

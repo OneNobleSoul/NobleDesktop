@@ -8,7 +8,8 @@ $linesBefore = (LogLines).Count
 $oldFiles = @(Get-ChildItem $pictures -File -ErrorAction SilentlyContinue).FullName
 function NewFiles { @(Get-ChildItem $pictures -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notin $oldFiles }) }
 
-function History { if (Test-Path "$data\clipboard.bin") { HistoryText } }
+# The name History belongs to an alias of PowerShell, which would win.
+function ClipHistory { if (Test-Path "$data\clipboard.bin") { HistoryText } }
 
 # A part of our windows by its name in one of both languages.
 function Part([string[]] $names, [int] $seconds = 15) {
@@ -34,6 +35,12 @@ function DrawOn($image, [int] $x, [int] $y, [int] $toX, [int] $toY) {
   $box = (Stage).Current.BoundingRectangle
   $left = [int]($box.X + ($box.Width - $image.Width) / 2); $top = [int]($box.Y + ($box.Height - $image.Height) / 2)
   [Seen]::Drag($left + $x, $top + $y, $left + $toX, $top + $toY)
+  Start-Sleep 1
+}
+# Ctrl+S, until there is a file with another hash than this one.
+function Save([string] $hash) {
+  Keys '^s' 0
+  $null = WaitFor 15 { NewFiles | Where-Object { (Get-FileHash $_.FullName -ErrorAction SilentlyContinue).Hash -ne $hash } }
   Start-Sleep 1
 }
 # The file stays free, so it can be replaced.
@@ -71,7 +78,7 @@ $null = Run '--screenshot' 3
 Keys 'a' 5
 Check 'A takes the whole screen' ($null -ne (Stage))
 Shot 'shot-whole'
-Keys '^s' 4
+Save
 $files = NewFiles
 Check 'the picture is saved' ($files.Count -eq 1)
 if ($files.Count) {
@@ -100,15 +107,19 @@ Check 'the selected area opens' ($null -ne $stage)
 if (-not $stage) { Shot 'shot-missing'; CloseSheet; return }
 Start-Sleep 2
 Shot 'shot-editor'
-$history = History
-Keys '^c' 4
+$history = WaitFor 10 { ClipHistory | Where-Object { $_.Contains('untouched') } }
+Check 'the history has the text that was copied before' ($null -ne $history)
+Keys '^c' 0
+$null = WaitFor 15 { [System.Windows.Forms.Clipboard]::ContainsImage() }
+# A history would take it a moment later.
+Start-Sleep 3
 $clip = [System.Windows.Forms.Clipboard]::GetDataObject()
 $formats = @(if ($clip) { $clip.GetFormats($false) })
 Say "  formats: $($formats -join ', ')"
 $image = [System.Windows.Forms.Clipboard]::GetImage()
 Check 'a picture is in the clipboard' ($null -ne $image)
 foreach ($format in 'ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard') { Check "it says $format" ($format -in $formats) }
-Check 'the picture is not in the history' ((History) -eq $history)
+if ($history) { Check 'the picture is not in the history' ((ClipHistory) -eq $history) }
 if (-not $image) { CloseEditor; CloseSheet; return }
 Say "  $($image.Width)x$($image.Height)"
 # Otherwise the next checks would prove nothing.
@@ -119,7 +130,7 @@ Check 'the text is on the picture' ($dark -gt 500)
 $black = Part 'Black out', 'Schwärzen'
 if ($black) { ClickOn $black }
 DrawOn $image 18 18 412 162
-Keys '^s' 4
+Save
 Shot 'shot-black'
 $files = NewFiles
 Say "  $($files.Name)"
@@ -140,7 +151,7 @@ if ($files.Count) {
   $first = (Get-FileHash $path).Hash
   Keys 'a' 1
   DrawOn $image 60 172 380 100
-  Keys '^s' 4
+  Save $first
   Shot 'shot-arrow'
   Say "  $((NewFiles).Name -join ', ')"
   Check 'saving again leaves one file' ((NewFiles).Count -eq 1 -and (Get-FileHash $path).Hash -ne $first)

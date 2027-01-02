@@ -56,6 +56,11 @@ pub fn current_text() -> Result<Option<(String, bool)>> {
     imp::current_text()
 }
 
+/// A number that is another one as soon as somebody copies something.
+pub fn sequence() -> u32 {
+    imp::sequence()
+}
+
 /// Copies a password. Neither our history nor the one of Windows or its cloud keeps it.
 pub fn write_secret(text: &str) -> Result<()> {
     imp::write_secret(text)
@@ -330,6 +335,10 @@ mod imp {
     pub fn current_text() -> Result<Option<(String, bool)>> {
         Err(WinError::Unsupported)
     }
+
+    pub fn sequence() -> u32 {
+        0
+    }
 }
 
 #[cfg(windows)]
@@ -473,8 +482,7 @@ mod imp {
                 }
                 // SAFETY: the window belongs to this thread. Without a timer the call does nothing.
                 let _ = unsafe { KillTimer(Some(self.0 .0), RETRY_TIMER) };
-                // SAFETY: takes no arguments.
-                let version = unsafe { GetClipboardSequenceNumber() };
+                let version = sequence();
                 // Programs that write several formats one by one cause a message for each.
                 if version == seen && version != 0 {
                     continue;
@@ -636,6 +644,11 @@ mod imp {
         let window = MessageWindow::new()?;
         let clipboard = Clipboard::open(window.0)?;
         Ok(plain_text(&clipboard).map(|text| (text, is_private(&clipboard))))
+    }
+
+    pub fn sequence() -> u32 {
+        // SAFETY: takes no arguments.
+        unsafe { GetClipboardSequenceNumber() }
     }
 
     fn read_files(clipboard: &Clipboard) -> Option<ClipContent> {
@@ -921,7 +934,11 @@ mod imp {
             write_text("own").unwrap();
             assert_eq!(current_text().unwrap(), Some(("own".into(), false)));
             write_secret("geheim").unwrap();
+            let version = sequence();
             assert_eq!(current_text().unwrap(), Some(("geheim".into(), true)));
+            assert_eq!(sequence(), version, "reading changes nothing");
+            write_text("other").unwrap();
+            assert_ne!(sequence(), version);
             super::super::write_png(&encode_png(&sample()).unwrap()).unwrap();
             assert_eq!(current_text().unwrap(), None);
         }

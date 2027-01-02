@@ -131,6 +131,8 @@ pub struct Whereabouts {
     second: Option<(Arrival, Instant)>,
     /// A fullscreen program runs where the second animal lives, so it is with the first one until that ends.
     guest: bool,
+    /// The guest was asked to go home.
+    leaving: Option<(usize, Instant)>,
     /// Labels of the overlays and dens that are loaded.
     ready: BTreeSet<String>,
 }
@@ -142,6 +144,7 @@ impl Whereabouts {
         self.asked = None;
         self.sent = None;
         self.napping = false;
+        self.leaving = None;
         self.ignored = self.mouse.map(|(monitor, _)| monitor).filter(|monitor| *monitor != at);
     }
 
@@ -149,6 +152,7 @@ impl Whereabouts {
     fn put_down(&mut self, arrival: Arrival, now: Instant) {
         self.second = Some((arrival, now));
         self.guest = false;
+        self.leaving = None;
     }
 
     /// The user has put it to bed, or it was woken. In bed it forgets where it was told to go.
@@ -203,6 +207,39 @@ impl Whereabouts {
                 Step::Ask(to)
             }
         }
+    }
+
+    /// The same for a second animal that lives apart. It is a guest or not, and walks home from a visit.
+    fn host(&mut self, settings: &Settings, full: &[bool], now: Instant) -> Step {
+        if is_guest(settings, full, self.at) {
+            let was_leaving = self.leaving.take().is_some();
+            return match std::mem::replace(&mut self.guest, true) {
+                false => Step::Move(self.at),
+                true if was_leaving => Step::Ask(self.at),
+                true => Step::Stay,
+            };
+        }
+        if !self.guest {
+            return Step::Stay;
+        }
+        let home = second_home(settings, full.len()).unwrap_or(self.at);
+        let is_seen = self.ready.contains(&stage(settings, self.at)) && full.get(self.at) == Some(&false);
+        if home != self.at && is_seen && !full[home] {
+            match self.leaving {
+                _ if self.napping => return Step::Stay,
+                Some((to, since)) if to == home => {
+                    if now.duration_since(since) < PATIENCE {
+                        return Step::Stay;
+                    }
+                }
+                _ => {
+                    self.leaving = Some((home, now));
+                    return Step::Ask(home);
+                }
+            }
+        }
+        (self.guest, self.leaving) = (false, None);
+        Step::Move(home)
     }
 
     fn goal(&self, settings: &Settings, home: usize, full: &[bool], mouse: Option<usize>) -> usize {
@@ -450,9 +487,14 @@ pub fn check(app: &AppHandle, full: &[bool]) {
             arrive(app, to, Arrival::through(side));
         }
     }
-    let is_guest = is_guest(&settings, full, monitor(app));
-    if std::mem::replace(&mut lock(&state.runtime).companion.guest, is_guest) != is_guest {
-        tell_all(app, "companion:here", place(app));
+    let step = lock(&state.runtime).companion.host(&settings, full, Instant::now());
+    match step {
+        Step::Stay => {}
+        Step::Ask(to) => {
+            let call = json!({ "to": to, "who": Who::Second });
+            let _ = app.emit_to(stage(&settings, monitor(app)), "companion:call", call);
+        }
+        Step::Move(_) => tell_all(app, "companion:here", place(app)),
     }
 }
 
@@ -860,6 +902,64 @@ mod tests {
         assert!(is_guest(&settings, &game, 0));
         settings.companion.second.apart = false;
         assert!(!is_guest(&settings, &game, 0), "it is with the first one anyway");
+    }
+
+    #[test]
+    fn a_guest_walks_home_after_the_game() {
+        let now = Instant::now();
+        let mut settings = second(true, true, 1);
+        settings.companion.awake = true;
+        let (game, free) = ([false, true, false], [false; 3]);
+        let guest = || {
+            let mut animal = animal(0);
+            assert_eq!(animal.host(&settings, &game, now), Step::Move(0));
+            assert_eq!(animal.host(&settings, &game, now), Step::Stay);
+            animal
+        };
+
+        let mut walks = guest();
+        assert_eq!(walks.host(&settings, &free, now), Step::Ask(1));
+        assert_eq!(
+            (walks.host(&settings, &free, now), walks.guest),
+            (Step::Stay, true),
+            "it is on the way"
+        );
+        walks.put_down(Arrival::through(Side::Left), now);
+        assert_eq!((walks.host(&settings, &free, now), walks.guest), (Step::Stay, false));
+
+        let mut called_back = guest();
+        assert_eq!(called_back.host(&settings, &free, now), Step::Ask(1));
+        assert_eq!(called_back.host(&settings, &game, now), Step::Ask(0), "back in the game");
+        assert_eq!(called_back.host(&settings, &game, now), Step::Stay);
+        assert_eq!(called_back.host(&settings, &free, now), Step::Ask(1), "asked anew");
+        assert_eq!(
+            (called_back.host(&settings, &free, now + PATIENCE), called_back.guest),
+            (Step::Move(1), false)
+        );
+
+        let mut moves = guest();
+        assert_eq!(moves.host(&settings, &free, now), Step::Ask(1));
+        let mut elsewhere = settings.clone();
+        elsewhere.companion.second.monitor = 2;
+        assert_eq!(moves.host(&elsewhere, &free, now), Step::Ask(2), "the user wants it there");
+
+        let mut sleeps = guest();
+        sleeps.nap(true);
+        assert_eq!((sleeps.host(&settings, &free, now), sleeps.guest), (Step::Stay, true));
+        sleeps.nap(false);
+        assert_eq!(sleeps.host(&settings, &free, now), Step::Ask(1));
+
+        // Nobody would see it walk.
+        for hidden in [[true, false, false], [true, true, false]] {
+            assert_eq!(guest().host(&settings, &hidden, now), Step::Move(1), "{hidden:?}");
+        }
+        let mut reloads = guest();
+        reloads.ready.clear();
+        assert_eq!(reloads.host(&settings, &free, now), Step::Move(1));
+        settings.companion.second.apart = false;
+        let mut together = animal(0);
+        together.guest = true;
+        assert_eq!((together.host(&settings, &free, now), together.guest), (Step::Move(0), false));
     }
 
     #[test]

@@ -4,7 +4,7 @@
   import { onMount, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import type { Brain } from '$lib/companion/brain';
-  import { Company, SIDE_BY_SIDE } from '$lib/companion/brain/company';
+  import { Company } from '$lib/companion/brain/company';
   import { Loop } from '$lib/companion/loop';
   import { skinDef } from '$lib/companion/skins';
   import { Toybox } from '$lib/companion/toys/toybox';
@@ -54,9 +54,12 @@
   let ball = $state.raw<Rect>();
   let ballHeld = $state(false);
   const first = $derived(members.find((m) => m.who === 'first'));
-  /** Those that go to other monitors with the first one, and the one that lives here on its own. */
-  const pair = $derived(members.filter((m) => m.follows));
-  const alone = $derived(members.filter((m) => !m.follows));
+  /** The second one was only a guest and goes home now. */
+  let leaves = $state(false);
+  const isAlone = (m: Member) => !m.follows || (leaves && m.who === 'second');
+  /** Those that go to other monitors with the first one, and the one that goes on its own. */
+  const pair = $derived(members.filter((m) => !isAlone(m)));
+  const alone = $derived(members.filter(isAlone));
   const hunting = $derived(members.some((m) => m.hunting));
   /** What an animal that comes later has to know. */
   let hour = 12;
@@ -66,13 +69,16 @@
   let company: Company | undefined;
   /** Those the user has put to bed. */
   let napping = $state.raw<readonly Brain[]>([]);
+  /** In bed they do not go to another monitor. */
+  const naps = $derived(pair.some((m) => napping.includes(m.brain)));
 
   const crew: Crew = {
     box,
     join(member) {
       const { brain, play, who } = member;
       const leaveToys = box.join(play, who === 'first');
-      brain.onleft = (side) => (member.follows ? journey : trip).left(brain, side);
+      if (who === 'second') leaves = false;
+      brain.onleft = (side) => (isAlone(member) ? trip : journey).left(brain, side);
       brain.onnap = (on) => (napping = on ? [...napping, brain] : napping.filter((b) => b !== brain));
       brain.onwander = () => {
         const pick = others[Math.floor(Math.random() * others.length)];
@@ -96,8 +102,8 @@
     kick: () => loop.kick(),
     openMenu: (member, e) => toggleMenu(e, member, member.area),
     closeMenu: () => (menu = false),
-    stays({ follows }) {
-      if (!follows) return trip.cancel();
+    stays(member) {
+      if (isAlone(member)) return trip.cancel();
       if (journey.told && habits.monitor !== monitor) patch({ companion: { monitor } });
       journey.cancel();
     },
@@ -151,17 +157,12 @@
     loop.kick();
   });
   $effect(() => {
-    for (const { brain, follows } of members) brain.abroad = follows && habits.everywhere && others.length > 0;
+    // Both go when one of them likes to, but not when the first one sleeps in its corner or follows the mouse.
+    const may = habits.everywhere && others.length > 0 && !naps && first?.look.behavior === 'roam';
+    for (const { brain, follows } of members) brain.abroad = follows && may;
   });
   $effect(() => {
-    const [a, b] = members;
-    // The corner and the pointer are only for one of them.
-    if (a) a.brain.beside = 0;
-    if (a && b) b.brain.beside = ((a.look.size + b.look.size) / 2) * BASE_SIZE * SIDE_BY_SIDE;
-  });
-  /** In bed they do not follow the mouse to another monitor. A window with no more than the other animal is not asked. */
-  const naps = $derived(pair.some((m) => napping.includes(m.brain)));
-  $effect(() => {
+    // A window with no more than the other animal is not asked.
     if (first) void call('companion_nap', { on: naps }).catch(() => {});
   });
   $effect(() => {
@@ -226,7 +227,12 @@
       on('focus', (f) => tell.focus(f.phase)),
       on('media', (m) => tell.music(m.available && m.playing)),
       on('companion:do', (what) => act(what, members)),
-      on('companion:call', ({ to }) => depart(to)),
+      on('companion:call', ({ to, who }) => {
+        if (who !== 'second') return depart(to);
+        leaves = true;
+        depart(to, true, trip);
+        leaves = to !== monitor;
+      }),
       on('rewards', ({ gained }) => gained > 0 && reward()),
     ];
     return () => {
@@ -245,7 +251,7 @@
     return call('companion_go', { to, arrival: { side: route(from, target).enter, who } }).catch(() => false);
   };
   const journey = new Journey(() => pair.map((m) => m.brain), travel('first'));
-  /** Of a second animal that lives apart. It only goes when the menu sends it. */
+  /** Of a second animal that lives apart. It only goes when the menu sends it, or home after a visit. */
   const trip = new Journey(() => alone.map((m) => m.brain), travel('second'));
   function depart(to: number, told = true, by = journey): void {
     const [from, target] = [screens[monitor], screens[to]];

@@ -1,7 +1,5 @@
 //! Games and the time played.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use super::{blocking, only_hub};
@@ -46,20 +44,13 @@ pub async fn beside_state(app: AppHandle, window: WebviewWindow) -> Result<Besid
 #[tauri::command]
 pub async fn beside_show(app: AppHandle, window: WebviewWindow, on: bool) -> Result<()> {
     only_beside(&window)?;
-    static HUB_WAITS: AtomicBool = AtomicBool::new(false);
     if on && window.label() == HUB {
-        // It would lie in front of what the user wants to see.
-        let waits = beside::would_lie_under(&window);
-        HUB_WAITS.store(waits, Ordering::Relaxed);
-        if waits {
-            window.minimize()?;
-        }
         beside::show_in_front(&app);
         return Ok(());
     }
     let plays = lock(&app.state::<AppState>().runtime).game.is_some();
     // The hub takes the focus when it comes back, and a game needs that.
-    if !on && HUB_WAITS.swap(false, Ordering::Relaxed) && !plays {
+    if !on && beside::hub_waited() && !plays {
         if let Some(hub) = app.get_webview_window(HUB) {
             hub.unminimize()?;
         }

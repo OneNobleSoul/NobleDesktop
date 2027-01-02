@@ -9,6 +9,11 @@
   const t = translator({ label: ['Text auf dem Bild', 'Text on the picture'] });
   let field: HTMLTextAreaElement;
   $effect(() => field.focus({ preventScroll: true }));
+  const edge = $derived(outline(editor.textSize));
+  $effect(() => {
+    const room = { width: field.offsetWidth / scale + edge / 2, height: field.offsetHeight / scale };
+    if (editor.text && (editor.text.room?.width !== room.width || editor.text.room.height !== room.height)) editor.text = { ...editor.text, room };
+  });
 
   function keys(e: KeyboardEvent): void {
     if (e.isComposing) return;
@@ -25,7 +30,7 @@
   bind:this={field} bind:value={() => text, (value) => editor.text && (editor.text = { ...editor.text, text: value })}
   aria-label={t('label')} maxlength={MAX_TEXT} rows="1" spellcheck="false" wrap="off" onkeydown={keys} onpointerdown={own} onmousedown={own} ondblclick={own}
   style:left="{left}px" style:top="{top}px" style:color={editor.color} style:font="{TEXT_WEIGHT} {editor.textSize * scale}px/{LINE} {TEXT_FONT}"
-  style:-webkit-text-stroke="{outline(editor.textSize) * scale}px {outlineColor(editor.color)}"
+  style:-webkit-text-stroke="{edge * scale}px {outlineColor(editor.color)}"
 ></textarea>
 
 <style>

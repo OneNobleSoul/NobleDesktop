@@ -149,7 +149,7 @@ fn setup(app: &AppHandle, request: Request) -> std::result::Result<(), Box<dyn s
     app.manage(Worker::start(app.clone()));
     let state = app.state::<AppState>();
     // Left over from a crash: these belong to a running session only.
-    for change in [Change::PowerPlan, Change::Taskbar, Change::NightLight] {
+    for change in [Change::PowerPlan, Change::DockEdge, Change::Taskbar, Change::NightLight] {
         if let Err(error) = restore::undo(&state.journal, change) {
             log!("{}: {error}", change.id());
         }
@@ -277,10 +277,13 @@ fn leave(app: &AppHandle) {
     games::profile::leave(app);
     worker::finish(app, Duration::from_secs(3));
     let state = app.state::<AppState>();
-    for (_, dock) in app.webview_windows().iter().filter(|(label, _)| windows::is_dock(label)) {
-        noble_win::taskbar::appbar_unregister(windows::handle(dock));
-    }
-    for change in [Change::Taskbar, Change::DesktopIcons, Change::PowerPlan, Change::NightLight] {
+    for change in [
+        Change::DockEdge,
+        Change::Taskbar,
+        Change::DesktopIcons,
+        Change::PowerPlan,
+        Change::NightLight,
+    ] {
         if let Err(error) = restore::undo(&state.journal, change) {
             log!("{}: {error}", change.id());
         }

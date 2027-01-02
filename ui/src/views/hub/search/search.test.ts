@@ -42,6 +42,8 @@ describe('find', () => {
     ['Sicherung erstellen und einspielen', ['sicherung', 'backup', 'umzug']],
     ['Problem melden', ['problem', 'absturz']],
     ['Nach Updates suchen', ['updates', 'neue version']],
+    ['Profile für Spiele', ['spielprofil']],
+    ['Mit dem Begleiter spielen', ['tennis', 'aufziehmaus', 'wolle']],
     ['Eigene Widgets', ['eigene widgets', 'noblewidget']],
   ])('finds %s first', (name, queries) => {
     for (const query of queries) expect(names(query)[0], query).toBe(name);

@@ -6,8 +6,8 @@ export type Traveller = Pick<Brain, 'leave' | 'stay' | 'enter' | 'act' | 'size'>
 
 /** The second one comes in so far behind the first, as a share of its size. */
 export const BEHIND = 0.9;
-/** Seconds one of them waits outside before it goes alone, for example because the other one has to fall down first. */
-const WAIT = 8;
+/** Seconds one of them waits outside for another that does not come. Longer than most bubbles stay open. */
+const WAIT = 40;
 
 export class Journey {
   /** They go because they were told to, not because they like to. */
@@ -34,18 +34,24 @@ export class Journey {
     if (this.goal === null) return one.enter(side);
     if (!this.out.length) this.waited = 0;
     this.out = [...this.out, one];
+    // The others run after it, so it does not wait long.
+    if (!this.told) for (const other of this.group()) if (!this.out.includes(other)) other.leave(side, true);
     this.step(0);
   }
 
   step(dt: number): void {
     if (!this.out.length || this.goal === null) return;
-    this.waited += dt;
     const group = this.group();
     for (const one of this.out) if (!group.includes(one)) one.enter(this.side);
     this.out = this.out.filter((one) => group.includes(one));
     if (!this.out.length) return;
-    if (group.some((one) => one.act === 'held')) return;
-    if (this.waited > WAIT || group.every((one) => this.out.includes(one))) void this.go();
+    const behind = group.filter((one) => !this.out.includes(one));
+    if (!behind.length) return void this.go();
+    // Nobody vanishes while it walks, falls or hangs in the hand. One that rests is kept by its menu or a bubble.
+    if (behind.every((one) => one.act === 'rest')) this.waited += dt;
+    if (this.waited <= WAIT) return;
+    if (this.told) void this.go();
+    else this.cancel();
   }
 
   /** They stay here. Whoever is outside already comes back. */

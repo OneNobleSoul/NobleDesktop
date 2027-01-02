@@ -177,22 +177,64 @@ describe('side by side', () => {
     expect(far.b.x).toBe(300);
   });
 
-  it('two sleepers and two that follow the mouse do not lie on each other', () => {
-    for (const mode of ['sleep', 'followMouse'] as const) {
-      const { a, b, run } = create({ modes: [mode, mode] });
-      b.beside = mean(a, b) * 0.85;
-      const point = () => {
-        for (const one of [a, b]) one.setPointer(700, GROUND - 20, 0);
-      };
-      point();
-      run(30, point);
-      let close = 0;
-      run(10, () => {
-        point();
-        if (Math.abs(a.x - b.x) < mean(a, b) * 0.45) close += DT;
-      });
-      expect(close, mode).toBeLessThan(2.5);
+  const SIZES: [number, number][] = [[100, 80], [200, 60], [250, 50], [50, 250]];
+  const apart = (a: Brain, b: Brain) => Math.abs(a.x - b.x) / mean(a, b);
+
+  it('two sleepers share the corner, whatever their size is', () => {
+    for (const sizes of SIZES) {
+      const { a, b, run } = create({ modes: ['sleep', 'sleep'], sizes });
+      run(200);
+      expect([a.inBed, b.inBed], sizes.join()).toEqual([true, true]);
+      expect(apart(a, b), sizes.join()).toBeGreaterThan(0.69);
     }
+  });
+
+  it('one that comes home lies down next to somebody in its corner', () => {
+    for (const comes of ['a', 'b'] as const) {
+      const pair = create({ modes: comes === 'a' ? ['sleep', 'roam'] : ['roam', 'sleep'] });
+      const [home, guest] = comes === 'a' ? [pair.a, pair.b] : [pair.b, pair.a];
+      guest.x = home.world.right(null) - 10;
+      guest.doze();
+      home.x = 900;
+      home.rest('sit', 1);
+      pair.run(60);
+      expect([home.inBed, guest.x], comes).toEqual([true, home.world.right(null) - 10]);
+      expect(apart(home, guest), comes).toBeGreaterThan(0.69);
+    }
+  });
+
+  it('two that follow the mouse find their places and then keep still', () => {
+    for (const sizes of SIZES) {
+      const { a, b, run } = create({ modes: ['followMouse', 'followMouse'], sizes });
+      for (const x of [700, 60, 1500, WIDTH - 60]) {
+        const point = () => {
+          for (const one of [a, b]) one.setPointer(x, GROUND - 20, 0);
+        };
+        run(10, point);
+        let [close, changes, before] = [0, 0, ''];
+        run(10, () => {
+          point();
+          if (a.act === 'rest' && b.act === 'rest' && apart(a, b) < 0.45) close += DT;
+          const now = b.pose + b.act;
+          if (now !== before) changes++;
+          before = now;
+        });
+        expect(close, `${sizes} at ${x}`).toBeLessThan(1);
+        expect(changes, `${sizes} at ${x}`).toBeLessThan(25);
+      }
+    }
+  });
+
+  it('gets past one that sleeps at the end of a window', () => {
+    const { a, b, run } = create({ modes: ['roam', 'followMouse'] });
+    for (const one of [a, b]) {
+      one.setPlatforms([{ hwnd: 1, x: 400, y: 500, w: 600, h: 300 }]);
+      [one.on, one.y] = [one.world.platforms[0]!, 500];
+    }
+    [a.x, b.x] = [a.world.right(a.on), 800];
+    a.doze();
+    run(8, () => b.setPointer(1050, 900, 0));
+    expect([a.inBed, b.on]).toEqual([true, null]);
   });
 });
 

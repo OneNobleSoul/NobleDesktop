@@ -16,7 +16,7 @@
   import CrosshairAdd from './CrosshairAdd.svelte';
   import CrosshairCard from './CrosshairCard.svelte';
   import CrosshairEditor from './CrosshairEditor.svelte';
-  import { focusRow } from './focusRow';
+  import { focusRow } from '../../parts/focusRow.svelte';
 
   const t = translator({
     title: ['Deine Fadenkreuze', 'Your crosshairs'],

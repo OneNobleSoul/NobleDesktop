@@ -1,5 +1,6 @@
 //! Inserts text snippets and passes them on as a file. The list itself goes through `items`.
 
+use std::sync::Mutex;
 use std::time::Duration;
 
 use noble_core::clipboard::looks_secret;
@@ -66,6 +67,44 @@ pub struct Imported {
     pub added: u32,
     /// Were there already.
     pub known: u32,
+    /// Are not usable.
+    pub skipped: u32,
+}
+
+/// What was in the clipboard before a snippet took its place, and the number of the clipboard after that.
+struct Before {
+    text: Option<String>,
+    sequence: u32,
+}
+
+static BEFORE: Mutex<Option<Before>> = Mutex::new(None);
+
+/// The text the user has copied last, and whether its program marked it as private. A snippet we have put into
+/// the clipboard to insert it does not count.
+fn copied_by_user() -> Result<Option<(String, bool)>> {
+    match still_ours(lock(&BEFORE).as_ref(), clipboard::sequence()) {
+        Some(before) => Ok(before.map(|text| (text, false))),
+        None => Ok(clipboard::current_text()?),
+    }
+}
+
+/// The text from before, while nobody has copied anything since.
+fn still_ours(before: Option<&Before>, sequence: u32) -> Option<Option<String>> {
+    before
+        .filter(|before| before.sequence == sequence)
+        .map(|before| before.text.clone())
+}
+
+/// Puts a text into the clipboard only to insert it.
+fn lend_clipboard(text: &str) -> Result<()> {
+    // Nothing private is kept, its program could no longer take it back.
+    let before = copied_by_user().ok().flatten().filter(|(_, is_private)| !is_private);
+    clipboard::write_secret(text)?;
+    *lock(&BEFORE) = Some(Before {
+        text: before.map(|(text, _)| text),
+        sequence: clipboard::sequence(),
+    });
+    Ok(())
 }
 
 fn check_length(text: &str) -> Result<()> {
@@ -81,7 +120,7 @@ fn check_length(text: &str) -> Result<()> {
 pub async fn snippet_clipboard(window: WebviewWindow) -> Result<Option<ClipText>> {
     only_in(&window, &[FLYOUT])?;
     blocking(|| {
-        let Some((text, is_private)) = clipboard::current_text()?.filter(|(text, _)| !text.is_empty()) else {
+        let Some((text, is_private)) = copied_by_user()?.filter(|(text, _)| !text.is_empty()) else {
             return Ok(None);
         };
         // More than that cannot be inserted anyway.
@@ -109,7 +148,12 @@ fn paste(app: &AppHandle, text: &str, how: How) -> Result<SnippetPasted> {
     let text = snippets::prepare(text, &target);
     // The panel stays open, its page confirms the copy and closes it.
     let copy_only = || {
-        clipboard::write_secret(&text)?;
+        // Who asks for a copy wants to have it in the clipboard.
+        if how == How::Copy {
+            clipboard::write_secret(&text)?;
+        } else {
+            lend_clipboard(&text)?;
+        }
         Ok(SnippetPasted::new(Outcome::Copied))
     };
     let Some((window, kind)) = found.filter(|_| how != How::Copy) else {
@@ -125,7 +169,7 @@ fn paste(app: &AppHandle, text: &str, how: How) -> Result<SnippetPasted> {
     if target != Target::Other && !input::wait_until_released(input::ENTER, RELEASE) {
         return copy_only();
     }
-    clipboard::write_secret(&text)?;
+    lend_clipboard(&text)?;
     windows::hide_flyout(app)?;
     appwindows::paste_into(window)?;
     Ok(SnippetPasted::new(Outcome::Pasted))
@@ -168,11 +212,12 @@ pub async fn snippets_import(window: WebviewWindow, app: AppHandle) -> Result<Op
         let Some(path) = dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) else {
             return Ok(None);
         };
-        let found = snippets::import(&read_limited(&path, snippets::MAX_FILE_BYTES)?)?;
+        let (found, skipped) = snippets::import(&read_limited(&path, snippets::MAX_FILE_BYTES)?)?;
         let state = app.state::<AppState>();
         let counts = {
             let mut stored = lock(&state.items.snippets);
-            let (list, counts) = merged(stored.list().to_vec(), found, now_ms());
+            let (list, mut counts) = merged(stored.list().to_vec(), found, now_ms());
+            counts.skipped = skipped as u32;
             if counts.added > 0 {
                 stored.replace_all(list)?;
             }
@@ -192,6 +237,7 @@ fn merged(mut list: Vec<TextSnippet>, found: Vec<TextSnippet>, now: i64) -> (Vec
     let counts = Imported {
         added: new.len() as u32,
         known: known.len() as u32,
+        skipped: 0,
     };
     list.extend(new.into_iter().map(|entry| TextSnippet {
         created_at: now,
@@ -227,6 +273,26 @@ mod tests {
         let ids: Vec<&str> = list.iter().map(|entry| entry.id.as_str()).collect();
         assert_eq!(ids, ["a", "y", "z"]);
         assert_eq!((list[0].created_at, list[1].created_at, list[2].updated_at), (0, 7, 7));
+    }
+
+    #[test]
+    fn a_lent_clipboard_still_has_the_text_from_before() {
+        let lent = |text: Option<&str>| Before {
+            text: text.map(str::to_owned),
+            sequence: 7,
+        };
+        assert_eq!(still_ours(Some(&lent(Some("10.0.0.5"))), 7), Some(Some("10.0.0.5".into())));
+        assert_eq!(
+            still_ours(Some(&lent(None)), 7),
+            Some(None),
+            "a picture or something private was there"
+        );
+        assert_eq!(
+            still_ours(Some(&lent(Some("10.0.0.5"))), 8),
+            None,
+            "the user has copied something else"
+        );
+        assert_eq!(still_ours(None, 7), None);
     }
 
     #[test]

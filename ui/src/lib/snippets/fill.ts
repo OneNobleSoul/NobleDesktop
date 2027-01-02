@@ -68,7 +68,10 @@ export function builtIn(name: string, now: Date, clip: string | null): string | 
   return undefined;
 }
 
-const SECRET = new Set(['pass', 'pw', 'hash', 'token', 'key', 'secret', 'geheim', 'schlüssel', 'pin']);
+const SECRET = new Set([
+  'pass', 'passwd', 'pwd', 'pw', 'passphrase', 'passcode', 'pin', 'otp', 'totp', 'psk', 'hash', 'token', 'key', 'apikey', 'schlüssel',
+  'secret', 'geheim', 'geheimnis', 'creds', 'credentials', 'zugangsdaten',
+]);
 
 /** Whether what is typed for this name should be shown as dots. */
-export const isSecret = (name: string): boolean => name.split(/[_-]/).some((part) => SECRET.has(part) || part.startsWith('passwor'));
+export const isSecret = (name: string): boolean => name.split(/[_-]/).some((part) => SECRET.has(part) || /passwor|kennwor/.test(part));

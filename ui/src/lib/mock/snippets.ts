@@ -13,6 +13,6 @@ export function snippetsMock(_emit: Emit, empty: boolean): Handlers<'snippet_cli
       return { outcome: 'copied', app: '' };
     },
     snippets_export: () => 'C:\\Users\\Demo\\Documents\\textbausteine.json',
-    snippets_import: () => ({ added: 2, known: 1 }),
+    snippets_import: () => ({ added: 2, known: 1, skipped: 1 }),
   };
 }

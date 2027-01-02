@@ -5,7 +5,13 @@ import { app } from '$lib/state/app.svelte';
 import Flyout from './Flyout.svelte';
 
 const call = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock('$lib/ipc', async (original) => ({ ...(await original<typeof import('$lib/ipc')>()), call, on: () => () => {} }));
+vi.mock('$lib/ipc', async (original) => ({
+  ...(await original<typeof import('$lib/ipc')>()),
+  call,
+  on: () => () => {},
+  // The real one loads the whole simulation, and the test is over before that is there.
+  items: () => ({ list: async () => [], onChange: () => () => {} }),
+}));
 
 /** The panel loads its content at the same time, so other commands may follow. */
 const regions = () => (call.mock.calls as unknown[][]).filter(([command]) => command === 'set_hit_regions').at(-1)?.[1];

@@ -11,7 +11,7 @@
   import { local, translator } from '$lib/state/i18n.svelte';
   import Pill from '../../parts/Pill.svelte';
   import Section from '../../parts/Section.svelte';
-  import { focusRow } from './focusRow';
+  import { focusRow } from '../../parts/focusRow.svelte';
 
   const t = translator({
     title: ['Wer ist dabei?', 'Who takes part?'],

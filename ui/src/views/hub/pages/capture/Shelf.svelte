@@ -15,6 +15,7 @@
   import { formatBytes, translator } from '$lib/state/i18n.svelte';
   import { useShelf } from '$lib/widgets/data/sources';
   import Empty from '../../parts/Empty.svelte';
+  import { focusNext } from '../../parts/focusRow.svelte';
   import Keys from '../../parts/Keys.svelte';
   import Section from '../../parts/Section.svelte';
   import { pickFile } from '../../util/files';
@@ -34,6 +35,12 @@
     const path = await pickFile('any');
     if (path) await attempt(() => call('shelf_add', { paths: [path] }));
   }
+  let rows = $state<HTMLElement>();
+  const leave = focusNext(() => rows, () => shelf.value.map(({ id }) => id));
+  function remove(id: string): void {
+    leave(id);
+    void attempt(() => items('shelf').remove(id));
+  }
 </script>
 
 <Section title={t('title')} hint={t('hint')} id="shelf">
@@ -41,13 +48,13 @@
   {#if shelf.status === 'error'}
     <p role="alert">{t('failed', { error: shelf.error })}</p>
   {:else if shelf.value.length}
-    <ul>
+    <ul bind:this={rows}>
       {#each shelf.value as item (item.id)}
         <li class={{ gone: !item.exists }}>
           {#if item.isDir}<Folder />{:else}<FileIcon />{/if}
           <span><strong>{item.name}</strong><small>{!item.exists ? t('missing') : item.isDir ? t('folder') : formatBytes(item.size)}</small></span>
           {#if item.exists}<IconButton label={t('reveal', { name: item.name })} onclick={() => void attempt(() => call('shelf_reveal', { id: item.id }))}><FolderOpen /></IconButton>{/if}
-          <IconButton label={t('remove', { name: item.name })} onclick={() => void attempt(() => items('shelf').remove(item.id))}><X /></IconButton>
+          <IconButton label={t('remove', { name: item.name })} onclick={() => remove(item.id)}><X /></IconButton>
         </li>
       {/each}
     </ul>

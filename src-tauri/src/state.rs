@@ -164,7 +164,7 @@ pub struct Runtime {
     pub turbo_auto: bool,
     /// Everything was hidden with the hotkey.
     pub hidden: bool,
-    /// Window that had the focus before a flyout opened, target of "paste".
+    /// Window that had the focus before a flyout opened, target of "paste". 0 after one of ours.
     pub paste_target: isize,
     pub unread: Vec<Unread>,
     /// Hotkeys another program holds.

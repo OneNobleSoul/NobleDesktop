@@ -11,10 +11,12 @@ it('has a letter of its own for each tool', () => {
   expect(commandOf(key('x'), false)).toBeUndefined();
 });
 
-it('leaves the usual keys to a text that is being typed, but saves', () => {
+it('leaves the usual keys to a text that is being typed, but saves and copies', () => {
   expect(commandOf(key('b'), true)).toBeUndefined();
-  for (const name of ['c', 'z', 'y', '0']) expect(commandOf(key(name, ctrl), true)).toBeUndefined();
+  for (const name of ['z', 'y', '0']) expect(commandOf(key(name, ctrl), true)).toBeUndefined();
   expect(commandOf(key('s', ctrl), true)).toEqual({ do: 'save' });
+  expect(commandOf(key('c', ctrl), true)).toEqual({ do: 'copy' });
+  expect(commandOf(key('c', ctrl), true, true), 'a part of the text').toBeUndefined();
 });
 
 it('never lets the browser load the page again', () => {

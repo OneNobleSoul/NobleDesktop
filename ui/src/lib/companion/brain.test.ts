@@ -99,6 +99,26 @@ describe('follow the mouse', () => {
   });
 });
 
+it('gets off a window when the pointer rests far beside it, without trembling at the edge', () => {
+  for (const mode of ['roam', 'followMouse'] as const) {
+    for (const [x, pointer] of [[570, 60], [925, 1500]] as const) {
+      const b = create(mode);
+      b.setPlatforms([win(1, 500, 600)]);
+      [b.on, b.x, b.y] = [b.world.platforms[0]!, x, 600];
+      if (mode === 'roam') b.hunt(20);
+      let [changes, before] = [0, ''];
+      run(b, 3, () => {
+        b.setPointer(pointer, 1000, 0);
+        const now = b.pose + b.act;
+        if (b.on && now !== before) changes++;
+        before = now;
+      });
+      expect(b.on, `${mode} ${x}`).toBeNull();
+      expect(changes, `${mode} ${x}`).toBeLessThan(8);
+    }
+  }
+});
+
 describe('sleep', () => {
   it('sleeps in its corner, wakes up on petting and goes back', () => {
     const b = create('sleep');

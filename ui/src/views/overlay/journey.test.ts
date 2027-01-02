@@ -40,24 +40,38 @@ it('crosses once, as soon as both are out', async () => {
   expect([went, journey.told]).toEqual([[1], false]);
 });
 
-it('does not wait for ever, but never leaves one in the hand behind', async () => {
+it('leaves nobody behind who can be seen on the way or in the hand', async () => {
   journey.depart(1, 'left', false);
-  b.act = 'held';
-  journey.left(a, 'right');
-  journey.step(30);
+  journey.left(a, 'left');
+  // It wanders slowly, so the other one runs after it.
+  expect([a.did, b.did]).toEqual([['leave left'], ['leave left', 'leave left fast']]);
+  for (const act of ['go', 'crouch', 'air', 'held'] as const) {
+    b.act = act;
+    journey.step(300);
+  }
+  await done();
   expect(went).toEqual([]);
-  b.act = 'air';
-  journey.step(0.1);
+  journey.left(b, 'left');
   await done();
   expect(went).toEqual([1]);
+});
 
-  journey.depart(2, 'left', false);
+it('does not wait for ever for one that stays', async () => {
+  journey.depart(1, 'right', false);
   journey.left(a, 'right');
-  journey.step(7);
-  expect(went).toEqual([1]);
+  journey.step(39);
+  expect([went, a.did.at(-1)]).toEqual([[], 'leave right']);
+  // Nobody has sent them, so they do not go without it.
+  journey.step(2);
+  expect([went, a.did.at(-1), b.did.at(-1)]).toEqual([[], 'enter right 0', 'stay']);
+
+  journey.depart(1, 'right', true);
+  journey.left(a, 'right');
+  journey.step(39);
+  expect(went).toEqual([]);
   journey.step(2);
   await done();
-  expect(went).toEqual([1, 2]);
+  expect(went).toEqual([1]);
 });
 
 it('comes back when it is called, also from outside', () => {

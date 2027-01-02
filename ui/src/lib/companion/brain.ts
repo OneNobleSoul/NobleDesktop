@@ -24,10 +24,10 @@ export class Brain extends Mover {
   errand: ((dt: number) => boolean) | null = null;
   /** Set for reduced motion: poses change, but nothing moves across the screen. */
   still = false;
-  /** Keeps so many px away from the corner and from the pointer, where another animal is. */
-  beside = 0;
   /** A place next to somebody who sleeps, or null. */
   bedside: () => number | null = () => null;
+  /** `x`, or the place next to another animal that is there already. */
+  beside: (x: number) => number = (x) => x;
 
   private readonly mood: Mood = { calm: false, alone: false, night: false, wakeful: false, awake: 0, windows: false, abroad: false, cosy: false };
   private music = false;
@@ -358,14 +358,15 @@ export class Brain extends Mover {
   }
 
   private get home(): number {
-    return this.world.right(null) - this.size * 0.25 - this.beside;
+    return this.world.right(null) - this.size * 0.25;
   }
 
   private goHome(): void {
     if (this.woken > 0) return this.settle('sit', Math.min(this.woken, 6));
     if (this.still) return this.rest('sleep', 120);
     if (this.on) return this.leap(null, this.x);
-    if (Math.abs(this.x - this.home) > this.size * 0.4) return this.goTo(this.home, false);
+    const there = this.beside(this.home);
+    if (Math.abs(this.x - there) > this.size * (there === this.home ? 0.4 : 0.15)) return this.goTo(there, false);
     this.facing = 'left';
     this.rest('sleep', 120);
   }
@@ -406,23 +407,20 @@ export class Brain extends Mover {
     this.goTo(this.x + (right ? far : -far), wish === 'run');
   }
 
-  /** The pointer, or the nearer side of it while another animal is right there. */
-  private atPointer(): number {
-    const { pointerX, beside } = this;
-    const near = this.world.clamp(pointerX + (this.x < pointerX ? -beside : beside), this.on);
-    if (Math.abs(near - pointerX) >= beside * 0.9) return near;
-    return this.world.clamp(pointerX + (this.x < pointerX ? beside : -beside), this.on);
-  }
-
   /** Runs after the pointer and plays with it while it rests nearby. `wild` is for the red dot. */
   private chase(dt: number, wild: boolean): void {
     if (this.pointerX < 0 || (this.idleMs > 25_000 && !wild) || (this.act !== 'rest' && this.act !== 'go')) return;
     if (this.pose === 'happy' || this.pose === 'stretch') return;
     if (wild && this.pose === 'sleep') return this.rest('stretch', 1.2);
-    const target = this.atPointer();
+    // It walks to the edge to jump where the pointer still rests.
+    if (this.leaps && this.quiet > 0.2) return;
+    const at = this.world.clamp(this.pointerX, this.on);
+    const target = this.beside(at);
+    // It stops short of the pointer, but takes its place next to another animal exactly.
+    const [short, far] = target === at ? [0.4, 0.95] : [0, 0.45];
     const gap = Math.abs(target - this.x);
-    if (gap > this.size * (this.act === 'go' ? 0.5 : 0.95)) {
-      this.goTo(target - Math.sign(target - this.x) * this.size * 0.4, wild || gap > this.size * (this.pose === 'run' ? 0.9 : 1.5));
+    if (gap > this.size * (this.act === 'go' ? short + 0.1 : far)) {
+      this.goTo(target - Math.sign(target - this.x) * this.size * short, wild || gap > this.size * (this.pose === 'run' ? 0.9 : 1.5));
       return;
     }
     if (this.act === 'go') return this.rest('alert', wild ? 0.3 : 1.2);

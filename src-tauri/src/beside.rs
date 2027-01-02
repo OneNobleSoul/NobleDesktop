@@ -1,6 +1,7 @@
 //! The view for a second screen: clock, music, volume, messages and playtime beside a game. This is the
 //! only place that knows on which monitor it is open.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use noble_core::games;
@@ -13,13 +14,15 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use crate::error::Result;
 use crate::log::log;
 use crate::state::{lock, AppState};
-use crate::windows::{self, enabled};
+use crate::windows::{self, enabled, handle};
 use crate::worker;
 
 /// A game that has just filled the screen still loads, and a new web view would take time from it.
 const CALM: Duration = Duration::from_secs(3);
 /// It takes a moment until the window is there.
 const FRESH: Duration = Duration::from_secs(5);
+/// The hub made room for the view and comes back when that closes.
+static HUB_WAITS: AtomicBool = AtomicBool::new(false);
 
 /// Where the view is, and why. Lives in `Runtime`.
 #[derive(Debug, Default)]
@@ -37,7 +40,8 @@ pub struct Beside {
     closed: bool,
     /// Since when a game runs that has filled a screen. It stays through Alt+Tab.
     filled: Option<Instant>,
-    played: bool,
+    /// Id of the game at the last check.
+    played: Option<String>,
     /// What the windows know.
     told: BesideState,
 }
@@ -56,12 +60,15 @@ impl Beside {
         (self.by_hand, self.closed, self.lift) = (on, !on, on && lift);
     }
 
-    /// `full` has one entry per monitor and is true where a fullscreen program runs.
-    fn decide(&mut self, wish: &BesideSettings, plays: bool, full: &[bool], now: Instant) {
-        if plays != self.played {
-            (self.played, self.closed, self.filled) = (plays, false, None);
+    /// `game` is the id of the one that runs. `full` has one entry per monitor and is true where a fullscreen
+    /// program runs.
+    fn decide(&mut self, wish: &BesideSettings, game: Option<&str>, full: &[bool], now: Instant) {
+        let plays = game.is_some();
+        if game != self.played.as_deref() {
+            (self.played, self.closed, self.filled) = (game.map(str::to_owned), false, None);
             self.by_hand &= plays;
         }
+        self.lift &= self.by_hand;
         let starts = plays && self.filled.is_none() && full.contains(&true);
         if starts {
             self.filled = Some(now);
@@ -74,8 +81,10 @@ impl Beside {
         self.at = (self.by_hand || by_itself)
             .then(|| {
                 let at = before.filter(|at| *at < full.len());
-                // A video may cover it later. Only for a game that starts there it looks for another place.
-                let stays = at.filter(|at| !chosen_anew && !(starts && full[*at]));
+                // A video may cover it later. Only for a game it looks for another place, when that starts there
+                // or has moved there from the other monitor.
+                let is_only_one = full.iter().filter(|full| **full).count() == 1;
+                let stays = at.filter(|at| !chosen_anew && !(full[*at] && (starts || plays && is_only_one)));
                 let mut places = [Some(wished), at].into_iter().flatten().chain(0..full.len());
                 stays.or_else(|| places.find(|index| full.get(*index) == Some(&false))).or(at)
             })
@@ -119,30 +128,64 @@ pub fn check(app: &AppHandle, full: &[bool]) {
     let wish = lock(&state.settings).get().games.beside.clone();
     let (before, now, lift) = {
         let mut runtime = lock(&state.runtime);
-        let plays = runtime.game.is_some();
+        let game = runtime.game.as_ref().map(|running| running.game.id.clone());
+        let hidden = runtime.hidden;
         let beside = &mut runtime.beside;
-        beside.decide(&wish, plays, full, Instant::now());
+        beside.decide(&wish, game.as_deref(), full, Instant::now());
         let now = beside.state();
-        let lift = now.monitor.is_some() && std::mem::take(&mut beside.lift);
+        // Until it can be seen nobody has to make room for it.
+        let lift = !hidden && now.monitor.is_some() && std::mem::take(&mut beside.lift);
         (std::mem::replace(&mut beside.told, now.clone()), now, lift)
     };
     if before.monitor != now.monitor {
         windows::reconcile(app);
     }
     if let Some(at) = now.monitor.filter(|_| lift) {
-        worker::queue(app, move |app| {
-            // An animal behind the programs walks in front of the view.
-            for label in [label(at), format!("den-{at}")] {
-                let Some(window) = app.get_webview_window(&label) else { continue };
-                if let Err(error) = noble_win::desktop::lift(windows::handle(&window)) {
-                    log!("window {label}: {error}");
-                }
-            }
-        });
+        worker::queue(app, move |app| lift_over_programs(app, at));
     }
     if before != now {
         let _ = app.emit("beside", now);
     }
+}
+
+fn lift_over_programs(app: &AppHandle, at: usize) {
+    let view = app.get_webview_window(&label(at));
+    if !view.is_some_and(|view| noble_win::desktop::is_visible(handle(&view))) {
+        return;
+    }
+    if let Some(hub) = app.get_webview_window(windows::HUB).filter(|hub| lies_on(hub, at)) {
+        match hub.minimize() {
+            Ok(()) => HUB_WAITS.store(true, Ordering::Relaxed),
+            Err(error) => log!("hub: {error}"),
+        }
+    }
+    // An animal behind the programs walks in front of the view.
+    for label in [label(at), format!("den-{at}")] {
+        let Some(window) = app.get_webview_window(&label) else { continue };
+        if let Err(error) = noble_win::desktop::lift(handle(&window)) {
+            log!("window {label}: {error}");
+        }
+    }
+}
+
+/// True when the middle of a window that is open lies on this monitor.
+fn lies_on(window: &WebviewWindow, monitor: usize) -> bool {
+    let monitors = windows::system_monitors(window.app_handle());
+    let is_open = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
+    let (true, Some(monitor), Ok(at), Ok(size)) = (is_open, monitors.get(monitor), window.outer_position(), window.outer_size()) else {
+        return false;
+    };
+    let middle = (at.x + size.width as i32 / 2, at.y + size.height as i32 / 2);
+    monitor.bounds().contains(&Rect::new(middle.0, middle.1, 1, 1))
+}
+
+/// True when the view lies in front of a program on this monitor, because the user wanted to see it.
+pub fn is_lifted(app: &AppHandle, monitor: usize) -> bool {
+    app.get_webview_window(&label(monitor)).is_some_and(|view| {
+        let view = handle(&view);
+        // A new window lies in front as well, until it gets its place.
+        noble_win::desktop::is_visible(view) && noble_win::desktop::is_desk_window(view) && noble_win::appwindows::is_above_programs(view)
+    })
 }
 
 /// The user opens or closes it. The next look at the desktop acts.
@@ -150,25 +193,15 @@ pub fn show(app: &AppHandle, on: bool) {
     lock(&app.state::<AppState>().runtime).beside.show(on, false);
 }
 
-/// True when the view would open on the monitor with this window, as far as no program fills that.
-pub fn would_lie_under(window: &WebviewWindow) -> bool {
-    let app = window.app_handle();
-    let monitors = windows::system_monitors(app);
-    let wished = lock(&app.state::<AppState>().settings).get().games.beside.monitor as usize;
-    let (Some(goal), Ok(at), Ok(size)) = (
-        monitors.get(wished).or(monitors.first()),
-        window.outer_position(),
-        window.outer_size(),
-    ) else {
-        return true;
-    };
-    let middle = (at.x + size.width as i32 / 2, at.y + size.height as i32 / 2);
-    goal.bounds().contains(&Rect::new(middle.0, middle.1, 1, 1))
+/// Opens it in front of the programs, until the user turns to one of them. The hub makes room if it has to.
+pub fn show_in_front(app: &AppHandle) {
+    HUB_WAITS.store(false, Ordering::Relaxed);
+    lock(&app.state::<AppState>().runtime).beside.show(true, true);
 }
 
-/// Opens it in front of the programs, until the user turns to one of them.
-pub fn show_in_front(app: &AppHandle) {
-    lock(&app.state::<AppState>().runtime).beside.show(true, true);
+/// True once after the hub made room for the view.
+pub fn hub_waited() -> bool {
+    HUB_WAITS.swap(false, Ordering::Relaxed)
 }
 
 /// Explorer has taken the window along.
@@ -211,8 +244,9 @@ pub fn audio(app: &AppHandle) -> Result<AudioState> {
 mod tests {
     use super::*;
 
-    const GAME: bool = true;
-    const IDLE: bool = false;
+    const GAME: Option<&str> = Some("valorant");
+    const NEXT_GAME: Option<&str> = Some("minecraft");
+    const IDLE: Option<&str> = None;
 
     /// Calls `decide` like the service, twice a second.
     struct Desk {
@@ -234,16 +268,16 @@ mod tests {
             }
         }
 
-        fn step(&mut self, plays: bool, full: &[bool]) -> Option<usize> {
+        fn step(&mut self, game: Option<&str>, full: &[bool]) -> Option<usize> {
             self.now += Duration::from_millis(500);
-            self.beside.decide(&self.wish, plays, full, self.now);
+            self.beside.decide(&self.wish, game, full, self.now);
             self.beside.at
         }
 
         /// Long enough for everything that waits.
-        fn stay(&mut self, plays: bool, full: &[bool]) -> Option<usize> {
+        fn stay(&mut self, game: Option<&str>, full: &[bool]) -> Option<usize> {
             for _ in 0..8 {
-                self.step(plays, full);
+                self.step(game, full);
             }
             self.beside.at
         }
@@ -334,6 +368,39 @@ mod tests {
         assert_eq!(desk.step(GAME, &[false, false]), Some(1));
         assert_eq!(desk.step(GAME, &[false, true]), Some(0));
         assert_eq!(desk.stay(GAME, &[false, false]), Some(0), "it does not jump back with Alt+Tab");
+    }
+
+    #[test]
+    fn a_game_that_moves_to_its_monitor_sends_it_to_the_other_one() {
+        let mut desk = Desk::new(true, 1);
+        assert_eq!(desk.stay(GAME, &[true, false]), Some(1));
+        assert_eq!(desk.step(GAME, &[false, true]), Some(0));
+        assert_eq!(desk.stay(GAME, &[false, false]), Some(0), "Alt+Tab");
+        assert_eq!(desk.stay(GAME, &[true, true]), Some(0), "no place is better");
+        assert_eq!(desk.step(GAME, &[true, false]), Some(1), "the game has moved back");
+    }
+
+    #[test]
+    fn a_game_right_after_another_one_starts_anew() {
+        let mut desk = Desk::new(true, 1);
+        assert_eq!(desk.stay(GAME, &[true, false]), Some(1));
+        desk.beside.show(false, false);
+        assert_eq!(desk.stay(GAME, &[true, false]), None);
+        assert_eq!(desk.stay(NEXT_GAME, &[false, false]), None, "the next game has filled nothing yet");
+        assert_eq!(desk.stay(NEXT_GAME, &[true, false]), Some(1));
+        desk.beside.show(true, false);
+        assert_eq!(desk.stay(GAME, &[true, false]), Some(1));
+        assert!(desk.beside.state().by_hand, "only the end of all games closes it");
+    }
+
+    #[test]
+    fn the_wish_to_see_it_ends_with_the_view() {
+        let mut desk = Desk::new(false, 1);
+        desk.beside.show(true, true);
+        assert_eq!(desk.stay(GAME, &[true]), None);
+        assert!(desk.beside.lift, "it still waits for a place");
+        desk.step(IDLE, &[false]);
+        assert!(!desk.beside.lift && desk.beside.at.is_none());
     }
 
     #[test]

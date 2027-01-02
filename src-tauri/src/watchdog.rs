@@ -1,6 +1,6 @@
-//! Brings back the taskbar, the desktop icons, the screen colours, the power plan and the volumes of
-//! programs when the app dies, for example when it is ended in the Task Manager. A second, tiny process
-//! waits for that moment.
+//! Brings back the taskbar, the edge of the screen under a dock, the desktop icons, the screen colours, the
+//! power plan and the volumes of programs when the app dies, for example when it is ended in the Task Manager.
+//! A second, tiny process waits for that moment.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,6 +38,7 @@ pub fn run(pid: u32, data: &Path) -> i32 {
     };
     // After a normal exit the journal no longer mentions any of these.
     for change in [
+        Change::DockEdge,
         Change::Taskbar,
         Change::DesktopIcons,
         Change::NightLight,

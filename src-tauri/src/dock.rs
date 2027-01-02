@@ -3,15 +3,19 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use noble_core::journal::Journal;
 use noble_core::model::{DockEdge, DockScreens, ModuleId, Settings};
 use noble_win::monitors::{Monitor, Rect};
+use serde::Deserialize;
+use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::error::Result;
 use crate::log::log;
+use crate::restore::{self, Change};
 use crate::state::{lock, AppState};
 use crate::windows::{dock_rect, enabled, handle, is_dock, monitor_index, set_rect, system_monitors};
-use crate::worker;
+use crate::{watchdog, worker};
 
 /// Size of a dock in CSS pixels until its page has measured itself.
 pub const FIRST_SIZE: (f64, f64) = (400.0, 80.0);
@@ -57,7 +61,7 @@ fn strip(settings: &Settings, scale: f64) -> i32 {
 
 /// Other programs keep off the strip. A dock that hides itself needs none.
 fn reserves(settings: &Settings) -> bool {
-    settings.dock.reserve && !settings.dock.autohide
+    enabled(settings, ModuleId::Dock) && settings.dock.reserve && !settings.dock.autohide
 }
 
 /// The part of a monitor with a dock that is left for our own windows. Windows knows nothing
@@ -102,8 +106,8 @@ fn place(app: &AppHandle, only: Option<usize>) {
             .collect();
         // Before the work areas are read, which grow by this.
         if !reserves(&settings) {
-            for (_, window) in &docks {
-                noble_win::taskbar::appbar_unregister(handle(window));
+            if let Err(error) = restore::undo(&app.state::<AppState>().journal, Change::DockEdge) {
+                log!("dock: {error}");
             }
         }
         let monitors = system_monitors(app);
@@ -123,13 +127,62 @@ fn place_one(window: &WebviewWindow, settings: &Settings, monitor: &Monitor, (wi
     let edge = settings.appearance.dock.edge;
     let mut area = monitor.work_area();
     if reserves(settings) {
-        match noble_win::taskbar::appbar_register(handle(window), edge, strip(settings, monitor.scale), monitor) {
+        let thickness = strip(settings, monitor.scale);
+        let reserved = remember(&window.state::<AppState>().journal, handle(window))
+            .and_then(|()| Ok(noble_win::taskbar::appbar_register(handle(window), edge, thickness, monitor)?));
+        watchdog::start();
+        match reserved {
             Ok(strip) => area = with_strip(area, edge, strip),
             // Without a strip of its own it floats.
             Err(error) => log!("dock: {error}"),
         }
     }
     set_rect(window, dock_rect(edge, width, height, monitor, area))
+}
+
+/// Explorer keeps the strip of a window that is gone after a crash, and the watching process needs its handle to
+/// give it back. Call it before the strip is reserved.
+fn remember(journal: &Mutex<Journal>, window: isize) -> Result<()> {
+    let mut known = noted(journal);
+    if !known.contains(&window) {
+        known.push(window);
+        restore::remember_latest(journal, Change::DockEdge, json!(known))?;
+    }
+    Ok(())
+}
+
+/// For a dock that closes while others may stay.
+pub fn give_back_strip(journal: &Mutex<Journal>, window: isize) {
+    noble_win::taskbar::appbar_unregister(window);
+    let known = noted(journal);
+    let rest: Vec<isize> = known.iter().copied().filter(|hwnd| *hwnd != window).collect();
+    let result = if rest.len() == known.len() {
+        Ok(())
+    } else if rest.is_empty() {
+        lock(journal).forget(Change::DockEdge.id()).map_err(Into::into)
+    } else {
+        restore::remember_latest(journal, Change::DockEdge, json!(rest))
+    };
+    if let Err(error) = result {
+        log!("dock: {error}");
+    }
+}
+
+fn noted(journal: &Mutex<Journal>) -> Vec<isize> {
+    lock(journal).original(Change::DockEdge.id()).map(handles).unwrap_or_default()
+}
+
+fn handles(noted: &Value) -> Vec<isize> {
+    Vec::deserialize(noted).unwrap_or_default()
+}
+
+/// Gives back the strips of the windows in the journal, which may be gone.
+pub fn release(noted: &Value) {
+    let (alive, dead): (Vec<_>, Vec<_>) = handles(noted).into_iter().partition(|hwnd| noble_win::desktop::exists(*hwnd));
+    alive.into_iter().for_each(noble_win::taskbar::appbar_unregister);
+    if !dead.is_empty() {
+        noble_win::taskbar::appbar_clear(&dead);
+    }
 }
 
 /// The dock lies on the edge it reserved, so its own strip counts as free space.
@@ -247,6 +300,29 @@ mod tests {
     }
 
     #[test]
+    fn the_journal_knows_every_dock_with_a_strip() {
+        let dir = std::env::temp_dir().join(format!("nobledesktop-dock-edge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let journal = Mutex::new(Journal::open(&dir).unwrap());
+        remember(&journal, 5).unwrap();
+        remember(&journal, 5).unwrap();
+        remember(&journal, 7).unwrap();
+        assert_eq!(noted(&journal), [5, 7]);
+        give_back_strip(&journal, 5);
+        let after_a_crash = Mutex::new(Journal::open(&dir).unwrap());
+        assert_eq!(noted(&after_a_crash), [7]);
+        restore::undo(&after_a_crash, Change::DockEdge).unwrap();
+        assert!(!restore::is_changed(&after_a_crash, Change::DockEdge));
+        give_back_strip(&journal, 7);
+        assert!(
+            !restore::is_changed(&journal, Change::DockEdge),
+            "the last one leaves nothing behind"
+        );
+        assert!(handles(&json!({ "damaged": true })).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_dock_that_hides_itself_reserves_nothing() {
         let mut settings = Settings::default();
         assert!(!reserves(&settings), "it floats unless the user wants something else");
@@ -254,6 +330,9 @@ mod tests {
         assert!(reserves(&settings));
         settings.dock.autohide = true;
         assert!(!reserves(&settings));
+        settings.dock.autohide = false;
+        settings.modules.insert(ModuleId::Dock, false);
+        assert!(!reserves(&settings), "there is no dock");
     }
 
     #[test]

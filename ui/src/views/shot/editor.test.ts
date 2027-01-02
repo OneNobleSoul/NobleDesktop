@@ -36,28 +36,56 @@ it('remembers 200 steps and takes 500 marks', () => {
 
 it('knows what would be lost', () => {
   const editor = open();
-  expect(editor.isUnsaved).toBe(false);
+  expect(editor.loss).toBe('picture');
   editor.add(black(0));
-  expect(editor.isUnsaved).toBe(true);
+  expect(editor.loss).toBe('changes');
   const sent = editor.doc;
-  editor.finish(sent);
-  expect(editor.isUnsaved).toBe(false);
-  // Drawn while the file was written.
+  editor.finish('copy', sent);
+  expect(editor.loss).toBeNull();
+  // Drawn while the picture was on its way.
   editor.add(black(10));
-  editor.finish(sent);
-  expect(editor.isUnsaved).toBe(true);
+  editor.finish('copy', sent);
+  expect(editor.loss).toBe('changes');
   editor.undo();
-  expect(editor.isUnsaved).toBe(false);
+  expect(editor.loss).toBeNull();
   // Back at the picture as it came.
   editor.undo();
-  expect(editor.isUnsaved).toBe(false);
+  expect(editor.loss).toBeNull();
+});
+
+it('does not take a copy for enough while the file is older', () => {
+  const editor = open();
+  editor.finish('save', editor.doc);
+  expect(editor.loss).toBeNull();
+  // The password is readable in the file until the next save.
+  editor.add(black(0));
+  editor.finish('copy', editor.doc);
+  expect(editor.loss).toBe('file');
+  editor.finish('save', editor.doc);
+  expect(editor.loss).toBeNull();
+  editor.undo();
+  expect(editor.loss).toBe('file');
+});
+
+it('moves a text back from the edge as it grows', () => {
+  const editor = open();
+  editor.use('text');
+  editor.text = { at: { x: 180, y: 90 }, text: 'Hallo', room: { width: 50.5, height: 32 } };
+  expect(editor.textAt).toEqual({ x: 149, y: 68 });
+  // Shorter again, it goes back to where the user clicked.
+  editor.text = { ...editor.text, text: 'H', room: { width: 12, height: 10 } };
+  expect(editor.textAt).toEqual({ x: 180, y: 90 });
+  // Wider than the picture.
+  editor.text = { ...editor.text, room: { width: 300, height: 10 } };
+  editor.settle();
+  expect(editor.doc.marks).toMatchObject([{ at: { x: 0, y: 90 } }]);
 });
 
 it('takes an open text over with everything but Escape', () => {
   const editor = open(1.5);
   editor.use('text');
   editor.text = { at: { x: 3, y: 4 }, text: 'Hallo\nWelt \n' };
-  expect(editor.isUnsaved).toBe(true);
+  expect(editor.loss).toBe('changes');
   editor.use('arrow');
   expect(editor.doc.marks).toEqual([{ kind: 'text', at: { x: 3, y: 4 }, text: 'Hallo\nWelt', color: '#e5273d', size: 36 }]);
   editor.use('text');
@@ -84,7 +112,7 @@ it('crops with a tool that returns to the one before', () => {
   editor.use('black');
   editor.use('crop');
   editor.frame = small;
-  expect(editor.isUnsaved).toBe(true);
+  expect(editor.loss).toBe('changes');
   editor.applyCrop();
   expect([editor.tool, editor.doc.crop, editor.frame]).toEqual(['black', small, null]);
 

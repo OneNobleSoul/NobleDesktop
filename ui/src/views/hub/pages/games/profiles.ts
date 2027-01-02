@@ -15,9 +15,9 @@ const t = translator({
   any: ['Jedes Spiel ohne eigenes Profil', 'Any game without its own profile'],
   nothing: ['Ändert noch nichts', 'Changes nothing yet'],
   lost: ['{id} (gibt es nicht mehr)', '{id} (no longer there)'],
-  look: ['Look {name}', 'look {name}'], turbo: ['Turbo', 'turbo'], trueColors: ['Nachtlicht aus', 'night light off'], discreet: ['diskret', 'discreet'],
+  look: ['Look {name}', 'look {name}'], turbo: ['Turbo', 'turbo'], trueColors: ['ohne Nachtlicht', 'no night light'], discreet: ['diskret', 'discreet'],
   volume: ['1 Lautstärke', '1 volume'], volumes: ['{n} Lautstärken', '{n} volumes'],
-  system: ['Systemklänge', 'System sounds'],
+  system: ['Systemsounds', 'System sounds'],
 });
 
 type Games = Settings['games'];

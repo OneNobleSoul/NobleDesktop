@@ -145,11 +145,14 @@ pub fn raise_den(app: &AppHandle, label: &str, on: bool) {
     worker::queue(app, move |app| {
         let monitors = monitors(app);
         let Some(monitor) = monitors.get(index) else { return };
+        let is_lifted = beside::is_lifted(app, index);
         // The view beside a game and the widgets go below it again.
         for label in [format!("den-{index}"), beside::label(index), format!("desk-{index}")] {
             let Some(window) = app.get_webview_window(&label) else { continue };
             let result = if on {
                 noble_win::desktop::bring_forward(handle(&window)).map_err(Into::into)
+            } else if is_lifted && companion::is_stage(&label) {
+                noble_win::desktop::lift(handle(&window)).map_err(Into::into)
             } else {
                 place(&window, monitor)
             };
@@ -284,7 +287,7 @@ pub fn reconcile(app: &AppHandle) {
                 lock(&state.hits).remove(&label);
             } else if !wanted.contains(&label) {
                 if is_dock(&label) {
-                    noble_win::taskbar::appbar_unregister(handle(&window));
+                    dock::give_back_strip(&state.journal, handle(&window));
                 }
                 uncover(&label, &window);
                 let _ = window.destroy();
@@ -498,15 +501,24 @@ fn place(window: &WebviewWindow, monitor: &Monitor) -> Result<()> {
         return Ok(());
     }
     let show = !gives_way(window);
+    let is_den = label.starts_with("den-");
+    // The view that lies in front of the programs stays there, with the animal in front of it.
+    let is_lifted = (is_den || beside::is_view(label)) && beside::is_lifted(window.app_handle(), monitor.index as usize);
     // On the way to a monitor with another scale the toolkit resizes the window once more,
     // so the second round sets the final size.
     for _ in 0..2 {
         if label.starts_with("wallpaper-") {
             noble_win::desktop::attach_wallpaper(hwnd, &monitor.bounds())?;
-        } else if label.starts_with("desk-") || label.starts_with("beside-") {
-            noble_win::desktop::make_desk_window(hwnd, &monitor.work_area())?;
-        } else if label.starts_with("den-") {
-            noble_win::desktop::make_desk_window(hwnd, &monitor.bounds())?;
+        } else if is_den || label.starts_with("desk-") || label.starts_with("beside-") {
+            let area = if is_den { monitor.bounds() } else { monitor.work_area() };
+            if is_lifted && noble_win::desktop::is_desk_window(hwnd) {
+                noble_win::desktop::move_desk_window(hwnd, &area)?;
+            } else {
+                noble_win::desktop::make_desk_window(hwnd, &area)?;
+                if is_lifted {
+                    noble_win::desktop::lift(hwnd)?;
+                }
+            }
         } else if label.starts_with("overlay-") {
             noble_win::desktop::make_overlay_window(hwnd, &monitor.bounds(), show)?;
         } else if label == ISLAND {

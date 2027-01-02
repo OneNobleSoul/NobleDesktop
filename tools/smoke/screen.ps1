@@ -46,8 +46,8 @@ Check 'a new window is missing in captures as well' (AllMissing)
 
 # Windows draws lists and tooltips in windows of their own, which would be seen.
 $null = Run '--hub capture' 5
-$tab = FindPart $automation::NameProperty 'Text from the screen'
-if (-not $tab) { $tab = FindPart $automation::NameProperty 'Text vom Bildschirm' }
+$tab = FindPart $automation::NameProperty 'Screen text'
+if (-not $tab) { $tab = FindPart $automation::NameProperty 'Texterkennung' }
 if ($tab) { ClickOn $tab }
 $list = FindPart $automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::ComboBox)
 if ($list) {

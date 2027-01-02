@@ -16,9 +16,9 @@ pub const MAX_FIELDS: usize = 12;
 pub const MAX_FIELD: usize = 32;
 /// Characters of a text with all its fields filled in.
 pub const MAX_INSERT: usize = 200_000;
-/// Of a file to import.
-pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
-pub const MAX_IMPORT: usize = 500;
+/// Of a file to import. Nobody types as many snippets, so an own file always fits.
+pub const MAX_FILE_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_IMPORT: usize = 5000;
 
 /// Lower case, starts with a letter, then letters, digits, `_` or `-`.
 pub fn is_field(name: &str) -> bool {
@@ -141,9 +141,9 @@ pub fn export(list: &[TextSnippet]) -> Result<Vec<u8>> {
     serde_json::to_vec_pretty(&file).map_err(|error| CoreError::Invalid(error.to_string()))
 }
 
-/// The usable entries of a file, each one once and with a new id. The caller sets their times.
-/// Errors: `this is not a file with text snippets`, `the file is too large`.
-pub fn import(bytes: &[u8]) -> Result<Vec<TextSnippet>> {
+/// The usable entries of a file, each one once and with a new id, and how many are not usable. The caller sets
+/// their times. Errors: `this is not a file with text snippets`, `the file is too large`.
+pub fn import(bytes: &[u8]) -> Result<(Vec<TextSnippet>, usize)> {
     let too_large = || CoreError::Invalid("the file is too large".into());
     if bytes.len() > MAX_FILE_BYTES {
         return Err(too_large());
@@ -156,9 +156,10 @@ pub fn import(bytes: &[u8]) -> Result<Vec<TextSnippet>> {
     if file.snippets.len() > MAX_IMPORT {
         return Err(too_large());
     }
-    let mut found: Vec<TextSnippet> = Vec::new();
+    let (mut found, mut skipped) = (Vec::<TextSnippet>::new(), 0);
     for entry in file.snippets {
         let Ok(entry) = serde_json::from_value::<Plain>(entry) else {
+            skipped += 1;
             continue;
         };
         let snippet = TextSnippet {
@@ -171,11 +172,13 @@ pub fn import(bytes: &[u8]) -> Result<Vec<TextSnippet>> {
             ..TextSnippet::default()
         };
         let is_known = found.iter().any(|known| known.title == snippet.title && known.text == snippet.text);
-        if snippet.validate().is_ok() && !is_known {
+        if snippet.validate().is_err() {
+            skipped += 1;
+        } else if !is_known {
             found.push(snippet);
         }
     }
-    Ok(found)
+    Ok((found, skipped))
 }
 
 #[cfg(test)]
@@ -232,7 +235,7 @@ mod tests {
             one.validate().unwrap();
             let json = serde_json::to_string(&one).unwrap();
             assert_eq!(serde_json::from_str::<TextSnippet>(&json).unwrap().text, text);
-            assert_eq!(import(&export(&[one]).unwrap()).unwrap()[0].text, text);
+            assert_eq!(import(&export(&[one]).unwrap()).unwrap().0[0].text, text);
             assert_eq!(prepare(text, &Target::Other), text.replace('\n', "\r\n"), "{text:?}");
             let typed = prepare(text, &Target::Terminal);
             assert_eq!(typed, text.trim_end_matches('\n').replace('\n', "\r\n"), "{text:?}");
@@ -304,8 +307,8 @@ mod tests {
         let file = export(&[one.clone(), snippet("Portscan", "anders")]).unwrap();
         let text = String::from_utf8(file.clone()).unwrap();
         assert!(text.contains(r"nmap -sV {ziel}\nläuft") && !text.contains("text64") && !text.contains("\"id\""));
-        let back = import(&file).unwrap();
-        assert_eq!(back.len(), 2);
+        let (back, skipped) = import(&file).unwrap();
+        assert_eq!((back.len(), skipped), (2, 0));
         assert_ne!(back[0].id, back[1].id);
         let expected = TextSnippet {
             id: back[0].id.clone(),
@@ -316,9 +319,18 @@ mod tests {
     }
 
     #[test]
+    fn a_large_collection_comes_back() {
+        let list: Vec<_> = (0..1200).map(|n| snippet(&format!("Payload {n}"), &"x".repeat(4000))).collect();
+        let file = export(&list).unwrap();
+        assert!(file.len() > 4 * 1024 * 1024);
+        let (back, skipped) = import(&file).unwrap();
+        assert_eq!((back.len(), skipped), (1200, 0));
+    }
+
+    #[test]
     fn a_file_of_somebody_else_is_checked() {
         let file = |value: Value| import(value.to_string().as_bytes());
-        let found = file(json!({ "format": 1, "snippets": [
+        let (found, skipped) = file(json!({ "format": 1, "snippets": [
             { "title": "a", "text": "x\r\ny\rz" },
             { "title": "a", "text": "x\ny\nz", "keywords": "again" },
             { "title": "b", "text": "" },
@@ -327,11 +339,11 @@ mod tests {
             null,
         ], "later": true }))
         .unwrap();
-        assert_eq!(found.len(), 1);
+        assert_eq!((found.len(), skipped), (1, 4), "the same one twice is fine");
         assert_eq!((found[0].text.as_str(), found[0].fields.len()), ("x\ny\nz", 0));
-        assert!(import(b"\xEF\xBB\xBF{\"format\":1,\"snippets\":[]}").unwrap().is_empty());
+        assert!(import(b"\xEF\xBB\xBF{\"format\":1,\"snippets\":[]}").unwrap().0.is_empty());
 
-        let message = |result: Result<Vec<TextSnippet>>| result.unwrap_err().to_string();
+        let message = |result: Result<(Vec<TextSnippet>, usize)>| result.unwrap_err().to_string();
         for wrong in [json!({ "format": 2, "snippets": [] }), json!([]), json!({ "snippets": [] })] {
             assert_eq!(message(file(wrong)), "this is not a file with text snippets");
         }

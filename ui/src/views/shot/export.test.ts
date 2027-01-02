@@ -245,6 +245,19 @@ describe('a pixelated area', () => {
   });
 });
 
+it('asks for frames until the PNG is there, because Chromium makes it between them', async () => {
+  const frames = vi.spyOn(window, 'requestAnimationFrame');
+  const toBlob = Raster.prototype.toBlob;
+  vi.spyOn(Raster.prototype, 'toBlob').mockImplementation(async function (this: Raster, done) {
+    await vi.waitFor(() => expect(frames.mock.calls.length).toBeGreaterThan(3));
+    toBlob.call(this, done);
+  });
+  await exported({ crop: { x: 0, y: 0, w: 2, h: 2 }, marks: [] });
+  const asked = frames.mock.calls.length;
+  await new Promise((over) => setTimeout(over, 60));
+  expect(frames).toHaveBeenCalledTimes(asked);
+});
+
 it('never looks at the picture while painting black and tiles', () => {
   const calls: string[] = [];
   const blind = new Proxy({}, {

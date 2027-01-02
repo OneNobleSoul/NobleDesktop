@@ -50,12 +50,10 @@ pub async fn shot_open(window: WebviewWindow, state: State<'_, AppState>) -> Res
 
 /// The body is a PNG. No history keeps it. Errors: `the picture arrived damaged`, `the picture is too large`.
 #[tauri::command]
-pub async fn shot_copy(window: WebviewWindow, app: AppHandle, request: Request<'_>) -> Result<()> {
+pub async fn shot_copy(window: WebviewWindow, request: Request<'_>) -> Result<()> {
     only_shot(&window)?;
     let bytes = body(&request)?;
-    blocking(move || Ok(noble_win::clipboard::write_private_png(&plain(&bytes)?)?)).await?;
-    answered(&app, window.label(), false);
-    Ok(())
+    blocking(move || Ok(noble_win::clipboard::write_private_png(&plain(&bytes)?)?)).await
 }
 
 /// The body is a PNG. Returns the path of the file, which is the same for every save of this editor. Errors:
@@ -68,11 +66,12 @@ pub async fn shot_save(window: WebviewWindow, app: AppHandle, request: Request<'
     Ok(path.display().to_string())
 }
 
-/// Whether changes would be lost. Also the answer to `shot:ask`.
+/// Whether something would be lost with the window. Also the answer to `shot:ask`. `stays`: the user keeps the
+/// picture open, so the app does not end either.
 #[tauri::command]
-pub async fn shot_unsaved(window: WebviewWindow, app: AppHandle, on: bool) -> Result<()> {
+pub async fn shot_unsaved(window: WebviewWindow, app: AppHandle, on: bool, stays: bool) -> Result<()> {
     only_shot(&window)?;
-    answered(&app, window.label(), on);
+    answered(&app, window.label(), on, stays);
     Ok(())
 }
 

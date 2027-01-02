@@ -500,8 +500,8 @@ export interface ClipText { text: string; secret: boolean }
 export type SnippetHow = 'ask' | 'always' | 'copy';
 /** `app` is the process such as `cmd.exe`, only for `ask`. */
 export interface SnippetPasted { outcome: 'pasted' | 'copied' | 'ask'; app: string }
-/** `known` were there already. */
-export interface SnippetsImported { added: number; known: number }
+/** `known` were there already, `skipped` are not usable. */
+export interface SnippetsImported { added: number; known: number; skipped: number }
 
 // Calendar, mirrored in crates/noble-core/src/calendar.rs
 

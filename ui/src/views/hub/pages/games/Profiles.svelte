@@ -15,7 +15,7 @@
   import Note from '../../parts/Note.svelte';
   import Section from '../../parts/Section.svelte';
   import { library, watchLooks } from '../looks/library.svelte';
-  import { focusRow } from './focusRow';
+  import { focusRow } from '../../parts/focusRow.svelte';
   import ProfileEditor from './ProfileEditor.svelte';
   import { addable, ANY, blank, gameName, isCounted, isWaiting, MAX_PROFILES, summary } from './profiles';
 

@@ -10,9 +10,10 @@ export type Command =
 
 /**
  * What a key does in the editor. `nothing` is a key of the browser that must not act, such as loading the page
- * again, which would lose every mark. `typing`: the focus is in a text, and the usual keys belong to it.
+ * again, which would lose every mark. `typing`: the focus is in a text, and the usual keys belong to it. Without
+ * something `selected` there, Ctrl+C can only mean the picture.
  */
-export function commandOf(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'repeat'>, typing: boolean): Command | undefined {
+export function commandOf(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'repeat'>, typing: boolean, selected = false): Command | undefined {
   const key = e.key.toLowerCase();
   if (key === 'f5' || key === 'f3' || key === 'f7') return { do: 'nothing' };
   // Ctrl and Alt together is AltGr.
@@ -20,7 +21,7 @@ export function commandOf(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | 
   if (e.ctrlKey) {
     if (['r', 'p', 'f', 'g', 'u', 'j'].includes(key)) return { do: 'nothing' };
     if (key === 's') return { do: e.repeat ? 'nothing' : 'save' };
-    if (typing) return undefined;
+    if (typing && (key !== 'c' || selected)) return undefined;
     switch (key) {
       case 'c': return { do: e.repeat ? 'nothing' : 'copy' };
       case 'z': return { do: e.shiftKey ? 'redo' : 'undo' };

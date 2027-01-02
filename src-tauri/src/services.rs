@@ -382,11 +382,19 @@ impl Desktop {
             let is_view = beside::is_view(&label);
             // Windows does not count our own view as something that covers them.
             let under_view = ["wallpaper-", "desk-"].iter().any(|prefix| label.starts_with(prefix));
+            let in_front = (is_view || label.starts_with("den-")) && index.is_some_and(|i| beside::is_lifted(app, i));
+            let is_covered = |monitor: &noble_win::monitors::Monitor| {
+                if in_front {
+                    noble_win::appwindows::is_covered_over(windows::handle(&window), monitor)
+                } else {
+                    noble_win::appwindows::is_covered(monitor)
+                }
+            };
             let covered = !on_top
                 && settings.performance.pause_when_covered
-                && (index.and_then(|i| monitors.get(i)).is_some_and(noble_win::appwindows::is_covered)
+                && (index.and_then(|i| monitors.get(i)).is_some_and(is_covered)
                     || under_view && index.is_some_and(|i| beside::covers(app, i)));
-            let hidden = gone || !on_top && at(&fullscreen) && settings.performance.pause_on_fullscreen;
+            let hidden = gone || !on_top && !in_front && at(&fullscreen) && settings.performance.pause_on_fullscreen;
             // Nothing moves in the view, and a song that stands still would be wrong.
             let paused = covered || hidden || !is_view && (saving || turbo && settings.turbo.pause_visuals);
             let before = lock(&state.runtime).paused.insert(label.clone(), paused);
@@ -547,10 +555,10 @@ pub fn start_focus(app: &AppHandle, mode: FocusMode, label: &str) -> FocusState 
     focus_state(app)
 }
 
-/// Remembers the app the user works in, so the clipboard history can paste there.
-/// Clicks on the dock or a panel do not count.
+/// Remembers the app the user works in, so the clipboard history can paste there. Clicks on the dock or a
+/// panel do not count, and out of our own windows nothing may go to the app from before.
 pub fn remember_foreground(app: &AppHandle) {
-    if let Some(window) = noble_win::appwindows::foreground_of_others() {
+    if let Some(window) = noble_win::appwindows::working_window() {
         lock(&app.state::<AppState>().runtime).paste_target = window;
     }
 }

@@ -87,7 +87,7 @@ it('changes one profile and leaves the others alone', async () => {
   button('Nachtlicht aussetzen')!.click();
   button('Discord hinzufügen')!.click();
   const text = await settle();
-  expect(text).toContain('Look Nordlicht, Nachtlicht aus, 1 Lautstärke');
+  expect(text).toContain('Look Nordlicht, ohne Nachtlicht, 1 Lautstärke');
   expect(profiles()).toEqual([blank('cs2', false), { ...blank('valorant', false), lookId: 'nord', trueColors: true, volumes: [{ program: 'discord.exe', volume: 30 }] }]);
   const slider = document.querySelector<HTMLInputElement>('input[type="range"]')!;
   slider.value = '45';

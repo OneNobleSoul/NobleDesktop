@@ -3,7 +3,7 @@
 //! Look files come from strangers. Reading one validates every field, and nothing in it can point
 //! to a file or a network share.
 
-use crate::model::{Appearance, AppearancePart, CompanionBed, LocalText, Look, Settings, WallpaperKind, Wear};
+use crate::model::{Appearance, AppearancePart, CompanionBed, LocalText, Look, Settings, WallpaperKind, Wear, WidgetInstance};
 use crate::store::write_atomic;
 use crate::{CoreError, Result};
 use serde::{Deserialize, Serialize};
@@ -130,7 +130,7 @@ impl KeptLook {
 
     /// For a way back that was noted during the game: it must not lead to the look of the game.
     pub fn mend(&self, face: &mut Face) {
-        if face.1.is_none() && IN_GAMES.iter().all(|part| is_same(*part, &self.set, &face.0)) {
+        if face.1.is_none() && IN_GAMES.iter().all(|part| self.is_untouched(*part, &face.0)) {
             self.take_out(face);
         }
     }
@@ -147,7 +147,7 @@ impl KeptLook {
         }
         let (before, look_before) = &self.before;
         for part in IN_GAMES {
-            if is_same(part, &self.set, now) {
+            if self.is_untouched(part, now) {
                 copy_part(part, before, now);
             }
         }
@@ -156,6 +156,24 @@ impl KeptLook {
         }
         IN_GAMES.iter().all(|part| is_same(*part, before, now))
     }
+
+    /// Whether a part is still as the game got it. Widgets note in their options what they show, so those of the
+    /// game only count as changed when the user arranges them. Without widgets of its own the game shows those
+    /// of the user, and then every change counts.
+    fn is_untouched(&self, part: AppearancePart, now: &Appearance) -> bool {
+        let is_only_used =
+            || part == AppearancePart::Widgets && has_same_places(&self.set, now) && !has_same_places(&self.set, &self.before.0);
+        is_same(part, &self.set, now) || is_only_used()
+    }
+}
+
+/// The same widgets in the same places, whatever they show.
+fn has_same_places(a: &Appearance, b: &Appearance) -> bool {
+    let place = |widget: &WidgetInstance| WidgetInstance {
+        config: Default::default(),
+        ..widget.clone()
+    };
+    a.widgets.iter().map(place).eq(b.widgets.iter().map(place))
 }
 
 fn is_same(part: AppearancePart, a: &Appearance, b: &Appearance) -> bool {
@@ -750,6 +768,39 @@ mod tests {
             assert_eq!(kept.give_back(&mut settings), Some(&kept.before));
             assert_eq!(settings, now, "{}", chosen.id);
         }
+    }
+
+    #[test]
+    fn widgets_that_were_used_in_a_game_go_with_its_look() {
+        let note = |settings: &mut Settings| {
+            settings.appearance.widgets[0].config.insert("noteId".into(), "n1".into());
+        };
+        let (before, game) = before_a_game();
+        let mut settings = before.clone();
+        let kept = KeptLook::apply(&mut settings, &game);
+        note(&mut settings);
+        let mut noted = (settings.appearance.clone(), None);
+        kept.mend(&mut noted);
+        assert_eq!(noted.0.widgets, before.appearance.widgets);
+        let mut moved = settings.clone();
+        assert_eq!(kept.give_back(&mut settings), None);
+        assert_eq!(settings, before);
+
+        moved.appearance.widgets[0].x = 0.5;
+        let arranged = moved.appearance.widgets.clone();
+        assert!(kept.give_back(&mut moved).is_some());
+        assert_eq!(moved.appearance.widgets, arranged, "the user wants them there");
+
+        // The look of the game shows the same widgets as the desk.
+        let (mut settings, game) = before_a_game();
+        settings.appearance.widgets.clone_from(&game.appearance.widgets);
+        let kept = KeptLook::apply(&mut settings, &game);
+        note(&mut settings);
+        kept.give_back(&mut settings);
+        assert!(
+            settings.appearance.widgets[0].config.contains_key("noteId"),
+            "these are the ones of the user"
+        );
     }
 
     #[test]

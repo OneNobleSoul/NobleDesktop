@@ -14,8 +14,9 @@
   const t = translator({
     title: ['Aufnahme und Ablage', 'Capture and shelf'],
     lead: ['Festhalten, was du gleich wieder brauchst.', 'Hold on to what you will need again in a moment.'],
-    record: ['Bildschirmaufnahme', 'Screen recording'], shot: ['Bildschirmfoto', 'Screenshot'], text: ['Text vom Bildschirm', 'Text from the screen'], clipboard: ['Zwischenablage', 'Clipboard'],
-    snippets: ['Textbausteine', 'Text snippets'], shelf: ['Dateiablage', 'File shelf'], messages: ['Nachrichten', 'Messages'],
+    // Short, so all of them stay in one row in the smallest window. The sections have the full names.
+    record: ['Aufnahme', 'Recording'], shot: ['Foto', 'Screenshot'], text: ['Texterkennung', 'Screen text'], clipboard: ['Zwischenablage', 'Clipboard'],
+    snippets: ['Textbausteine', 'Snippets'], shelf: ['Ablage', 'Shelf'], messages: ['Nachrichten', 'Messages'],
   });
   const tabs = $derived((['record', 'shot', 'text', 'clipboard', 'snippets', 'shelf', 'messages'] as const).map((id) => ({ id, label: t(id) })));
   const tab = $derived(openTab('capture', tabs));

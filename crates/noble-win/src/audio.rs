@@ -206,7 +206,8 @@ pub fn program_volumes() -> Result<Option<ProgramVolumes>> {
     imp::program_volumes(&by_id())
 }
 
-/// Changes every session of a program. Names and device as in [`ProgramVolumes`], opens no program.
+/// Changes every session of a program, so that the loudest one gets this volume and the others stay as much
+/// below it as they were. Names and device as in [`ProgramVolumes`], opens no program.
 pub fn set_program_volume(device: &str, program: &str, volume: f32) -> Result<()> {
     imp::set_program_volume(&by_id(), device, program, check_volume(Some(volume))?.unwrap_or_default())
 }
@@ -227,6 +228,14 @@ fn check_volume(volume: Option<f32>) -> Result<Option<f32>> {
         Some(value) if !value.is_finite() => Err(WinError::Invalid("the volume is not a number".into())),
         value => Ok(value.map(|v| v.clamp(0.0, 1.0))),
     }
+}
+
+/// The sessions of a program have these volumes. Returns the ones that make the loudest of them `volume`.
+#[cfg(any(windows, test))]
+fn scaled(now: &[f32], volume: f32) -> Vec<f32> {
+    let loudest = now.iter().copied().fold(0.0, f32::max);
+    let scale = |now: &f32| if loudest > 0.0 { now / loudest * volume } else { volume };
+    now.iter().map(scale).collect()
 }
 
 /// Merges sessions with the same id. A program counts as muted only when all of it is.
@@ -255,7 +264,7 @@ pub(crate) use imp::ComGuard;
 
 #[cfg(windows)]
 mod imp {
-    use super::{file_name, program_name, AudioSession, AudioState, MicState, Microphone, ProgramVolumes, SYSTEM_SOUNDS};
+    use super::{file_name, program_name, scaled, AudioSession, AudioState, MicState, Microphone, ProgramVolumes, SYSTEM_SOUNDS};
     use crate::folders::take_task_string;
     use crate::processes::{by_id, display_text, exe_path, friendly_name};
     use crate::{Result, WinError};
@@ -523,7 +532,12 @@ mod imp {
         let device = device.map_err(WinError::api("finding the audio device"))?;
         let sessions = sessions(&device)?;
         let matching = sessions.iter().filter(|session| session.program(names) == Some(program));
-        let results = matching.map(|session| session.set(Some(volume), None).map_err(WinError::api("setting the volume")));
+        // SAFETY: plain getter of a live COM object.
+        let (matching, now): (Vec<_>, Vec<_>) = matching
+            .filter_map(|session| Some((session, unsafe { session.volume.GetMasterVolume() }.ok()?)))
+            .unzip();
+        let results = std::iter::zip(matching, scaled(&now, volume))
+            .map(|(session, volume)| session.set(Some(volume), None).map_err(WinError::api("setting the volume")));
         results.reduce(Result::and).unwrap_or_else(|| Err(not_found(program)))
     }
 
@@ -866,6 +880,15 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sessions_of_a_program_keep_their_proportion() {
+        let quieter = scaled(&[1.0, 0.5, 0.0], 0.4);
+        assert_eq!(quieter, [0.4, 0.2, 0.0]);
+        assert_eq!(scaled(&quieter, 1.0), [1.0, 0.5, 0.0]);
+        assert_eq!(scaled(&[0.0, 0.0], 0.7), [0.7, 0.7], "nobody knows a proportion any more");
+        assert!(scaled(&[], 0.7).is_empty());
+    }
 
     fn session(id: &str, name: &str, volume: f32, muted: bool, active: bool) -> AudioSession {
         AudioSession {

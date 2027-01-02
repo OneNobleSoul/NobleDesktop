@@ -102,9 +102,10 @@ pub fn foreground() -> Option<Foreground> {
     imp::foreground()
 }
 
-/// The window in front, unless it is one of ours. Much cheaper than [`foreground`].
-pub fn foreground_of_others() -> Option<isize> {
-    imp::foreground_of_others()
+/// The window the user works in, 0 for one of ours such as the hub or a widget with a text field. `None` in our
+/// panels, which are only open in between. Much cheaper than [`foreground`].
+pub fn working_window() -> Option<isize> {
+    imp::working_window()
 }
 
 /// True when this window has the focus, or a web view inside of it.
@@ -132,6 +133,16 @@ pub fn is_immersed(monitor: &Monitor, before: bool) -> bool {
 /// True when windows hide the whole wallpaper of the monitor, so nobody would see it move.
 pub fn is_covered(monitor: &Monitor) -> bool {
     imp::is_covered(monitor)
+}
+
+/// Like [`is_covered`] for one of our windows that may lie in front of a program.
+pub fn is_covered_over(hwnd: isize, monitor: &Monitor) -> bool {
+    imp::is_covered_over(hwnd, monitor)
+}
+
+/// True when this window lies in front of a program.
+pub fn is_above_programs(hwnd: isize) -> bool {
+    imp::is_above_programs(hwnd)
 }
 
 /// True when a window reaches the middle of the upper edge, so its title bar or its tabs lie
@@ -372,6 +383,11 @@ fn covers_work_area(surfaces: &[Surface], monitor: &Monitor) -> bool {
     false
 }
 
+#[cfg(any(windows, test))]
+fn overlap(a: Rect, b: Rect) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+}
+
 /// `rect` without the part inside of `cut`, split into up to four rectangles.
 #[cfg(any(windows, test))]
 fn without_rect(rect: Rect, cut: Rect) -> impl Iterator<Item = Rect> {
@@ -458,7 +474,7 @@ mod imp {
         None
     }
 
-    pub fn foreground_of_others() -> Option<isize> {
+    pub fn working_window() -> Option<isize> {
         None
     }
 
@@ -479,6 +495,14 @@ mod imp {
     }
 
     pub fn is_covered(_: &Monitor) -> bool {
+        false
+    }
+
+    pub fn is_covered_over(_: isize, _: &Monitor) -> bool {
+        false
+    }
+
+    pub fn is_above_programs(_: isize) -> bool {
         false
     }
 
@@ -672,6 +696,22 @@ mod imp {
         covers_work_area(&surfaces(), monitor)
     }
 
+    pub fn is_covered_over(hwnd: isize, monitor: &Monitor) -> bool {
+        let above = top_level_windows().into_iter().take_while(|window| window.0 as isize != hwnd);
+        covers_work_area(&above.filter_map(surface).collect::<Vec<_>>(), monitor)
+    }
+
+    pub fn is_above_programs(hwnd: isize) -> bool {
+        let Some(own) = window(hwnd).ok().and_then(extended_frame) else {
+            return false;
+        };
+        let below = top_level_windows()
+            .into_iter()
+            .skip_while(|window| window.0 as isize != hwnd)
+            .skip(1);
+        below.filter_map(surface).any(|s| s.app && overlap(s.rect, own))
+    }
+
     pub fn is_top_taken(monitor: &Monitor, reach: f64) -> bool {
         takes_top(&surfaces(), monitor, reach)
     }
@@ -693,9 +733,17 @@ mod imp {
         })
     }
 
-    pub fn foreground_of_others() -> Option<isize> {
+    pub fn working_window() -> Option<isize> {
         let window = focused_window();
-        (!window.is_invalid() && process_id(window) != std::process::id()).then_some(window.0 as isize)
+        if window.is_invalid() {
+            return None;
+        }
+        if process_id(window) != std::process::id() {
+            return Some(window.0 as isize);
+        }
+        // The desktop owns the widgets, and nobody owns a panel.
+        let is_widget = ex_style(window).contains(WS_EX_TOOLWINDOW) && has_owner(window);
+        (is_widget || is_app(window)).then_some(0)
     }
 
     pub fn is_foreground(hwnd: isize) -> bool {
@@ -1257,8 +1305,8 @@ mod imp {
         use std::process::{Child, Command};
         use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
         use windows::Win32::UI::WindowsAndMessaging::{
-            SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE,
-            SW_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+            SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SW_HIDE, SW_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
         };
 
         /// Another copy of the test program that only shows a window, see [`foreign_window`].
@@ -1464,6 +1512,23 @@ mod imp {
         }
 
         #[test]
+        fn our_panels_are_only_open_in_between() {
+            let _desktop = desktop_lock();
+            let area = Rect::new(60, 60, 300, 200);
+            let works_in = |window: &TestWindow| {
+                window.show();
+                assert!(bring_to_front(window.0));
+                working_window()
+            };
+            let hub = TestWindow::new("NobleHub", "Hub", area, WS_OVERLAPPEDWINDOW);
+            assert_eq!(works_in(&hub), Some(0));
+            let panel = TestWindow::create("NoblePanel", "Panel", area, WS_POPUP, WS_EX_TOOLWINDOW, None);
+            assert_eq!(works_in(&panel), None);
+            let widget = TestWindow::create("NobleWidget", "Widget", area, WS_POPUP, WS_EX_TOOLWINDOW, Some(hub.0));
+            assert_eq!(works_in(&widget), Some(0));
+        }
+
+        #[test]
         fn finds_the_program_at_a_place() {
             let _desktop = desktop_lock();
             let screen = monitors::list().remove(0);
@@ -1601,6 +1666,30 @@ mod imp {
                 assert!(IsZoomed(window.0).as_bool());
             }
             assert!(!is_maximized_with_frame(window.0));
+        }
+
+        #[test]
+        fn a_lifted_window_is_covered_by_what_lies_in_front_of_it() {
+            let _desktop = desktop_lock();
+            let screen = monitors::list().remove(0);
+            let place = |window: HWND, after: HWND| {
+                let only_order = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                // SAFETY: the window exists.
+                unsafe { SetWindowPos(window, Some(after), 0, 0, 0, 0, only_order) }.unwrap();
+            };
+            let program = TestWindow::new("NobleProgram", "Editor", screen.bounds(), WS_POPUP);
+            let view = TestWindow::create("NobleView", "View", screen.work_area(), WS_POPUP, WS_EX_TOOLWINDOW, None);
+            view.show();
+            place(view.0, program.0);
+            assert!(is_covered(&screen) && is_covered_over(view.id(), &screen));
+            assert!(!is_above_programs(view.id()));
+            place(program.0, view.0);
+            assert!(is_covered(&screen) && !is_covered_over(view.id(), &screen));
+            assert!(is_above_programs(view.id()));
+            minimize(program.id()).unwrap();
+            pump();
+            assert!(!is_above_programs(view.id()), "there is nothing below it any more");
+            assert!(!is_above_programs(0));
         }
 
         #[test]
@@ -2035,6 +2124,13 @@ mod tests {
             takes_top(&[surface(1, Rect::new(0, 0, 700, 520))], &sharp, REACH),
             "the reach grows with the scale"
         );
+    }
+
+    #[test]
+    fn windows_side_by_side_do_not_overlap() {
+        let left = Rect::new(0, 0, 1920, 1080);
+        assert!(overlap(left, Rect::new(1900, 1000, 500, 500)));
+        assert!(!overlap(left, Rect::new(1920, 0, 1920, 1080)) && !overlap(left, Rect::new(0, -40, 1920, 40)));
     }
 
     #[test]

@@ -77,6 +77,6 @@ describe('built-in names', () => {
 });
 
 it('hides what could be a password', () => {
-  for (const name of ['passwort', 'password', 'pw', 'db_pass', 'nt-hash', 'api_key', 'pin', 'schlüssel']) expect(isSecret(name), name).toBe(true);
-  for (const name of ['ziel', 'port', 'keyword', 'pinguin', 'passage', 'hashcat']) expect(isSecret(name), name).toBe(false);
+  for (const name of ['passwort', 'password', 'pw', 'db_pass', 'nt-hash', 'api_key', 'pin', 'schlüssel', 'kennwort', 'wlan-kennwort', 'wlanpasswort', 'passwd', 'db_pwd', 'passphrase', 'apikey', 'otp', 'psk', 'credentials', 'geheimnis', 'zugangsdaten']) expect(isSecret(name), name).toBe(true);
+  for (const name of ['ziel', 'port', 'keyword', 'pinguin', 'passage', 'hashcat', 'kennung']) expect(isSecret(name), name).toBe(false);
 });

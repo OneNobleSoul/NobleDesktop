@@ -11,9 +11,11 @@
   import { logError } from '$lib/errors';
   import { call, isTauri, on } from '$lib/ipc';
   import { translator } from '$lib/state/i18n.svelte';
-  import { Editor, MAX_MARKS } from './editor.svelte';
+  import { Deliveries, type Way } from './deliveries.svelte';
+  import { Editor, MAX_MARKS, type Loss } from './editor.svelte';
   import { flatten } from './export';
   import { commandOf } from './keys';
+  import type { Doc } from './marks';
   import Stage from './Stage.svelte';
   import Toolbar from './Toolbar.svelte';
 
@@ -25,20 +27,23 @@
     copied: ['Kopiert. Das Bild steht in keinem Verlauf.', 'Copied. The picture is in no history.'],
     saved: ['Gespeichert', 'Saved'], replaced: ['Datei ersetzt', 'File replaced'], reveal: ['Im Ordner zeigen', 'Show in folder'],
     full: ['Mehr als {n} Markierungen gehen nicht.', 'There can be at most {n} marks.'],
-    ask: ['Bild verwerfen?', 'Discard the picture?'], askText: ['Deine Änderungen sind weder kopiert noch gespeichert.', 'Your changes are neither copied nor saved.'],
+    ask: ['Bild verwerfen?', 'Discard the picture?'], askChanges: ['Änderungen verwerfen?', 'Discard the changes?'],
+    picture: ['Das Bild ist weder kopiert noch gespeichert.', 'The picture is neither copied nor saved.'],
+    changes: ['Deine Änderungen sind weder kopiert noch gespeichert.', 'Your changes are neither copied nor saved.'],
+    file: ['Deine letzten Änderungen fehlen in der gespeicherten Datei.', 'Your latest changes are missing in the saved file.'],
     keep: ['Weiter bearbeiten', 'Keep editing'], save: ['Speichern', 'Save'], discard: ['Verwerfen', 'Discard'],
   });
 
   let picture = $state.raw<ImageBitmap>();
   let editor = $state.raw<Editor>();
   let isGone = $state(false);
-  let busy = $state(false);
-  let asking = $state(false);
+  /** The question before the window goes, and what it is about. */
+  let asking = $state<Loss>();
   let isMaximized = $state(false);
   let zoom = $state<number | 'fit'>('fit');
   let shown = $state(1);
   let stage = $state<ReturnType<typeof Stage>>();
-  let hasFile = false;
+  const deliveries = new Deliveries(send);
 
   async function load(): Promise<void> {
     const { url, width, height, scale } = await call('shot_open');
@@ -58,16 +63,14 @@
   // Closing ------------------------------------------------------------------------
 
   const frame = () => import('@tauri-apps/api/window').then((m) => m.getCurrentWindow());
-  /** The app asks before the window goes, and answers a second question at once. So it has to hear every change. */
-  const tell = () => call('shot_unsaved', { on: isUnsaved }).catch(logError);
-  const isUnsaved = $derived(!!editor?.isUnsaved);
+  /** Only this page knows, and the app lets the window go without a question when it says no. */
+  const isUnsaved = $derived(deliveries.isBusy || !!editor?.loss);
+  const tell = (stays = false) => call('shot_unsaved', { on: isUnsaved, stays }).catch(logError);
 
   $effect(() => void tell());
-  $effect(() => on('shot:ask', async () => {
-    await tell();
-    if (isUnsaved) asking = true;
-    else void close();
-  }));
+  $effect(() => on('shot:ask', ({ quitting }) => void answer(quitting)));
+  // Saved after all, from the question or by a slow disk while it was open.
+  $effect(() => { if (asking && !isUnsaved) void leave(); });
   $effect(() => {
     if (!isTauri) return;
     const listening = frame().then(async (w) => {
@@ -80,60 +83,66 @@
 
   async function close(): Promise<void> {
     if (isTauri) await (await frame()).close();
-    else asking = isUnsaved;
+    else await answer(false);
   }
   async function leave(): Promise<void> {
     if (isTauri) await (await frame()).destroy();
-    else asking = false;
+    else asking = undefined;
   }
-  /** The second answer: the user stays, so the app forgets that it wanted to end. */
+  async function answer(quitting: boolean): Promise<void> {
+    await tell();
+    // Copying or saving may be all that is missing. But a disk that hangs must not keep the window for ever.
+    await Promise.race([deliveries.done, new Promise((over) => setTimeout(over, 3000))]);
+    if (asking) return;
+    const loss = editor?.loss;
+    // Who closes this window sees the picture, but who ends the app may have forgotten it.
+    const isNeeded = quitting ? !!loss : !!loss && loss !== 'picture';
+    if (isNeeded || deliveries.isBusy) asking = loss ?? 'picture';
+    else await leave();
+  }
+  /** The user stays, so the app forgets that it wanted to end. */
   function keep(): void {
-    asking = false;
-    void tell();
+    asking = undefined;
+    void tell(true);
   }
 
   // Copy and save ------------------------------------------------------------------
 
-  async function deliver(send: (png: Uint8Array) => Promise<void>): Promise<boolean> {
-    if (!editor || !picture || busy) return false;
-    editor.settle();
-    const { doc } = editor;
-    busy = true;
-    const done = await attempt(async () => {
-      await send(await flatten(picture!, doc));
+  async function send(way: Way, doc: Doc): Promise<boolean> {
+    const worked = await attempt(async () => {
+      const png = await flatten(picture!, doc);
+      if (way === 'copy') {
+        await call('shot_copy', png);
+        toast(t('copied'));
+      } else {
+        const path = await call('shot_save', png);
+        toast(t(editor!.hasFile ? 'replaced' : 'saved'), { action: { label: t('reveal'), run: () => void attempt(() => call('reveal_path', { path })) } });
+      }
       return true;
     });
-    busy = false;
-    if (!done) return false;
-    editor.finish(doc);
-    // The app takes the picture for saved now, but the user may have gone on meanwhile.
-    void tell();
-    return true;
+    if (worked) editor!.finish(way, doc);
+    return !!worked;
   }
-  const copy = () => deliver(async (png) => {
-    await call('shot_copy', png);
-    toast(t('copied'));
-  });
-  const save = () => deliver(async (png) => {
-    const path = await call('shot_save', png);
-    toast(t(hasFile ? 'replaced' : 'saved'), { action: { label: t('reveal'), run: () => void attempt(() => call('reveal_path', { path })) } });
-    hasFile = true;
-  });
-  const saveAndLeave = async () => ((await save()) ? leave() : keep());
+  async function deliver(way: Way): Promise<boolean> {
+    if (!editor) return false;
+    editor.settle();
+    return deliveries.add(way, editor.doc);
+  }
+  const saveAndLeave = async () => { if (!(await deliver('save'))) keep(); };
 
   function keys(e: KeyboardEvent): void {
     const target = e.target instanceof Element ? e.target : document.body;
-    const command = commandOf(e, !!target.closest('textarea'));
+    const text = target.closest('textarea');
+    const command = commandOf(e, !!text, !!text && text.selectionStart !== text.selectionEnd);
     if (!command) return;
-    // A button that is not a tool keeps its key.
-    if (command.do === 'apply' && (!editor?.frame || target.closest('button:not([aria-pressed])'))) return;
+    // A button keeps its key. Only the one that began the crop has nothing left to do.
+    if (command.do === 'apply' && (!editor?.frame || target.closest('button:not([data-tool="crop"])'))) return;
     // The dialog has keys of its own.
     if (asking && command.do !== 'nothing') return;
     e.preventDefault();
     if (!editor) return;
     switch (command.do) {
-      case 'copy': void copy(); break;
-      case 'save': void save(); break;
+      case 'copy': case 'save': void deliver(command.do); break;
       case 'undo': editor.undo(); break;
       case 'redo': editor.redo(); break;
       case 'use': editor.use(command.tool); break;
@@ -166,7 +175,7 @@
       <button type="button" class="close" aria-label={t('close')} onclick={() => void close()}><X /></button>
     </div>
   </header>
-  <Toolbar {editor} {busy} {zoom} {shown} onzoom={(next) => void stage?.zoomTo(next)} oncopy={() => void copy()} onsave={() => void save()} />
+  <Toolbar {editor} busy={deliveries.isBusy} {zoom} {shown} onzoom={(next) => void stage?.zoomTo(next)} oncopy={() => void deliver('copy')} onsave={() => void deliver('save')} />
   {#if editor && picture}
     <Stage bind:this={stage} {editor} {picture} bind:zoom bind:shown />
   {:else if isGone}
@@ -177,11 +186,11 @@
 </main>
 
 {#if asking}
-  <Modal title={t('ask')} onclose={keep}>
-    <p>{t('askText')}</p>
+  <Modal title={t(asking === 'file' ? 'askChanges' : 'ask')} onclose={keep}>
+    <p>{t(asking)}</p>
     {#snippet actions()}
       <Button variant="danger" onclick={() => void leave()}>{t('discard')}</Button>
-      <Button disabled={busy} onclick={() => void saveAndLeave()}>{t('save')}</Button>
+      <Button disabled={deliveries.isBusy} onclick={() => void saveAndLeave()}>{t('save')}</Button>
       <!-- svelte-ignore a11y_autofocus -->
       <Button variant="primary" autofocus onclick={keep}>{t('keep')}</Button>
     {/snippet}
@@ -190,7 +199,7 @@
 <Toaster />
 
 <style>
-  main { display: grid; grid-template-rows: 36px 44px 36px minmax(0, 1fr); height: 100%; background: var(--bg); color: var(--text); }
+  main { display: grid; grid-template: 36px 44px 36px minmax(0, 1fr) / minmax(0, 1fr); height: 100%; background: var(--bg); color: var(--text); }
   header { display: flex; align-items: center; justify-content: space-between; }
   .name { display: flex; align-items: center; gap: 9px; height: 100%; padding-left: 16px; font: 650 14px/1 var(--font-display); }
   .name svg { width: 16px; fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }

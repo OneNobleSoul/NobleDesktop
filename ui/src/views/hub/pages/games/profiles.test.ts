@@ -44,7 +44,7 @@ it('says in a few words what a profile does', () => {
   const volumes = [{ program: 'discord.exe', volume: 30 }, { program: 'system', volume: 0 }];
   expect(summary(profile(), looks)).toBe('Ändert noch nichts');
   expect(summary(profile({ lookId: 'nord', turbo: true, volumes }), looks)).toBe('Look Nordlicht, Turbo, 2 Lautstärken');
-  expect(summary(profile({ discreet: true, trueColors: true }), looks)).toBe('Nachtlicht aus, diskret');
+  expect(summary(profile({ discreet: true, trueColors: true }), looks)).toBe('Ohne Nachtlicht, diskret');
   expect(summary(profile({ lookId: 'weg' }), looks)).toBe('Look weg (gibt es nicht mehr)');
   // Until the looks are loaded nothing is missing.
   expect(summary(profile({ lookId: 'nord' }), null)).toBe('Look nord');
@@ -56,7 +56,7 @@ it('offers programs to turn down, but no game and nothing twice', () => {
   const sessions = [sound('Spotify.exe', 'Spotify Music'), sound('chrome.exe', 'Google Chrome'), sound('kart.exe', 'Kart'), sound('msedgewebview2.exe', 'WebView'), sound('', 'System')];
   const chosen = profile({ volumes: [{ program: 'discord.exe', volume: 30 }] });
   expect(volumeChoices(sessions, chosen, games({ extra: ['kart.exe'] }))).toEqual([
-    { program: 'spotify.exe', name: 'Spotify' }, { program: 'system', name: 'Systemklänge' }, { program: 'chrome.exe', name: 'Google Chrome' },
+    { program: 'spotify.exe', name: 'Spotify' }, { program: 'system', name: 'Systemsounds' }, { program: 'chrome.exe', name: 'Google Chrome' },
   ]);
   expect(volumeName('chrome.exe', sessions)).toBe('Google Chrome');
   expect(volumeName('vlc.exe', sessions)).toBe('vlc');

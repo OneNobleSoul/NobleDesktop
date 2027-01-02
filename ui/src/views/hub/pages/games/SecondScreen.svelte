@@ -16,8 +16,8 @@
   const t = translator({
     title: ['Zweiter Bildschirm', 'Second screen'],
     lead: [
-      'Füllt ein Spiel einen Bildschirm, zeigt ein anderer Uhr, Musik, Mixer, Nachrichten und Spielzeit in groß. Ein Klick darauf nimmt dem Spiel nicht den Fokus, und Fenster wie Discord liegen davor.',
-      'While a game fills one screen, another one shows clock, music, mixer, messages and playtime in large. A click on it does not take the focus from the game, and windows such as Discord lie in front of it.',
+      'Eine Ansicht für den Bildschirm neben dem Spiel: Uhr, Musik, Mixer, Nachrichten und Spielzeit in groß. Ein Klick darauf nimmt dem Spiel nicht den Fokus, und Fenster wie Discord liegen davor.',
+      'A view for the screen beside the game: clock, music, mixer, messages and playtime in large. A click on it does not take the focus from the game, and windows such as Discord lie in front of it.',
     ],
     auto: ['Beim Spielen von allein öffnen', 'Open by itself while you play'],
     autoHint: ['Zählt auch, wenn beim Spielen ein Video einen Bildschirm füllt.', 'Also counts when a video fills a screen while you play.'],

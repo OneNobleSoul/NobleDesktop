@@ -239,8 +239,9 @@ export interface Commands {
   shot_copy: [Uint8Array, void];
   /** PNG. Answers with the path of the file. */
   shot_save: [Uint8Array, string];
-  /** Whether changes would be lost. Also the answer to `shot:ask`. */
-  shot_unsaved: [{ on: boolean }, void];
+  /** Whether something would be lost with the window. Also the answer to `shot:ask`. `stays`: the user keeps the
+   *  picture open, so the app does not end either. */
+  shot_unsaved: [{ on: boolean; stays: boolean }, void];
 
   // System
   stats_get: [None, SystemStats];
@@ -388,8 +389,9 @@ export interface Events {
   monitors: null;
   /** The animal is on this monitor now. All overlays hear it. */
   'companion:here': CompanionPlace;
-  /** The overlay with the animal: run to that monitor, then `companion_go`. With its own number it stays. */
-  'companion:call': { to: number };
+  /** The overlay with the animal: run to that monitor, then `companion_go`. With its own number it stays. `who` is
+   *  only there for a second one that goes home alone. */
+  'companion:call': { to: number; who?: Who };
   'companion:carry': { x: number; y: number; who?: Who } | null;
   'companion:do': CompanionAct;
   /** Only when something was gained. */
@@ -415,8 +417,8 @@ export interface Events {
   /** A widget asks for too many files and has to stop. */
   'guest:flood': { id: string };
   discreet: DiscreetState;
-  /** An editor window should ask whether its picture may go. It answers with `shot_unsaved`. */
-  'shot:ask': null;
+  /** An editor window should ask whether its picture may go, or the whole app. It answers with `shot_unsaved`. */
+  'shot:ask': { quitting: boolean };
   /** Hub only, at most ten times a second. */
   'backup:progress': BackupProgress;
   'update:state': UpdateState;

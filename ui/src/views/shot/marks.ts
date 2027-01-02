@@ -32,6 +32,11 @@ export const isInside = (a: Area, { x, y }: Point): boolean => x >= a.x && y >= 
 
 const clamp = (value: number, from: number, to: number): number => Math.min(Math.max(value, from), to);
 
+/** The place closest to `at` from where something of this size stays inside. What is too large begins at the edge. */
+export function into({ x, y, w, h }: Area, at: Point, { width, height }: Size = { width: 0, height: 0 }): Point {
+  return { x: Math.max(x, Math.min(at.x, Math.floor(x + w - width))), y: Math.max(y, Math.min(at.y, Math.floor(y + h - height))) };
+}
+
 /**
  * All pixels the box between two places touches, cut at the edges of the picture. What the user has covered
  * only in part is covered whole, so no row or column of a word shows at the border.

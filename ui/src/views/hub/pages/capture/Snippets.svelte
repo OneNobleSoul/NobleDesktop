@@ -12,6 +12,7 @@
   import { translator } from '$lib/state/i18n.svelte';
   import { useSnippets } from '$lib/widgets/data/sources';
   import Empty from '../../parts/Empty.svelte';
+  import { focusNext } from '../../parts/focusRow.svelte';
   import Section from '../../parts/Section.svelte';
   import SnippetEditor from './SnippetEditor.svelte';
 
@@ -25,7 +26,8 @@
     emptyText: ['Speichere Texte und Befehle, die du oft brauchst. Du findest sie in der Schnellsuche.', 'Save texts and commands you need often. You find them in the quick search.'],
     remove: ['{name} löschen', 'Delete {name}'], removed: ['Baustein gelöscht', 'Snippet deleted'], undo: ['Rückgängig', 'Undo'],
     import: ['Importieren', 'Import'], export: ['Exportieren', 'Export'], exported: ['Gespeichert unter {path}', 'Saved to {path}'],
-    imported: ['Hinzugefügt: {n}, schon da: {m}', 'Added: {n}, already there: {m}'], useless: ['In dieser Datei ist kein brauchbarer Baustein.', 'There is no usable snippet in this file.'],
+    imported: ['Hinzugefügt: {n}, schon da: {m}', 'Added: {n}, already there: {m}'], skipped: ['{text}, nicht brauchbar: {n}', '{text}, not usable: {n}'],
+    useless: ['In dieser Datei ist kein brauchbarer Baustein.', 'There is no usable snippet in this file.'],
     privacy: ['Textbausteine sind nicht verschlüsselt. Passwörter gehören in einen Passwortmanager.', 'Text snippets are not encrypted. Passwords belong in a password manager.'],
     failed: ['Die Textbausteine lassen sich nicht laden: {error}', 'The text snippets cannot be loaded: {error}'],
   });
@@ -40,13 +42,18 @@
   /** Without a snippet it is a new one. */
   let editing = $state.raw<{ snippet?: TextSnippet } | null>(null);
 
+  let rows = $state<HTMLElement>();
+  const leave = focusNext(() => rows, () => list.map(({ id }) => id));
   async function remove(snippet: TextSnippet): Promise<void> {
+    leave(snippet.id);
     if (!(await attempt(() => snippets.remove(snippet.id).then(() => true)))) return;
     toast(t('removed'), { action: { label: t('undo'), run: () => void attempt(() => snippets.save(snippet)) } });
   }
   async function load(): Promise<void> {
     const result = await attempt(() => call('snippets_import'));
-    if (result) toast(result.added || result.known ? t('imported', { n: result.added, m: result.known }) : t('useless'));
+    if (!result) return;
+    const text = t('imported', { n: result.added, m: result.known });
+    toast(!result.added && !result.known ? t('useless') : result.skipped ? t('skipped', { text, n: result.skipped }) : text);
   }
   async function write(): Promise<void> {
     const path = await attempt(() => call('snippets_export'));
@@ -60,7 +67,7 @@
     <p role="alert">{t('failed', { error: stored.error })}</p>
   {:else if all.length}
     {#if canSearch}<TextField bind:value={query} type="search" label={t('search')} placeholder={t('search')} />{/if}
-    <ul>
+    <ul bind:this={rows}>
       {#each list as snippet (snippet.id)}
         <li>
           <button type="button" onclick={() => (editing = { snippet })}><strong>{snippet.title}</strong><small>{oneLine(snippet.text)}</small></button>

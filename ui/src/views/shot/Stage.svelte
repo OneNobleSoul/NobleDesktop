@@ -271,7 +271,7 @@
           <i class="rest" style:left="{x * scale}px" style:top="{y * scale}px" style:width="{w * scale}px" style:height="{h * scale}px"></i>
         {/if}
         {#if editor.text}
-          <TextEntry {editor} text={editor.text.text} left={(editor.text.at.x - view.x) * scale} top={(editor.text.at.y - view.y) * scale} {scale} />
+          <TextEntry {editor} text={editor.text.text} left={(editor.textAt.x - view.x) * scale} top={(editor.textAt.y - view.y) * scale} {scale} />
         {/if}
       </div>
       {#if editor.frame}

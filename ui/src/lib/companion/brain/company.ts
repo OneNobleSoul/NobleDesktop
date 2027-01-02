@@ -10,7 +10,7 @@ const CATCHES = 3;
 /** Distances as a share of the mean size. */
 const CATCH = 0.7;
 /** Two that lie next to each other. */
-export const SIDE_BY_SIDE = 0.85;
+const SIDE_BY_SIDE = 0.85;
 const CROWDED = 0.45;
 /** A chase needs so much room. */
 const ROOM = 6;
@@ -43,6 +43,8 @@ export class Company {
     this.pause = this.between(20, PAUSE[1]);
     a.bedside = () => this.bedside(a);
     b.bedside = () => this.bedside(b);
+    a.beside = (x) => this.beside(a, x);
+    b.beside = (x) => this.beside(b, x);
   }
 
   /** One of them goes away. */
@@ -50,6 +52,7 @@ export class Company {
     this.stop();
     for (const one of [this.a, this.b]) {
       one.bedside = () => null;
+      one.beside = (x) => x;
       one.cosy = false;
     }
   }
@@ -186,13 +189,21 @@ export class Company {
     me.face(at.x);
   }
 
-  /** A place beside the other one while that sleeps, on the side with room. */
-  private bedside(me: Brain): number | null {
+  /** A place next to the other one, on the near side if there is room. */
+  private next(me: Brain): number | null {
     const mate = this.other(me);
-    if (!mate.inBed || !this.level) return null;
     const away = this.size * SIDE_BY_SIDE * (me.x < mate.x ? -1 : 1);
     const places = [mate.x + away, mate.x - away];
     return places.find((x) => Math.abs(me.world.clamp(x, me.on) - x) < 1) ?? null;
+  }
+  private bedside(me: Brain): number | null {
+    return this.other(me).inBed && this.level ? this.next(me) : null;
+  }
+  /** Nobody gets one that sleeps out of its place. Otherwise `b` makes room. */
+  private beside(me: Brain, x: number): number {
+    const mate = this.other(me);
+    if (!(mate.inBed || me === this.b) || !this.level || Math.abs(mate.x - x) >= this.size * SIDE_BY_SIDE) return x;
+    return this.next(me) ?? x;
   }
 
   /** Two that rest on the same spot look like one animal with eight legs. */
@@ -210,6 +221,7 @@ export class Company {
     const way = Math.sign(goes.x - mate.x) || 1;
     const room = (to: number) => Math.abs(world.clamp(to, on) - mate.x);
     const [near, far] = [mate.x + way * size, mate.x - way * size];
-    goes.goTo(room(near) >= room(far) * 0.9 ? near : far, false);
+    // On a narrow window there is no room for two.
+    if (Math.max(room(near), room(far)) >= size * CROWDED) goes.goTo(room(near) >= room(far) * 0.9 ? near : far, false);
   }
 }

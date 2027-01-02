@@ -12,7 +12,7 @@
   import { app, flushSettings } from '$lib/state/app.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import type { AudioSession, GameProfile, GameVolume } from '$lib/types';
-  import { focusRow } from './focusRow';
+  import { focusRow } from '../../parts/focusRow.svelte';
   import { MAX_VOLUMES, NEW_VOLUME, volumeChoices, volumeName } from './profiles';
 
   interface Props { profile: GameProfile; onchange: (volumes: GameVolume[]) => void }

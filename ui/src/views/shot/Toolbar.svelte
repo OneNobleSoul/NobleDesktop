@@ -65,7 +65,7 @@
     {#each tools as { id, icon: Icon } (id)}
       <button
         type="button" class="tool" title="{t(id)} ({TOOL_KEYS[id].toUpperCase()})" aria-label={t(id)} aria-pressed={editor?.tool === id} aria-keyshortcuts={TOOL_KEYS[id]}
-        disabled={!editor} onclick={() => editor?.use(id)}
+        data-tool={id} disabled={!editor} onclick={() => editor?.use(id)}
       >
         {#if Icon}<Icon />
         {:else if id === 'black'}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h11M3 19h8" /><rect x="3" y="8.5" width="18" height="7" rx="1" class="full" /></svg>
@@ -134,7 +134,7 @@
   .zoom { display: flex; align-items: center; gap: 2px; flex: none; }
   .zoom span { padding-right: 8px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   .zoom :global([aria-pressed='true']) { background: var(--press); }
-  @media (min-width: 1240px) {
+  @media (min-width: 1280px) {
     .tool { padding: 0 12px 0 10px; }
     .tool span { display: inline; }
   }

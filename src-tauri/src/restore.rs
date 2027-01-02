@@ -19,6 +19,7 @@ use crate::state::{lock, now_ms};
 pub enum Change {
     Cursor,
     PowerPlan,
+    DockEdge,
     Taskbar,
     DesktopIcons,
     NightLight,
@@ -29,9 +30,10 @@ pub enum Change {
 }
 
 impl Change {
-    pub const ALL: [Change; 9] = [
+    pub const ALL: [Change; 10] = [
         Self::Cursor,
         Self::PowerPlan,
+        Self::DockEdge,
         Self::Taskbar,
         Self::DesktopIcons,
         Self::NightLight,
@@ -45,6 +47,7 @@ impl Change {
         match self {
             Self::Cursor => "cursor",
             Self::PowerPlan => "powerPlan",
+            Self::DockEdge => "dockEdge",
             Self::Taskbar => "taskbar",
             Self::DesktopIcons => "desktopIcons",
             Self::NightLight => "nightLight",
@@ -60,6 +63,7 @@ impl Change {
         match self {
             Self::Cursor => ("Mauszeiger", "Mouse pointer"),
             Self::PowerPlan => ("Energieplan", "Power plan"),
+            Self::DockEdge => ("Freier Platz für das Dock", "Space for the dock"),
             Self::Taskbar => ("Taskleiste", "Taskbar"),
             Self::DesktopIcons => ("Desktop-Symbole", "Desktop icons"),
             Self::NightLight => ("Bildschirmfarben", "Screen colours"),
@@ -103,6 +107,7 @@ pub fn undo(journal: &Mutex<Journal>, change: Change) -> Result<()> {
                 .ok_or_else(|| AppError::msg("power plan missing in the journal"))?;
             noble_win::power::set_scheme(guid)?;
         }
+        Change::DockEdge => crate::dock::release(&original),
         Change::Taskbar => noble_win::taskbar::show(original.as_bool().unwrap_or(false))?,
         Change::DesktopIcons => noble_win::desktop::set_icons_visible(true)?,
         Change::NightLight => noble_win::display::set_gamma(None)?,
@@ -138,30 +143,48 @@ pub fn undo_all(journal: &Mutex<Journal>) -> (Vec<RestoreEntry>, Vec<AppError>) 
 pub fn switch_off(settings: &mut Settings) {
     settings.appearance.cursor.shape = CursorShape::System;
     settings.dock.hide_taskbar = false;
+    settings.dock.reserve = false;
     settings.desktop.hide_icons = false;
     settings.night_light.enabled = false;
     settings.startup.autostart = false;
 }
 
 /// `--restore` without a user interface. With `keep_settings` the app will change Windows again at its
-/// next start. Returns the exit code.
+/// next start. Returns the exit code, which is [`WAITS`] when everything that is left waits for a program or a
+/// microphone.
 pub fn run_headless(data: PathBuf, keep_settings: bool) -> i32 {
     // Two processes must not work with the same files, and a running app would hide the taskbar again.
     if !crate::app::end_running() {
         eprintln!("NobleDesktop is still running");
         return 1;
     }
-    let errors = restore_offline(&data, keep_settings).unwrap_or_else(|error| vec![error]);
+    let (errors, left) = restore_offline(&data, keep_settings).unwrap_or_else(|error| (vec![error], Vec::new()));
     for error in &errors {
         eprintln!("{error}");
     }
-    i32::from(!errors.is_empty())
+    exit_code(errors.len(), &left)
 }
 
-fn restore_offline(data: &Path, keep_settings: bool) -> Result<Vec<AppError>> {
-    let (_, mut errors) = undo_all(&Mutex::new(Journal::open(data)?));
+/// Also in the script of the uninstaller, which has an explanation for it.
+const WAITS: i32 = 2;
+
+/// Every change that is still there has caused one of the errors.
+fn exit_code(errors: usize, left: &[String]) -> i32 {
+    let waits = |id: &String| [Change::Volumes, Change::Microphones].iter().any(|change| change.id() == id);
+    match errors {
+        0 => 0,
+        _ if errors == left.len() && left.iter().all(waits) => WAITS,
+        _ => 1,
+    }
+}
+
+/// Returns the errors and the ids of what is still changed.
+fn restore_offline(data: &Path, keep_settings: bool) -> Result<(Vec<AppError>, Vec<String>)> {
+    let journal = Mutex::new(Journal::open(data)?);
+    let (_, mut errors) = undo_all(&journal);
+    let left = lock(&journal).ids_for_restore();
     if keep_settings {
-        return Ok(errors);
+        return Ok((errors, left));
     }
     let mut settings = SettingsStore::open(data)?;
     let mut next = settings.get().clone();
@@ -171,7 +194,7 @@ fn restore_offline(data: &Path, keep_settings: bool) -> Result<Vec<AppError>> {
             errors.push(error.into());
         }
     }
-    Ok(errors)
+    Ok((errors, left))
 }
 
 #[cfg(test)]
@@ -179,12 +202,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_uninstaller_hears_when_only_a_program_or_a_microphone_is_missing() {
+        let left = |list: &[Change]| -> Vec<String> { list.iter().map(|change| change.id().to_owned()).collect() };
+        assert_eq!(exit_code(0, &[]), 0);
+        assert_eq!(exit_code(1, &left(&[Change::Volumes])), WAITS);
+        assert_eq!(exit_code(2, &left(&[Change::Microphones, Change::Volumes])), WAITS);
+        assert_eq!(exit_code(2, &left(&[Change::Hosts, Change::Volumes])), 1);
+        assert_eq!(exit_code(2, &left(&[Change::Volumes])), 1, "the settings could not be saved");
+        assert_eq!(exit_code(1, &[]), 1, "nothing could be read");
+    }
+
+    #[test]
     fn nothing_that_was_put_back_is_changed_again() {
         let mut settings = Settings::default();
         settings.dock.hide_taskbar = true;
+        settings.dock.reserve = true;
         settings.desktop.hide_icons = true;
         switch_off(&mut settings);
-        assert!(!settings.dock.hide_taskbar && !settings.desktop.hide_icons);
+        assert!(!settings.dock.hide_taskbar && !settings.dock.reserve && !settings.desktop.hide_icons);
     }
 
     #[test]

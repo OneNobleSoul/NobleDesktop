@@ -1,9 +1,16 @@
 // What the user does with the picture: tools, marks, and what is still open, a text or a new frame.
-import { COLORS, isSame, TEXT_SIZES, whole, WIDTHS, type Area, type ColorName, type Doc, type Mark, type Point, type Size, type Thickness, type Tool } from './marks';
+import { COLORS, into, isSame, TEXT_SIZES, whole, WIDTHS, type Area, type ColorName, type Doc, type Mark, type Point, type Size, type Thickness, type Tool } from './marks';
+import type { Way } from './deliveries.svelte';
 import { History } from './history.svelte';
 
 export const MAX_MARKS = 500;
 export const MAX_TEXT = 2000;
+
+/**
+ * What would be lost with the window: a picture that is nowhere else yet, changes to it, or changes that are
+ * missing in its file.
+ */
+export type Loss = 'picture' | 'changes' | 'file';
 
 export class Editor {
   readonly #history: History;
@@ -13,12 +20,13 @@ export class Editor {
   /** A highlighter is yellow and an arrow red, until the user says something else. */
   #colors = $state<{ highlight: ColorName; other: ColorName }>({ highlight: 'yellow', other: 'red' });
   thickness = $state<Thickness>('m');
-  /** The text being typed. */
-  text = $state.raw<{ at: Point; text: string } | null>(null);
+  /** The text being typed, where the user clicked for it, and the room it needs as soon as that is known. */
+  text = $state.raw<{ at: Point; text: string; room?: Size } | null>(null);
   /** The crop being chosen, only with that tool. */
   frame = $state.raw<Area | null>(null);
-  /** As it was last copied or saved. */
-  #finished = $state.raw<Doc | null>(null);
+  #copied = $state.raw<Doc | null>(null);
+  /** As it is in the file. */
+  #saved = $state.raw<Doc | null>(null);
 
   /** `onfull` tells that a mark was not taken. */
   constructor(readonly size: Size, readonly scale: number, readonly onfull: () => void = () => {}) {
@@ -36,8 +44,17 @@ export class Editor {
   /** A text or a frame that is not part of the picture yet. */
   get isOpen(): boolean { return !!this.text?.text.trim() || (!!this.frame && !isSame(this.frame, this.doc.crop)); }
 
-  /** Something would be lost with the window. */
-  get isUnsaved(): boolean { return this.isOpen || (this.doc !== this.#history.start && this.doc !== this.#finished); }
+  /** Where the text being typed stands. It moves back from the edge, so all of it can be read. */
+  get textAt(): Point { return this.text ? into(this.doc.crop, this.text.at, this.text.room) : { x: 0, y: 0 }; }
+
+  get hasFile(): boolean { return !!this.#saved; }
+
+  get loss(): Loss | null {
+    // A copy is not enough any more. What the user has blacked out since would still be in the file.
+    if (this.#saved) return this.isOpen || this.doc !== this.#saved ? 'file' : null;
+    if (this.isOpen || (this.doc !== this.#history.start && this.doc !== this.#copied)) return 'changes';
+    return this.#copied ? null : 'picture';
+  }
 
   get colorName(): ColorName { return this.#tool === 'highlight' ? this.#colors.highlight : this.#colors.other; }
   set colorName(name: ColorName) { this.#colors[this.#tool === 'highlight' ? 'highlight' : 'other'] = name; }
@@ -64,9 +81,9 @@ export class Editor {
    * the picture or the tool, so the file always is what the user sees.
    */
   settle(): void {
-    const { text, frame } = this;
+    const { text, textAt: at, frame } = this;
     this.text = null;
-    if (text?.text.trim()) this.add({ kind: 'text', at: text.at, text: text.text.trimEnd(), color: this.color, size: this.textSize });
+    if (text?.text.trim()) this.add({ kind: 'text', at, text: text.text.trimEnd(), color: this.color, size: this.textSize });
     if (frame && !isSame(frame, this.doc.crop)) this.#history.push({ ...this.doc, crop: frame });
   }
 
@@ -91,5 +108,8 @@ export class Editor {
   }
 
   /** `doc` was copied or saved. The user may have gone on since. */
-  finish(doc: Doc): void { this.#finished = doc; }
+  finish(way: Way, doc: Doc): void {
+    if (way === 'copy') this.#copied = doc;
+    else this.#saved = doc;
+  }
 }

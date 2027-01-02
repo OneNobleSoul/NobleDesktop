@@ -136,10 +136,13 @@ it('tells the result of an import, but nothing after a cancelled one', async () 
   await open();
   await press('Importieren');
   expect(toasts).toHaveLength(0);
-  backend.imported = { added: 2, known: 1 };
+  backend.imported = { added: 2, known: 1, skipped: 0 };
   await press('Importieren');
   expect(toasts.at(-1)?.text).toBe('Hinzugefügt: 2, schon da: 1');
-  backend.imported = { added: 0, known: 0 };
+  backend.imported = { added: 2, known: 0, skipped: 3 };
+  await press('Importieren');
+  expect(toasts.at(-1)?.text).toBe('Hinzugefügt: 2, schon da: 0, nicht brauchbar: 3');
+  backend.imported = { added: 0, known: 0, skipped: 3 };
   await press('Importieren');
   expect(toasts.at(-1)?.text).toBe('In dieser Datei ist kein brauchbarer Baustein.');
 });

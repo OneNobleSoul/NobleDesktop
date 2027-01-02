@@ -1,5 +1,6 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Brain } from '$lib/companion/brain';
 import { defaultSettings } from '$lib/defaults';
 import { app } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
@@ -15,6 +16,7 @@ vi.mock('$lib/ipc', async (original) => ({
     if (name === 'companion_nap') backend.nap.push(args!.on);
     if (name === 'open_hub' || name === 'companion_go') backend.sent.push(args);
     if (name === 'companion_place') return { monitor: backend.place, arrival: null };
+    if (name === 'get_env') return app.env;
     return name === 'messages_unread' ? [] : {};
   },
   on: (event: string, run: (value: unknown) => void) => {
@@ -208,6 +210,40 @@ describe('with a second animal', () => {
     expect(document.querySelectorAll('.treat')).toHaveLength(1);
     tell('companion:do', 'treat');
     expect(document.querySelectorAll('.treat')).toHaveLength(3);
+  });
+
+  it('nobody feels like travelling while one is in bed, or when the first one does not roam', async () => {
+    const abroad = vi.spyOn(Brain.prototype, 'abroad', 'set');
+    const last = () => abroad.mock.calls.slice(-2).map(([on]) => on);
+    addMonitor();
+    await open('overlay', { ...second(), everywhere: true });
+    expect(last()).toEqual([true, true]);
+    menuOf(0);
+    press('Schlafen legen');
+    expect(last()).toEqual([false, false]);
+    menuOf(0);
+    press('Aufwecken');
+    expect(last()).toEqual([true, true]);
+    app.settings.appearance.companion.behavior = 'followMouse';
+    flushSync();
+    expect(last()).toEqual([false, false]);
+    abroad.mockRestore();
+  });
+
+  it('a guest goes home alone, unless it is called back', async () => {
+    const x = () => Number(/translate\(([-\d.]+)px/.exec(document.querySelectorAll<HTMLElement>('.animal')[1]!.style.transform)![1]);
+    addMonitor();
+    await open('overlay', { ...second({ apart: true, monitor: 1 }), everywhere: true });
+    tell('companion:here', { monitor: 0, arrival: null, guest: true });
+    expect(names()).toHaveLength(2);
+    const edge = x();
+    await vi.waitFor(() => expect(x()).toBeLessThan(edge - 10), 3000);
+    tell('companion:call', { to: 1, who: 'second' });
+    tell('companion:call', { to: 0, who: 'second' });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(backend.sent).toEqual([]);
+    tell('companion:call', { to: 1, who: 'second' });
+    await vi.waitFor(() => expect(backend.sent).toEqual([{ to: 1, arrival: { side: 'left', who: 'second' } }]), 3000);
   });
 
   it('the one in the hand is shown where it is carried to', async () => {
