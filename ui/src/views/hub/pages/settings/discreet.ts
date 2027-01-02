@@ -1,4 +1,4 @@
-import { local } from '$lib/state/i18n.svelte';
+import { local, translator } from '$lib/state/i18n.svelte';
 import type { LocalText } from '$lib/types';
 
 /** Windows of ours by the start of their label. */
@@ -22,3 +22,13 @@ export function windowNames(labels: string[]): string {
   const names = labels.map((label) => NAMES[label.split('-')[0]!]).filter((name) => name !== undefined);
   return [...new Set(names.map(local))].join(', ');
 }
+
+const cannot = translator({
+  old: ['Der Diskret-Modus braucht Windows 10 ab Version 2004.', 'Discreet mode needs Windows 10 version 2004 or later.'],
+  remote: ['Über Remotedesktop geht es nicht. Windows würde die Fenster auch vor dir verbergen.', 'This does not work over Remote Desktop. Windows would hide the windows from you as well.'],
+});
+/** Since this build a program can leave its windows out. */
+const FIRST_BUILD = 19041;
+
+/** Why discreet mode is not possible. */
+export const whyUnsupported = (osBuild: number): string => cannot(osBuild >= FIRST_BUILD ? 'remote' : 'old');

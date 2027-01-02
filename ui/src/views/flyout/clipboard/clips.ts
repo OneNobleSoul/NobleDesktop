@@ -1,3 +1,4 @@
+import { firstLine, MAX_TEXT, type TextSnippet } from '$lib/snippets/store';
 import type { ClipEntry, ClipKind } from '$lib/types';
 
 export type Preview =
@@ -40,6 +41,13 @@ export function preview(entry: ClipEntry): Preview {
     default:
       return { kind: entry.kind, text: excerpt(entry.text, entry.kind === 'code' ? 4 : 2), lines: entry.text.trim().split('\n').length };
   }
+}
+
+/** A copied text as a text snippet, with its first line as the title. Nothing in it is replaced. */
+export function asSnippet({ kind, text }: ClipEntry): Pick<TextSnippet, 'title' | 'text' | 'keywords' | 'fields'> | undefined {
+  const title = firstLine(text);
+  if (!['text', 'code', 'link'].includes(kind) || !title || text.length > MAX_TEXT) return undefined;
+  return { title, text: text.replace(/\r\n?/g, '\n'), keywords: '', fields: [] };
 }
 
 export type ClipFilter = ClipKind | 'all';

@@ -49,7 +49,7 @@ export function screenshotMock(_emit: Emit, _empty: boolean): Handlers<'screensh
       return { url: sample(width!, height!), width: width!, height: height!, scale: mode === 'large' ? 1.5 : 1 };
     },
     shot_copy: () => done(undefined),
-    shot_save: () => done('C:\\Users\\Demo\\Pictures\\NobleDesktop\\Bildschirmfoto 2027-01-02 14-05-09.png'),
+    shot_save: () => done('C:\\Users\\Demo\\Pictures\\NobleDesktop\\NobleDesktop 2027-01-02 14.05.09.png'),
     shot_unsaved: () => {},
   };
 }

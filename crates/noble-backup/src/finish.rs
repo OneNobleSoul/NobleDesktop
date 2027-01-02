@@ -314,7 +314,12 @@ mod tests {
         assert_eq!(after.settings.appearance.wallpaper.kind, WallpaperKind::Image);
         assert_eq!(after.looks[0].appearance.wallpaper.path, lake);
         assert_eq!(after.settings.active_look.as_deref(), Some("meins"));
-        assert_eq!(after.settings.dock.pinned, before.settings.dock.pinned);
+        assert_eq!(after.settings.dock, before.settings.dock);
+        assert_eq!(after.settings.games, before.settings.games);
+        assert_eq!(after.settings.games.profiles[1].look_id, "meins");
+        assert_eq!(after.settings.companion, before.settings.companion);
+        assert_eq!(after.settings.companion.second.look.name, "Tom");
+        assert_eq!(after.settings.screenshot, before.settings.screenshot);
         assert_eq!(after.notes[0].cover, format!("file:{}", media(&hashed(b"cover", "jpg"))));
         assert_eq!((after.notes[0].updated_at, &after.notes[0].body), (5000, &before.notes[0].body));
         assert_eq!(after.notes[1], before.notes[1]);

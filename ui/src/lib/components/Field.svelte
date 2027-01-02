@@ -18,6 +18,8 @@
   .row { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 52px; padding: 8px 0; }
   .row + :global(.row) { border-top: 1px solid var(--line); }
   .stacked { display: grid; gap: 10px; justify-content: stretch; }
+  /* A screen that is not connected has a long name. */
+  .stacked .control :global(select) { max-width: min(260px, 100%); }
   .text { display: grid; gap: 2px; min-width: 0; }
   small { color: var(--muted); font-size: 13px; max-width: 60ch; }
   .control { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }

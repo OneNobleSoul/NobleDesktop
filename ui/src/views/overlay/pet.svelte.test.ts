@@ -5,7 +5,7 @@ import { app } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
 import type { CompanionAct } from '$lib/types';
 import { PAWS } from './place';
-import Pet from './Pet.svelte';
+import Pets from './Pets.svelte';
 
 const events = vi.hoisted(() => new Map<string, (value: unknown) => void>());
 vi.mock('$lib/ipc', async (original) => ({
@@ -29,10 +29,10 @@ afterEach(() => close?.());
 
 function open(paused: boolean) {
   const props = $state({
-    monitor: 0, paused, width: 1920, height: 1080, ground: 1030, attention: { seconds: 0, startled: false }, arrival: null,
-    wear: app.settings.appearance.companion.wear, touchable: [],
+    monitor: 0, paused, width: 1920, height: 1080, ground: 1030, attention: { seconds: 0, startled: false }, touchable: [],
+    animals: [{ who: 'first' as const, look: app.settings.appearance.companion, wear: app.settings.appearance.companion.wear, arrival: null, behind: false, follows: true }],
   });
-  const pet = mount(Pet, { target: document.body, props });
+  const pet = mount(Pets, { target: document.body, props });
   close = () => void unmount(pet);
   flushSync();
   return props;

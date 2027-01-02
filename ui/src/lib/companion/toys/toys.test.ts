@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Platform } from '../../types';
+import { Brain } from '../brain';
 import { World } from '../brain/world';
+import { builds } from '../rig/builds';
 import { SKIN_IDS, skinDef } from '../skins';
 import { Ball } from './ball';
+import { createToy } from './create';
+import { Play } from './play';
 import type { Toy } from './toy';
+import { Toybox } from './toybox';
 import { Treat, treatFor } from './treat';
 import { bitesOf, bittenAt, TREAT_ART } from './treat-art';
 
@@ -181,6 +186,117 @@ describe('ball', () => {
     run(ball, 5);
     expect(lowest(ball)).toBeLessThanOrEqual(ball.r + 0.1);
     expect(Math.min(...points(ball, 0))).toBeLessThan(-ball.r * 1.8);
+  });
+});
+
+describe('tennis ball', () => {
+  it('jumps higher than the ball of yarn and has no loose end', () => {
+    const after = (ball: Ball): number => {
+      let top = GROUND;
+      let landed = false;
+      run(ball, 6, () => {
+        landed ||= ball.vy < 0;
+        if (landed) top = Math.min(top, ball.y);
+      });
+      expect(ball.awake).toBe(false);
+      return top;
+    };
+    const tennis = createToy('tennis', world(), 400, 500);
+    expect(after(tennis)).toBeLessThan(after(createToy('yarn', world(), 400, 500)) - SIZE * 0.5);
+    expect(tennis.drawn).toMatchObject({ kind: 'tennis', thread: '', r: 11, y: GROUND - 11 });
+  });
+});
+
+describe('wind-up mouse', () => {
+  it('runs until the spring is empty and stays upright', () => {
+    const mouse = createToy('mouse', world(), 1000, GROUND);
+    run(mouse, 1);
+    expect(mouse.awake).toBe(false);
+    mouse.kick(-60, 0);
+    const way: number[] = [];
+    const keys: number[] = [];
+    run(mouse, 5, () => {
+      way.push(mouse.x);
+      keys.push(mouse.drawn.key!);
+      expect(Math.abs(mouse.turn)).toBeLessThan(3);
+      expect(Math.abs(mouse.vx)).toBeLessThanOrEqual(SIZE * 1.6);
+    });
+    expect(mouse.drawn.side).toBe(-1);
+    expect(1000 - way.at(-1)!).toBeGreaterThan(SIZE * 4);
+    expect(way.every((x, i) => i === 0 || x < way[i - 1]!)).toBe(true);
+    expect(keys.every((key, i) => i === 0 || key < keys[i - 1]!)).toBe(true);
+    run(mouse, 3);
+    expect(mouse).toMatchObject({ awake: false, vx: 0, turn: 0, y: GROUND - mouse.r });
+    expect(mouse.drawn.key).toBe(0);
+  });
+
+  it('turns around at the edge of the screen', () => {
+    const mouse = createToy('mouse', world(), 1850, GROUND);
+    run(mouse, 1);
+    mouse.kick(200, 0);
+    run(mouse, 4);
+    expect(mouse.drawn.side).toBe(-1);
+    expect(mouse.x).toBeLessThan(1850);
+  });
+
+  it('runs on a window to its end and on the ground below', () => {
+    const mouse = createToy('mouse', world(p(1, 300, 700, 500)), 500, 600);
+    mouse.kick(100, 0);
+    run(mouse, 1);
+    expect(mouse.on?.hwnd).toBe(1);
+    run(mouse, 6);
+    expect(mouse.on).toBeNull();
+    expect(mouse.y).toBeCloseTo(GROUND - mouse.r);
+    expect(mouse.x).toBeGreaterThan(900);
+  });
+
+  it('is wound up by hand and looks where the hand goes', () => {
+    const mouse = createToy('mouse', world(), 800, GROUND);
+    mouse.grab(800, 800);
+    let x = 800;
+    run(mouse, 0.5, () => mouse.drag((x -= 6), 800));
+    expect(mouse.drawn.side).toBe(-1);
+    mouse.release();
+    const from = mouse.x;
+    run(mouse, 9);
+    expect(mouse.awake).toBe(false);
+    expect(from - mouse.x).toBeGreaterThan(SIZE * 3);
+  });
+
+  it('is caught by the animal while it runs or soon after', () => {
+    for (let seed = 1; seed < 9; seed++) {
+      let s = seed * 77;
+      const random = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      const pet = new Brain(SIZE, 'roam', random);
+      pet.place(1920, GROUND);
+      const box = new Toybox(random);
+      const play = new Play(pet, () => builds.cat, box, random);
+      box.join(play);
+      pet.errand = (dt) => play.steer(dt);
+      box.throwBall(play, 'mouse');
+      // A hit winds it up again.
+      let wound = 0;
+      let key = 0;
+      for (let t = 0; t < 45; t += 1 / 60) {
+        box.step(1 / 60);
+        pet.tick(1 / 60);
+        const now = box.ball!.drawn.key!;
+        if (now > key + 1) wound++;
+        key = now;
+      }
+      expect(wound, `seed ${seed}`).toBeGreaterThan(4);
+    }
+  });
+
+  it('survives any time step', () => {
+    for (const dt of [0, -1, 0.0001, 0.5, 30, Number.NaN]) {
+      const w = world(p(1, 300, 700, 500));
+      const mouse = createToy('mouse', w, 700, 600);
+      mouse.kick(900, -900);
+      for (let i = 0; i < 50; i++) mouse.step(dt);
+      expect([mouse.x, mouse.y, mouse.vx, mouse.vy, mouse.turn].every(Number.isFinite)).toBe(true);
+      expect(inside(mouse, w)).toBe(true);
+    }
   });
 });
 

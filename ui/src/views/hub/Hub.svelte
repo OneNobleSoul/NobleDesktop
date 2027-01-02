@@ -27,7 +27,7 @@
   let sheet = $state<HTMLElement>();
   const page = $derived(pageDef(hub.page).load());
   /** Maximized, only the background reaches below a floating dock. */
-  const covered = $derived(hub.maximized ? belowDock(app.env.monitors) : [0, 0, 0, 0]);
+  const covered = $derived(hub.maximized ? belowDock(app.env.monitors, app.env.workAreas) : [0, 0, 0, 0]);
 
   watchWorkArea();
   $effect(watchVisuals);

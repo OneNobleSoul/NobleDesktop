@@ -1,17 +1,19 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultSettings } from '$lib/defaults';
 import { app } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
 import type { Rect } from '$lib/types';
 import CompanionLayer from './CompanionLayer.svelte';
 
-const backend = vi.hoisted(() => ({ listeners: new Map<string, Set<(value: unknown) => void>>(), regions: [] as unknown[][], front: [] as boolean[], place: 0 }));
+const backend = vi.hoisted(() => ({ listeners: new Map<string, Set<(value: unknown) => void>>(), regions: [] as unknown[][], front: [] as boolean[], nap: [] as boolean[], place: 0, sent: [] as unknown[] }));
 vi.mock('$lib/ipc', async (original) => ({
   ...(await original<typeof import('$lib/ipc')>()),
-  call: async (name: string, args?: { regions: unknown[]; on: boolean }) => {
+  call: async (name: string, args?: { regions: unknown[]; on: boolean; patch: unknown }) => {
     if (name === 'set_hit_regions') backend.regions.push(args!.regions);
     if (name === 'companion_front') backend.front.push(args!.on);
+    if (name === 'companion_nap') backend.nap.push(args!.on);
+    if (name === 'open_hub' || name === 'companion_go') backend.sent.push(args);
     if (name === 'companion_place') return { monitor: backend.place, arrival: null };
     return name === 'messages_unread' ? [] : {};
   },
@@ -29,7 +31,7 @@ beforeEach(() => {
   setLanguage('de');
   app.settings = defaultSettings();
   app.env = { monitors: [{ index: 0, x: 0, y: 0, width: 1920, height: 1080, workX: 0, workY: 0, workWidth: 1920, workHeight: 1030, scale: 1, primary: true, name: '' }] } as unknown as typeof app.env;
-  Object.assign(backend, { regions: [], front: [], place: 0 });
+  Object.assign(backend, { regions: [], front: [], nap: [], place: 0, sent: [] });
   backend.listeners.clear();
 });
 afterEach(() => close?.());
@@ -115,4 +117,120 @@ it('rests when the app says so, and not with the other visuals', async () => {
   expect(disabled()).toBe(false);
   tell('companion:rests', true);
   expect(disabled()).toBe(true);
+});
+
+describe('with a second animal', () => {
+  const second = (change: Partial<typeof app.settings.companion.second> = {}) => ({ second: { ...app.settings.companion.second, enabled: true, ...change } });
+  const touch = () => [...document.querySelectorAll<HTMLElement>('button.touch')];
+  const names = () => touch().map((b) => b.getAttribute('aria-label'));
+  const menuOf = (who: number): string[] => {
+    touch()[who]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSync();
+    return entries().map((b) => b.textContent.trim());
+  };
+  const entries = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')];
+  const press = (label: string) => {
+    entries().find((b) => b.textContent.trim() === label)!.click();
+    flushSync();
+  };
+  const other = { index: 1, x: 1920, y: 0, width: 1920, height: 1080, workX: 1920, workY: 0, workWidth: 1920, workHeight: 1080, scale: 1, primary: false, name: 'B' };
+  const addMonitor = () => (app.env = { ...app.env, monitors: [app.env.monitors[0]!, other] } as unknown as typeof app.env);
+
+  it('both can be touched, and one of them speaks', async () => {
+    await open('overlay', second());
+    say('Hallo');
+    expect(names()).toEqual(['Noble streicheln', 'Mia streicheln']);
+    expect(document.querySelectorAll('.bubble')).toHaveLength(1);
+    // Two animals and the bubble, which has no size in here.
+    expect(backend.regions.at(-1)).toHaveLength(2);
+    // Only one of them decides whether the app may send them to another monitor.
+    expect(backend.nap).toEqual([false]);
+  });
+
+  it('one that is alone on a monitor does not speak, and nobody is asked about its nap', async () => {
+    addMonitor();
+    backend.place = 1;
+    await open('overlay', second({ apart: true, monitor: 0 }));
+    expect(names()).toEqual(['Mia streicheln']);
+    say('Hallo');
+    expect(bubble()).toBeNull();
+    // Warnings are for every monitor.
+    tell('reminder:due', { id: 'a', text: 'Tee' });
+    expect(bubble()).toContain('Tee');
+    menuOf(0);
+    press('Schlafen legen');
+    expect(backend.nap).toEqual([]);
+  });
+
+  it('comes and goes with the setting, also right after the first one was put down', async () => {
+    await open('overlay', second());
+    tell('companion:here', { monitor: 0, arrival: { side: 'hand', x: 400, y: 300 } });
+    app.settings.companion.second.enabled = false;
+    flushSync();
+    expect(names()).toEqual(['Noble streicheln']);
+    app.settings.companion.second.enabled = true;
+    flushSync();
+    expect(names()).toHaveLength(2);
+  });
+
+  it('each has a menu of its own', async () => {
+    addMonitor();
+    await open('overlay', second());
+    expect(menuOf(0)).toContain('Beide auf Bildschirm 2 (B) schicken');
+    press('Einstellungen');
+    expect(menuOf(1)).toContain('Beide auf Bildschirm 2 (B) schicken');
+    press('Einstellungen');
+    expect(backend.sent).toEqual([{ page: 'companion', tab: 'first' }, { page: 'companion', tab: 'second' }]);
+    app.settings.companion.second.apart = true;
+    app.settings.companion.second.monitor = 0;
+    flushSync();
+    expect(menuOf(1)).toContain('Auf Bildschirm 2 (B) schicken');
+    press('Auf Bildschirm 2 (B) schicken');
+    // The first one still lives here.
+    expect(app.settings.companion.monitor).toBe(0);
+  });
+
+  it('opens the menu of the other one instead of closing that of the first', async () => {
+    await open('overlay', second());
+    const title = () => document.querySelector('[role="menu"]')?.getAttribute('aria-label');
+    menuOf(0);
+    expect(title()).toBe('Noble');
+    menuOf(1);
+    expect([title(), document.querySelectorAll('[role="menu"]').length]).toEqual(['Mia', 1]);
+    menuOf(1);
+    expect(title()).toBeUndefined();
+  });
+
+  it('the treat is for the one that was clicked, and for both from outside', async () => {
+    await open('overlay', second());
+    menuOf(1);
+    press('Leckerli geben');
+    expect(document.querySelectorAll('.treat')).toHaveLength(1);
+    tell('companion:do', 'treat');
+    expect(document.querySelectorAll('.treat')).toHaveLength(3);
+  });
+
+  it('the one in the hand is shown where it is carried to', async () => {
+    addMonitor();
+    backend.place = 1;
+    await open('overlay', second());
+    tell('companion:carry', { x: 40, y: 500, who: 'second' });
+    expect(document.querySelectorAll('svg')).toHaveLength(1);
+    tell('companion:here', { monitor: 0, arrival: { side: 'hand', x: 40, y: 500, who: 'second' } });
+    expect(document.querySelectorAll('.animal')).toHaveLength(2);
+    expect(document.querySelectorAll('svg')).toHaveLength(document.querySelectorAll('.animal svg').length);
+  });
+});
+
+it('gets one treat for something done, and tells about new things', async () => {
+  const treats = () => document.querySelectorAll('.treat').length;
+  const rewards = (fresh: string[] = [], gained = 1) => tell('rewards', { total: 5, unlocks: [], gained, fresh });
+  await open('overlay', {});
+  rewards();
+  expect([treats(), bubble()]).toEqual([1, null]);
+  rewards([], 0);
+  expect(treats()).toBe(1);
+  tell('focus', { phase: 'work' });
+  rewards(['beret', 'from-a-newer-version']);
+  expect([treats(), bubble()]).toEqual([1, 'Neu für Noble: Baskenmütze.']);
 });

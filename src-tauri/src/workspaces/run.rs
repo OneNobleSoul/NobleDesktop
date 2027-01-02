@@ -333,6 +333,13 @@ fn change_look(app: &AppHandle, look: &str) {
     }
 }
 
+/// For a look that was only there for a game: the way back must not lead to it.
+pub fn mend_look(app: &AppHandle, mend: impl FnOnce(&mut Face)) {
+    if let Some(look) = &mut lock(&app.state::<AppState>().workspace_run).look {
+        mend(&mut look.before);
+    }
+}
+
 /// Only takes back what still is as the workspace has left it.
 fn undo_look(app: &AppHandle, LookChange { before, after }: LookChange) -> Result<()> {
     let state = app.state::<AppState>();

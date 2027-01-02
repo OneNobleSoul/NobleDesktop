@@ -8,6 +8,7 @@
   import { monitorOptions } from '$lib/tools/screens';
   import type { Settings } from '$lib/types';
   import Section from '../../parts/Section.svelte';
+  import SecondHome from './SecondHome.svelte';
 
   const t = translator({
     title: ['Wo es unterwegs ist', 'Where it goes'],
@@ -37,10 +38,11 @@
 
 <Section title={t('title')} id="where">
   <div>
-    <Field label={t('monitor')} hint={t('monitorHint')}><Select label={t('monitor')} value={String(c.monitor)} options={monitorOptions(app.env.monitors, c.monitor)} onchange={(v) => set({ monitor: Number(v) })} /></Field>
+    <Field label={t('monitor')} hint={t('monitorHint')} stacked={c.monitor >= app.env.monitors.length}><Select label={t('monitor')} value={String(c.monitor)} options={monitorOptions(app.env.monitors, c.monitor)} onchange={(v) => set({ monitor: Number(v) })} /></Field>
     <Field label={t('everywhere')} hint={app.env.monitors.length > 1 ? t('everywhereHint') : `${t('everywhereHint')} ${t('one')}`}><Toggle checked={c.everywhere} label={t('everywhere')} onchange={(everywhere) => set({ everywhere })} /></Field>
     <Field label={t('behind')} hint={t('behindHint')}><Toggle checked={c.behind} label={t('behind')} onchange={(behind) => set({ behind })} /></Field>
     <Field label={t('awake')} hint={t('awakeHint')}><Toggle checked={c.awake} label={t('awake')} onchange={(awake) => set({ awake })} /></Field>
     <Field label={t('climb')} hint={t(c.behind ? 'climbBehind' : 'climbHint')}><Toggle checked={c.climb && !c.behind} disabled={c.behind} label={t('climb')} onchange={(climb) => set({ climb })} /></Field>
   </div>
+  {#if c.second.enabled}<SecondHome />{/if}
 </Section>

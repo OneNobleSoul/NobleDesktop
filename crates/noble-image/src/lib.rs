@@ -14,7 +14,7 @@ use image::imageops::{self, FilterType};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Rgba, RgbaImage};
 
-pub use screen::{scale_for_reading, small_png};
+pub use screen::{bmp, plain_png, scale_for_reading, small_png};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ImageError {

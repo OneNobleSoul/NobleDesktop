@@ -5,6 +5,7 @@
   import { call, on, type Events } from '$lib/ipc';
   import { app, enabled, patch } from '$lib/state/app.svelte';
   import AppIcon from '$lib/tools/AppIcon.svelte';
+  import { hasDock } from '$lib/tools/screens';
   import type { FlyoutId, HotkeyAction, HubPage } from '$lib/types';
   import Desk from './desk/Desk.svelte';
   import Dock from './dock/Dock.svelte';
@@ -32,9 +33,11 @@
 
   let width = $state(innerWidth);
   let height = $state(innerHeight);
+  /** This page plays the main screen. */
+  const docked = $derived(hasDock(app.settings, 0, app.env.monitors.length));
   const strip = (free: boolean) => {
     const { edge, iconSize } = app.settings.appearance.dock;
-    return insets(edge, enabled('dock') && free ? MARGIN + metrics(iconSize, false).thickness : 0);
+    return insets(edge, docked && free ? MARGIN + metrics(iconSize, false).thickness : 0);
   };
   /** Our own views keep clear of the dock, also while it floats above the maximized windows of other programs. */
   const area = $derived(workArea({ width, height }, strip(!app.settings.dock.autohide)));
@@ -75,7 +78,7 @@
   /** A dock that hides itself at the top edge keeps its room, see `island_offset` in windows.rs. */
   const islandTop = $derived.by(() => {
     const { edge, iconSize } = app.settings.appearance.dock;
-    return area.y + (edge === 'top' && enabled('dock') && app.settings.dock.autohide ? MARGIN + metrics(iconSize, false).thickness : 0);
+    return area.y + (edge === 'top' && docked && app.settings.dock.autohide ? MARGIN + metrics(iconSize, false).thickness : 0);
   });
 
   function openHub(page: HubPage | null, tab?: string): void {
@@ -148,7 +151,7 @@
       </SimWindow>
     {/each}
   </div>
-  <div class="layer dock-layer" bind:this={dock}>{#if enabled('dock')}<Dock {openHub} />{/if}</div>
+  <div class="layer dock-layer" bind:this={dock}>{#if docked}<Dock {openHub} />{/if}</div>
   {#if enabled('island')}
     <div class="island" style:left="{area.x + (area.w - STAGE.w) / 2}px" style:top="{islandTop}px" style:width="{STAGE.w}px" style:height="{STAGE.h}px"><Island /></div>
   {/if}

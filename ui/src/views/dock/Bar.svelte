@@ -15,6 +15,9 @@
 
   export interface Tip { text: string; at: number }
   interface Props {
+    /** Monitor of this dock, and its size in CSS pixels. */
+    index: number;
+    room: { width: number; height: number };
     /** Length of the resting bar. */
     length: number;
     metrics: Metrics;
@@ -27,7 +30,7 @@
     onmenu: (menu: MenuRequest) => void;
     openHub: (page: HubPage | null) => void;
   }
-  let { length = $bindable(), metrics = $bindable(), hidden, receiving, menuOpen, onactive, ontip, onmenu, openHub }: Props = $props();
+  let { index, room, length = $bindable(), metrics = $bindable(), hidden, receiving, menuOpen, onactive, ontip, onmenu, openHub }: Props = $props();
 
   const t = translator({ dock: ['Dock', 'Dock'] });
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -36,7 +39,6 @@
 
   let bar = $state<HTMLElement>();
   let size = $state({ width: 0, height: 0 });
-  let screenLength = $state(0);
   let growth = $state({ before: 0, after: 0 });
   let sorting = $state(false);
   let tip: HTMLElement | null = null;
@@ -45,7 +47,7 @@
   // Fitting: first the media control goes, then the icons shrink.
   let count = $state({ tiles: 0, fixed: 0, media: 0 });
   const magnified = $derived(style.magnify && !calm);
-  const available = $derived(screenLength - 2 * Math.max(MARGIN, metricsFor(style.iconSize, magnified).growth));
+  const available = $derived((vertical ? room.height : room.width) - 2 * Math.max(MARGIN, metricsFor(style.iconSize, magnified).growth));
   const wantsMedia = $derived(enabled('media') && !!data.media?.available && data.media.title !== '');
   const showMedia = $derived(wantsMedia && fitIcon(style.iconSize, count.tiles, count.fixed + count.media, available) === style.iconSize);
   const m = $derived(metricsFor(fitIcon(style.iconSize, count.tiles, count.fixed + (showMedia ? count.media : 0), available), magnified));
@@ -82,12 +84,6 @@
     count = { tiles: icons.length, fixed, media: media || count.media };
     magnifier?.measure();
   }
-
-  const fit = (): void => {
-    const box = app.env.demo ? { width: innerWidth, height: innerHeight } : screen;
-    screenLength = vertical ? box.height : box.width;
-  };
-  $effect(fit);
 
   const sorter = new Sorter({
     vertical: () => vertical,
@@ -165,8 +161,6 @@
   }
 </script>
 
-<svelte:window onresize={fit} />
-
 <div
   class={['bar', { hidden, sorting, vertical }]}
   bind:this={bar}
@@ -195,7 +189,7 @@
   oncontextmenu={ownMenu}
 >
   <Glass class="dock-ground" radius={Math.min(app.settings.appearance.surface.radius, m.thickness * 0.36)}>
-    <Parts icon={m.icon} {vertical} {receiving} {showMedia} {sorter} {openHub} {openMenu} />
+    <Parts {index} icon={m.icon} {vertical} {receiving} {showMedia} {sorter} {openHub} {openMenu} />
   </Glass>
 </div>
 

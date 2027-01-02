@@ -17,10 +17,12 @@
   const SPIKES = 'M-15.5 5Q0 11 15.5 5L18 -9 12 -1.5 9.5 -12.5 4.8 -0.5 0 -14.5 -4.8 -0.5 -9.5 -12.5 -12 -1.5 -18 -9Z';
   const PETAL = 'M0 -1.5C-5 -4 -5.6 -10 -2.4 -11.6Q0 -12.4 2.4 -11.6C5.6 -10 5 -4 0 -1.5Z';
   const LEAVES = 'M-1 3C-9 2 -14 6 -15.5 11C-9 12.5 -3 10 -1 3ZM3 -2C8 -8 14 -8.5 18 -6.5C15 -0.5 9 2 3 -2Z';
-  const BERET = 'M-24 4C-27 -6 -18 -16 0 -17C16 -18 29 -11 27 -1C26 5 16 6 0 7C-10 7.5 -20 8 -24 4Z';
-  const CAP = 'M-19 6C-20 -8 -12 -15 0 -15S20 -8 19 6Q0 12 -19 6Z';
-  const BLADE = 'M0 0C-6 -5 -15 -5 -17 -1.5C-15 2 -6 2 0 0Z';
-  const TRICORN = 'M-30 2C-27 -10 -14 -12 -9 -20Q0 -26 9 -20C14 -12 27 -10 30 2C18 -3 9 5 0 5S-18 -3 -30 2Z';
+  const BERET = 'M-23 3.5C-30 -1 -29 -11 -17 -16.5C-5 -22 15 -21.5 27 -14C37 -7.5 39 3.5 30 6.5C23 8.5 17 4 8 5C-2 6.2 -14 8.5 -23 3.5Z';
+  const CAP = 'M-21 6C-22.5 -9 -13 -17 0 -17S22.5 -9 21 6Q0 13 -21 6Z';
+  const PANEL = 'M0 -17C-4.5 -11 -7 -2 -7 14H-17C-17.5 0 -12 -12 0 -17Z';
+  const BLADE = 'M0 0C-6 -5.4 -16 -5.6 -18.5 -1.6C-16.5 2.4 -6 2.4 0 0Z';
+  const FLAP = 'M-37 0C-34 -8 -23 -8 -16.5 -17.5C-11 -25 11 -25 16.5 -17.5C23 -8 34 -8 37 0C38 4.5 34 5.5 29 4C20 1.5 12 7.5 0 7.5S-20 1.5 -29 4C-34 5.5 -38 4.5 -37 0Z';
+  const BOARD = 'M0 -25L33 -14L0 -3L-33 -14Z';
   const TONES: Partial<Record<HeadWear, Tones>> = { santa: RED, witch: NIGHT, crown: GOLD, topHat: INK, pirate: INK, graduate: INK };
 
   const tones = $derived(TONES[kind] ?? CLOTH);
@@ -28,10 +30,10 @@
   /** Details on the front move with the face. */
   const slide = $derived(Math.round(f.turn * 50) / 10);
   const tip = (x: number, y: number) => swung(x, y, -9, -18, f.flop);
-  /** The propeller turns with the head, seen from the side. Never so narrow that it is gone. */
+  /** The propeller turns with every move of the head, seen from the side. Never so narrow that it is gone. */
   const spin = $derived.by(() => {
-    const width = Math.round(Math.cos((f.flop * 4 * Math.PI) / 180) * 100) / 100;
-    return Math.abs(width) < 0.2 ? 0.2 : width;
+    const width = Math.round(Math.cos((f.flop * 24 * Math.PI) / 180) * 100) / 100;
+    return Math.abs(width) < 0.2 ? (width < 0 ? -0.2 : 0.2) : width;
   });
   const sack = $derived(`M-20 6C-20 -2 -18 -8 -14.5 -11.5C-17 -15 ${tip(-20, -15)} ${tip(-23, -9.5)}L${tip(-31, -13)}C${tip(-24, -31)} -5 -35 8 -26.5C17 -20 20 -7 20 6Q0 13 -20 6Z`);
 </script>
@@ -48,6 +50,12 @@
     <path {d} stroke={TRIM.low} stroke-width={width} />
     <path {d} stroke={TRIM.base} stroke-width={width * 0.82} transform="translate(0 -0.8)" />
   </g>
+{/snippet}
+
+<!-- A line with a contour. -->
+{#snippet line(d: string, color: string, rim: string, width: number)}
+  <path {d} fill="none" stroke={glow ?? rim} stroke-width={width + 2.6} stroke-opacity={glow ? 1 : 0.7} stroke-linecap="round" stroke-linejoin="round" />
+  <path {d} fill="none" stroke={color} stroke-width={width} stroke-linecap="round" stroke-linejoin="round" />
 {/snippet}
 
 <g transform={f.hatT}>
@@ -110,39 +118,57 @@
         <circle r="3.6" fill={GOLD.base} /><circle cx="-0.7" cy="-0.9" r="1.9" fill={GOLD.top} />
       </g>
     {:else if kind === 'beret'}
-      <path d="M3 -17Q4 -22 7 -23" fill="none" stroke={glow ?? CLOTH.line} stroke-width="5.4" stroke-opacity={glow ? 1 : 0.7} stroke-linecap="round" />
-      <path d="M3 -16Q4 -22 7 -23" fill="none" stroke={CLOTH.base} stroke-width="3" stroke-linecap="round" />
-      <path d={BERET} fill={main} {...edge(CLOTH, glow)} />
-      <path d="M-15 -8Q-7 -14 3 -14" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity=".22" />
-      <path d="M-22 4Q0 11 24 2" fill="none" stroke={CLOTH.low} stroke-width="4" stroke-linecap="round" />
+      <g transform="rotate(4)">
+        {@render line('M-21 4.5Q-2 12.5 20 5', INK.base, INK.line, 4.6)}
+        {@render line('M4 -19Q3.5 -24 7.5 -25.5', CLOTH.base, CLOTH.line, 3)}
+        <path d={BERET} fill={main} {...edge(CLOTH, glow)} />
+        <path d="M-26.5 -1C-16 4 -3 2.4 8 0.4C18 -1.4 26 2 34.5 -2.4C35 2.4 33.6 5.3 30 6.5C23 8.5 17 4 8 5C-2 6.2 -14 8.5 -23 3.5C-24.8 2.3 -25.9 0.8 -26.5 -1Z" fill={CLOTH.far} opacity=".55" />
+        <path d="M-20 -9Q-12 -16 -1 -16.6" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".28" />
+        <path d="M14 -16.6Q24 -13.5 28.5 -7" fill="none" stroke={CLOTH.low} stroke-width="1.8" stroke-linecap="round" opacity=".7" />
+      </g>
     {:else if kind === 'propeller'}
       <path d={CAP} fill={main} {...edge(CLOTH, glow)} />
       <clipPath id="{id}-cap"><path d={CAP} /></clipPath>
-      <g clip-path="url(#{id}-cap)" fill={RED.base}>
-        <path d="M0 -15.5C-4 -9 -5.5 0 -5 12H5C5.5 0 4 -9 0 -15.5Z" />
-        <path d="M0 -15.5C-11 -12 -16 -3 -16 9H-22V-16ZM0 -15.5C11 -12 16 -3 16 9H22V-16Z" />
+      <g clip-path="url(#{id}-cap)">
+        <path d="M0 -17C-4.5 -11 -7 -2 -7 14H7C7 -2 4.5 -11 0 -17Z" fill={RED.base} />
+        <path d={PANEL} fill={GOLD.base} /><path d={PANEL} fill={GOLD.base} transform="scale(-1 1)" />
+        <path d="M0 -17C-4.5 -11 -7 -2 -7 14M0 -17C4.5 -11 7 -2 7 14M0 -17C-12 -12 -17.5 0 -17 14M0 -17C12 -12 17.5 0 17 14" fill="none" stroke={CLOTH.line} stroke-width="1" opacity=".45" />
+        <path d="M-24 -1Q0 7 24 -1V16H-24Z" fill={CLOTH.line} opacity=".16" />
+        <path d="M-15.5 -4Q-13 -11 -7 -13.6" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".35" />
       </g>
-      <path d="M-19 5Q0 13 19 5Q16 14 0 15Q-16 14 -19 5Z" fill={CLOTH.low} {...edge(CLOTH, glow)} />
-      <path d="M0 -14V-19" stroke={glow ?? GOLD.line} stroke-width="3" stroke-linecap="round" />
-      <g transform="translate(0 -19) scale({spin} 1)">
+      <path d="M-22 4Q0 11 22 4C25.5 7.5 21 12.6 12.5 14.6Q0 17 -12.5 14.6C-21 12.6 -25.5 7.5 -22 4Z" fill={CLOTH.base} {...edge(CLOTH, glow)} />
+      <path d="M-20 7Q0 13.6 20 7" fill="none" stroke={CLOTH.top} stroke-width="1.8" stroke-linecap="round" opacity=".7" />
+      {@render line('M0 -17V-22', GOLD.low, GOLD.line, 2.4)}
+      <g transform="translate(0 -22.5) scale({spin} 1)">
         <path d={BLADE} fill={GOLD.base} {...edge(GOLD, glow)} /><path d={BLADE} fill={RED.base} {...edge(RED, glow)} transform="scale(-1 1)" />
+        <path d="M-15.5 -2.4Q-9 -4 -4 -2M15.5 -2.4Q9 -4 4 -2" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" opacity=".5" />
       </g>
-      <circle cy="-19.4" r="2.1" fill={GOLD.top} stroke={GOLD.line} stroke-width=".8" />
+      <circle cy="-22.9" r="2.5" fill={GOLD.top} stroke={GOLD.line} stroke-width=".9" />
     {:else if kind === 'pirate'}
-      <path d={TRICORN} fill={main} {...edge(INK, glow)} />
-      <path d="M-29 1C-18 -3 -9 4 0 4S18 -3 29 1" fill="none" stroke={GOLD.base} stroke-width="2.2" stroke-linecap="round" />
-      <path d="M-11 -14Q0 -21 8 -18" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".16" />
-      <g fill={TRIM.base} transform="translate({slide} -8)">
-        <ellipse cy="1.6" rx="4" ry="3.3" />
-        {#each [[-5, -1.6], [-1.9, -4.6], [1.9, -4.6], [5, -1.6]] as [x, y] (x)}<circle cx={x} cy={y} r="1.6" />{/each}
+      <path d="M-29 4L{swung(-40, 9, -29, 4, f.flop)}L{swung(-35, 11, -29, 4, f.flop)}L{swung(-36.5, 17.5, -29, 4, f.flop)}L-27 8Z" fill={CLOTH.low} {...edge(CLOTH, glow)} />
+      <path d="M-29 0Q0 6 29 0L28.5 6.5Q0 19 -28.5 6.5Z" fill={CLOTH.base} {...edge(CLOTH, glow)} />
+      <g fill={TRIM.base} opacity=".9">{#each [[-20, 7], [-10, 9.8], [0, 10.9], [10, 9.8], [20, 7]] as [cx, cy] (cx)}<circle {cx} {cy} r="1.3" />{/each}</g>
+      <path d={FLAP} fill={main} {...edge(INK, glow)} />
+      <path d="M-33.5 0.8C-31 -5 -21 -5 -13.8 -15.6C-9 -21.6 9 -21.6 13.8 -15.6C21 -5 31 -5 33.5 0.8" fill="none" stroke={GOLD.base} stroke-width="2.6" stroke-linecap="round" />
+      <path d="M-30.5 -1.9C-27 -4.4 -20 -6 -13.4 -14.8C-9.4 -19.8 -3 -20.6 1 -20.6" fill="none" stroke={GOLD.top} stroke-width="1" stroke-linecap="round" opacity=".9" />
+      <g fill={TRIM.base} transform="translate({slide} -4.5)">
+        <path d="M-5 2.4C-5 -0.8 -2.4 -3 0 -3S5 -0.8 5 2.4C5 5.4 2.2 4.6 0 4.6S-5 5.4 -5 2.4Z" />
+        {#each [[-6.6, -2.6], [-2.5, -6.2], [2.5, -6.2], [6.6, -2.6]] as [cx, cy] (cx)}<ellipse {cx} {cy} rx="1.8" ry="2.2" />{/each}
       </g>
     {:else if kind === 'graduate'}
-      <path d="M-15 3C-15 -4 -14 -8 -13 -10H13C14 -8 15 -4 15 3Q0 9 -15 3Z" fill={INK.low} {...edge(INK, glow)} />
-      <path d="M0 -21L30 -12L0 -3L-30 -12Z" fill={main} {...edge(INK, glow)} />
-      <path d="M-26 -12L0 -19.6L10 -16.6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity=".22" />
-      <path d="M0 -12L20 -9L{swung(21, 3, 20, -9, f.flop)}" fill="none" stroke={GOLD.low} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-      <path d="M{swung(21, 2, 20, -9, f.flop)}L{swung(18.4, 9.5, 20, -9, f.flop)}L{swung(23.8, 9.5, 20, -9, f.flop)}Z" fill={GOLD.base} {...edge(GOLD, glow)} stroke-width="1.6" />
-      <circle cy="-12" r="1.8" fill={GOLD.top} />
+      <path d="M-18.5 2.5C-18.5 -5 -17.5 -9 -16.5 -12H16.5C17.5 -9 18.5 -5 18.5 2.5Q0 10.5 -18.5 2.5Z" fill={INK.base} {...edge(INK, glow)} />
+      <path d="M-18.3 -1.6Q0 6.2 18.3 -1.6L18.5 2.5Q0 10.5 -18.5 2.5Z" fill={CLOTH.base} />
+      <path d="M-17 -12H17L17.6 -7L0 -0.6L-17.6 -7Z" fill={INK.line} opacity=".5" />
+      <path d="M-33 -14L0 -25L33 -14V-11.2L0 -0.2L-33 -11.2Z" fill={INK.far} {...edge(INK, glow)} />
+      <path d={BOARD} fill={main} />
+      <path d="M-29.5 -14L0 -23.8L10 -20.4" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity=".3" />
+      {@render line(`M0 -14Q13 -14.5 24.5 -10.6L${swung(24.8, 2, 24.5, -10.6, f.flop)}`, GOLD.base, GOLD.line, 1.9)}
+      <g transform="translate({swung(24.8, 2, 24.5, -10.6, f.flop)}) rotate({f.flop})">
+        <path d="M-2.2 0.6Q0 -0.6 2.2 0.6L4.4 11Q0 13 -4.4 11Z" fill={GOLD.base} {...edge(GOLD, glow)} />
+        <path d="M-1 4L-1.9 11.4M1 4L1.9 11.4" stroke={GOLD.low} stroke-width="1.1" stroke-linecap="round" />
+        <path d="M-2.4 2.2H2.4" stroke={CLOTH.base} stroke-width="2" stroke-linecap="round" />
+      </g>
+      <ellipse cy="-14.2" rx="2.6" ry="1.9" fill={GOLD.top} stroke={GOLD.line} stroke-width=".8" />
     {/if}
   {/if}
 </g>

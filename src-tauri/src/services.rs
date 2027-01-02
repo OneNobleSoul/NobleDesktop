@@ -1,7 +1,7 @@
 //! Background threads. Each one sleeps most of the time and does nothing
 //! while no window needs its result.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::Thread;
@@ -112,8 +112,10 @@ impl Pointer {
             .webview_windows()
             .into_iter()
             .filter(|(label, _)| {
-                ["desk-", "den-", "overlay-", "wallpaper-"].iter().any(|p| label.starts_with(p))
-                    || [windows::DOCK, ISLAND, windows::FLYOUT, windows::RECORDER].contains(&label.as_str())
+                ["desk-", "den-", "overlay-", "wallpaper-", "dock-"]
+                    .iter()
+                    .any(|p| label.starts_with(p))
+                    || [ISLAND, windows::FLYOUT, windows::RECORDER].contains(&label.as_str())
             })
             .collect();
         self.handles.retain(|label, _| layers.iter().any(|(l, _)| l == label));
@@ -238,6 +240,8 @@ struct Desktop {
     turbo_wanted: bool,
     /// Per monitor: the user is in that app, and nothing of ours may lie above it.
     immersed: Vec<bool>,
+    /// Labels of the windows that had to make room.
+    gone: HashSet<String>,
     /// The focus moved around a fullscreen app. Its window and the resolution follow a moment later.
     moved: Option<Instant>,
     /// Last look at everything that is not checked on each step.
@@ -318,7 +322,8 @@ impl Desktop {
         let hash = hash_json(&list);
         if hash != self.windows_hash {
             self.windows_hash = hash;
-            let _ = app.emit_to(windows::DOCK, "windows", list);
+            let for_dock = |to: &EventTarget| matches!(to, EventTarget::WebviewWindow { label } if windows::is_dock(label));
+            let _ = app.emit_filter("windows", list, for_dock);
         }
     }
 
@@ -351,7 +356,9 @@ impl Desktop {
         if again {
             self.told = Some(Instant::now());
         }
-        for (label, window) in app.webview_windows() {
+        let windows = app.webview_windows();
+        self.gone.retain(|label| windows.contains_key(label));
+        for (label, window) in windows {
             if messages::is_remote_window(&label) || windows::is_shot(&label) {
                 continue;
             }
@@ -360,9 +367,15 @@ impl Desktop {
             // Hub and panels are not bound to a monitor.
             let index = above.or_else(|| monitor_index(&label));
             let at = |list: &[bool]| index.and_then(|i| list.get(i)).copied().unwrap_or(false);
-            let gone = on_top && at(&immersed);
+            // When a monitor goes, Windows pushes its windows onto another one, maybe above a game.
+            let is_lost = index.is_some_and(|index| index >= monitors.len());
+            let gone = on_top && (is_lost || at(&immersed));
+            let comes_back = !gone && (self.gone.remove(&label) || on_top && at(&self.immersed));
+            if gone {
+                self.gone.insert(label.clone());
+            }
             // Hidden on every check, because a change of the resolution shows them again.
-            if gone || on_top && at(&self.immersed) {
+            if gone || comes_back {
                 // A window above a game would cost it the direct path to the screen.
                 let _ = windows::set_visible(&window, !gone);
             }
@@ -405,7 +418,7 @@ impl Desktop {
     fn health(&mut self, app: &AppHandle, settings: &Settings) {
         // The island moves when a dock at the top edge starts to hide itself or gets larger icons.
         let monitors = windows::system_monitors(app);
-        let hash = hash_json(&(&monitors, windows::monitors(app), windows::island_offset(settings)));
+        let hash = hash_json(&(&monitors, windows::monitors(app), windows::island_offset(settings, monitors.len())));
         let monitors_changed = std::mem::replace(&mut self.monitors_hash, hash) != hash;
         if monitors_changed {
             let sizes: Vec<String> = monitors.iter().map(|m| format!("{}x{}@{}", m.width, m.height, m.scale)).collect();
@@ -427,7 +440,7 @@ impl Desktop {
                 .into_iter()
                 .any(|(module, label)| enabled(settings, module) && app.get_webview_window(label).is_none())
                 || companion::is_lost(app, settings)
-                || beside::is_lost(app, settings));
+                || beside::is_lost(app));
         // A new taskbar means that Explorer was restarted. It has forgotten the edge of the dock.
         let taskbar = noble_win::taskbar::id();
         let before = if taskbar == 0 {

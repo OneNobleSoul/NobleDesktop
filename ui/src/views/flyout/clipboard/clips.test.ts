@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClipEntry } from '$lib/types';
-import { excerpt, filterClips, preview, quickIndex, sourceName } from './clips';
+import { asSnippet, excerpt, filterClips, preview, quickIndex, sourceName } from './clips';
 
 const clip = (kind: ClipEntry['kind'], text: string): ClipEntry => ({ id: text, kind, text, image: '', width: 0, height: 0, sourceApp: '', pinned: false, createdAt: 0 });
 
@@ -23,6 +23,11 @@ describe('clipboard previews', () => {
     const list = [clip('text', 'a'), clip('code', 'b')];
     expect(filterClips(list, 'all')).toBe(list);
     expect(filterClips(list, 'code').map((c) => c.text)).toEqual(['b']);
+  });
+  it('keeps a text as a snippet in which nothing is replaced', () => {
+    expect(asSnippet(clip('code', '\r\n  nmap {ziel}\r\nls\r'))).toEqual({ title: 'nmap {ziel}', text: '\n  nmap {ziel}\nls\n', keywords: '', fields: [] });
+    expect(asSnippet(clip('text', 'x'.repeat(300)))?.title).toHaveLength(100);
+    for (const other of [clip('image', 'x'), clip('files', 'x'), clip('text', ' \n'), clip('text', 'x'.repeat(20_001))]) expect(asSnippet(other)).toBeUndefined();
   });
   it('names the source', () => {
     expect(sourceName('chrome.exe')).toBe('Chrome');

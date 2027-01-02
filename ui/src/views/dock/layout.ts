@@ -1,5 +1,5 @@
 // Sizes of the dock. `main` runs along the screen edge, `cross` away from it.
-import type { DockEdge, Rect } from '$lib/types';
+import type { DockEdge, MonitorInfo, Rect } from '$lib/types';
 import { maxGrowth } from './magnify';
 
 export interface Metrics {
@@ -22,6 +22,8 @@ export const MARGIN = 8;
 export const PAD = 6;
 /** What stays sensitive at the screen edge while the dock is hidden. */
 export const SENSOR = 2;
+/** The same at an edge where the pointer does not stop, but goes on to the next monitor. */
+export const INNER_SENSOR = 6;
 const SHADOW = 20;
 
 export function metrics(icon: number, magnified: boolean): Metrics {
@@ -38,6 +40,19 @@ export function fitIcon(wanted: number, tiles: number, fixed: number, available:
 }
 
 export const isVertical = (edge: DockEdge): boolean => edge === 'left' || edge === 'right';
+
+/** Whether another monitor touches this edge of a monitor. Windows lets none of them overlap. */
+export function hasNeighbour(edge: DockEdge, own: MonitorInfo, monitors: readonly MonitorInfo[]): boolean {
+  const besides = (m: MonitorInfo) => m.y < own.y + own.height && m.y + m.height > own.y;
+  const stacked = (m: MonitorInfo) => m.x < own.x + own.width && m.x + m.width > own.x;
+  const touches: Record<DockEdge, (m: MonitorInfo) => boolean> = {
+    left: (m) => m.x + m.width === own.x && besides(m),
+    right: (m) => m.x === own.x + own.width && besides(m),
+    top: (m) => m.y + m.height === own.y && stacked(m),
+    bottom: (m) => m.y === own.y + own.height && stacked(m),
+  };
+  return monitors.some(touches[edge]);
+}
 
 export interface WindowNeeds {
   /** Length of the resting bar. */
@@ -65,11 +80,11 @@ export function edgeRect(edge: DockEdge, area: { width: number; height: number }
 
 export type DockMode = 'rest' | 'hover' | 'menu' | 'hidden';
 
-export function hitRegions(edge: DockEdge, area: { width: number; height: number }, m: Metrics, bar: number, mode: DockMode): Rect[] {
+export function hitRegions(edge: DockEdge, area: { width: number; height: number }, m: Metrics, bar: number, mode: DockMode, sensor = SENSOR): Rect[] {
   // The margin belongs to the dock, so throwing the pointer against the screen edge hits an icon.
   const cross = MARGIN + m.thickness;
   if (mode === 'menu') return [{ x: 0, y: 0, w: area.width, h: area.height }];
-  if (mode === 'hidden') return [edgeRect(edge, area, bar, SENSOR)];
+  if (mode === 'hidden') return [edgeRect(edge, area, bar, sensor)];
   return [mode === 'hover' ? edgeRect(edge, area, bar + 2 * m.growth, cross + m.rise) : edgeRect(edge, area, bar, cross)];
 }
 

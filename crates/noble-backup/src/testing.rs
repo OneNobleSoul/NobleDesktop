@@ -121,6 +121,25 @@ pub fn full() -> TempDir {
         { "id": "b", "name": "Arbeit", "target": "workspace:arbeit" },
     ]))
     .unwrap();
+    settings.dock.screens = noble_core::model::DockScreens::Chosen;
+    (settings.dock.monitors, settings.dock.own_windows) = (vec![0, 1], true);
+    settings.games = serde_json::from_value(json!({
+        "turbo": true,
+        "extra": ["kartfever.exe"],
+        "profiles": [
+            { "game": "any", "turbo": false, "volumes": [{ "program": "discord.exe", "volume": 40 }] },
+            { "game": "kartfever.exe", "lookId": "meins", "turbo": true, "trueColors": true, "discreet": true },
+        ],
+        "beside": { "auto": true, "monitor": 1, "tiles": ["clock", "mixer"] },
+    }))
+    .unwrap();
+    settings.companion = serde_json::from_value(json!({
+        "monitor": 1, "behind": true, "awake": true, "rewards": false, "toy": "tennis",
+        "second": { "enabled": true, "apart": true, "look": { "name": "Tom", "skin": "fox" } },
+    }))
+    .unwrap();
+    settings.screenshot.folder = r"C:\Users\Jürgen\Pictures\Shots".into();
+    settings.screenshot.keep_own = true;
     write_json(&data.join("settings.json"), &settings).unwrap();
     write_json(&data.join("settings.json"), &settings).unwrap();
 

@@ -143,8 +143,8 @@ pub async fn focus_window(window: WebviewWindow) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn dock_resize(app: AppHandle, width: f64, height: f64) -> Result<()> {
-    dock::resize(&app, width, height);
+pub async fn dock_resize(window: WebviewWindow, width: f64, height: f64) -> Result<()> {
+    dock::resize(window.app_handle(), window.label(), width, height);
     Ok(())
 }
 

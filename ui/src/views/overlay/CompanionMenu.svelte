@@ -8,11 +8,13 @@
   import Crosshair from '@lucide/svelte/icons/crosshair';
   import Monitor from '@lucide/svelte/icons/monitor';
   import Moon from '@lucide/svelte/icons/moon';
+  import Rat from '@lucide/svelte/icons/rat';
   import Settings from '@lucide/svelte/icons/settings-2';
   import Sun from '@lucide/svelte/icons/sun';
   import Volleyball from '@lucide/svelte/icons/volleyball';
-  import { translator } from '$lib/state/i18n.svelte';
-  import type { CompanionAct, Rect } from '$lib/types';
+  import { games } from '$lib/companion/wear/names';
+  import { local, translator } from '$lib/state/i18n.svelte';
+  import type { CompanionAct, CompanionToy, Rect } from '$lib/types';
   import { EDGE, menuSpot } from './menu-place';
 
   interface Props {
@@ -23,27 +25,30 @@
     height: number;
     name: string;
     asleep: boolean;
-    /** A ball is on the screen. */
-    ball: boolean;
+    /** What is thrown for it. */
+    toy: CompanionToy;
+    /** What lies on the screen already. */
+    there: CompanionToy | undefined;
     laser: boolean;
     /** The monitors it can go to. */
     monitors: { index: number; label: string }[];
+    /** Two animals go there together. */
+    both: boolean;
     onact: (act: CompanionAct) => void;
     onsend: (monitor: number) => void;
     onsettings: () => void;
     /** Place on the screen while the menu is open. */
     rect?: Rect;
   }
-  let { at, width, height, name, asleep, ball, laser, monitors, onact, onsend, onsettings, rect = $bindable() }: Props = $props();
+  let { at, width, height, name, asleep, toy, there, laser, monitors, both, onact, onsend, onsettings, rect = $bindable() }: Props = $props();
 
   const t = translator({
-    ball: ['Ball werfen', 'Throw the ball'],
-    putAway: ['Ball wegräumen', 'Put the ball away'],
     treat: ['Leckerli geben', 'Give a treat'],
     laser: ['Laserpointer', 'Laser pointer'],
     sleep: ['Schlafen legen', 'Take a nap'],
     wake: ['Aufwecken', 'Wake up'],
     send: ['Auf {name} schicken', 'Send to {name}'],
+    sendBoth: ['Beide auf {name} schicken', 'Send both to {name}'],
     settings: ['Einstellungen', 'Settings'],
   });
 
@@ -51,7 +56,7 @@
   let h = $state(0);
   // The animal goes on moving. The menu stays, so no entry slips away under the pointer.
   const anchor = untrack(() => at);
-  const withBall = untrack(() => ball);
+  const withAway = untrack(() => there);
   const spot = $derived(menuSpot(anchor, w, h, width, height));
   $effect(() => {
     rect = w > 0 ? { x: spot.x, y: spot.y, w, h } : undefined;
@@ -80,20 +85,20 @@
   oncontextmenu={(e) => e.preventDefault()}
 >
   <p>{name}</p>
-  {@render row(Volleyball, t('ball'), () => onact('ball'))}
-  {#if withBall}{@render row(CircleOff, t('putAway'), () => onact('putAway'))}{/if}
+  {@render row(toy === 'mouse' ? Rat : Volleyball, local(games[toy].play), () => onact('ball'))}
+  {#if withAway}{@render row(CircleOff, local(games[withAway].away), () => onact('putAway'))}{/if}
   {@render row(Cookie, t('treat'), () => onact('treat'))}
   {@render row(Crosshair, t('laser'), () => onact('laser'), laser)}
   <hr />
   {@render row(asleep ? Sun : Moon, t(asleep ? 'wake' : 'sleep'), () => onact('nap'))}
-  {#each monitors as m (m.index)}{@render row(Monitor, t('send'), () => onsend(m.index), undefined, m.label)}{/each}
+  {#each monitors as m (m.index)}{@render row(Monitor, t(both ? 'sendBoth' : 'send'), () => onsend(m.index), undefined, m.label)}{/each}
   <hr />
   {@render row(Settings, t('settings'), onsettings)}
 </div>
 
 <style>
   .menu {
-    position: absolute; left: 0; top: 0; width: max-content; min-width: 196px; max-width: 280px; overflow-y: auto; padding: 6px; visibility: hidden; pointer-events: auto;
+    position: absolute; left: 0; top: 0; width: max-content; min-width: 196px; max-width: 320px; overflow-y: auto; padding: 6px; visibility: hidden; pointer-events: auto;
     border-radius: min(var(--radius), 14px); background: var(--surface); color: var(--text); outline: none;
     box-shadow: 0 0 0 1px var(--line), 0 10px 28px rgb(0 0 0 / 0.34);
   }

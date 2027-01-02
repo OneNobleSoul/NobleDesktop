@@ -1,4 +1,6 @@
-//! Pointer position and idle time.
+//! Pointer position, idle time and held keys.
+
+use std::time::Duration;
 
 /// Pointer position in physical pixels of the virtual screen. `(0, 0)` while the secure
 /// desktop (UAC, lock screen) is active, because Windows hides the pointer from us then.
@@ -9,6 +11,15 @@ pub fn cursor_pos() -> (i32, i32) {
 /// Milliseconds since the last mouse or keyboard input of the user.
 pub fn idle_ms() -> u64 {
     imp::idle_ms()
+}
+
+/// The Enter key for [`wait_until_released`].
+pub const ENTER: u16 = 0x0D;
+
+/// Waits until the user lets go of a key, such as the one that started this. False when it is still held after
+/// `limit`.
+pub fn wait_until_released(key: u16, limit: Duration) -> bool {
+    imp::wait_until_released(key, limit)
 }
 
 /// Both values are 32 bit tick counts that start again at zero every 49.7 days. Input that
@@ -31,10 +42,16 @@ mod imp {
     pub fn idle_ms() -> u64 {
         0
     }
+
+    pub fn wait_until_released(_: u16, _: std::time::Duration) -> bool {
+        true
+    }
 }
 
 #[cfg(windows)]
 mod imp {
+    use crate::appwindows::is_down;
+    use std::time::{Duration, Instant};
     use windows::Win32::Foundation::POINT;
     use windows::Win32::System::SystemInformation::GetTickCount;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
@@ -60,6 +77,17 @@ mod imp {
         }
         // SAFETY: takes no arguments.
         super::elapsed(unsafe { GetTickCount() }, info.dwTime)
+    }
+
+    pub fn wait_until_released(key: u16, limit: Duration) -> bool {
+        let end = Instant::now() + limit;
+        while is_down(key) {
+            if Instant::now() > end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
     }
 }
 
@@ -90,5 +118,13 @@ mod tests {
         // SAFETY: as above.
         unsafe { SetCursorPos(before.0, before.1) }.unwrap();
         assert!(idle_ms() < 7 * 24 * 60 * 60 * 1000);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_key_that_is_up_is_not_waited_for() {
+        let start = std::time::Instant::now();
+        assert!(wait_until_released(ENTER, Duration::from_secs(5)));
+        assert!(start.elapsed() < Duration::from_secs(1));
     }
 }

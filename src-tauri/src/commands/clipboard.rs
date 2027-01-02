@@ -1,4 +1,6 @@
-use noble_core::model::{ClipEntry, ClipKind};
+use noble_core::games;
+use noble_core::model::{ClipEntry, ClipKind, GamesSettings};
+use noble_win::appwindows::{self, WindowKind};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::{blocking, data_url};
@@ -52,14 +54,30 @@ pub async fn clip_copy(app: AppHandle, id: String) -> Result<()> {
     blocking(move || copy(&app.state::<AppState>(), &id)).await
 }
 
+/// The window that had the keyboard before our panel. `None` when only copying is left: nothing is ever pressed
+/// in a game, and a program without a name could be one.
+pub(super) fn paste_target(app: &AppHandle) -> Option<(isize, WindowKind)> {
+    let state = app.state::<AppState>();
+    let target = lock(&state.runtime).paste_target;
+    let kind = appwindows::kind(target)?;
+    may_press_keys(&kind.process, &state.settings().games).then_some((target, kind))
+}
+
+/// Also false for a game the user has taken off the list.
+fn may_press_keys(process: &str, settings: &GamesSettings) -> bool {
+    !process.is_empty() && !games::is_game(process, settings)
+}
+
 #[tauri::command]
 pub async fn clip_paste(app: AppHandle, id: String) -> Result<()> {
     blocking(move || {
-        let state = app.state::<AppState>();
-        copy(&state, &id)?;
+        copy(&app.state::<AppState>(), &id)?;
+        let target = paste_target(&app);
         windows::hide_flyout(&app)?;
-        let target = lock(&state.runtime).paste_target;
-        Ok(noble_win::appwindows::paste_into(target)?)
+        match target {
+            Some((window, _)) => Ok(appwindows::paste_into(window)?),
+            None => Ok(()),
+        }
     })
     .await
 }
@@ -88,4 +106,30 @@ pub async fn clip_clear(app: AppHandle, state: State<'_, AppState>, keep_pinned:
 pub async fn clip_image(state: State<'_, AppState>, id: String) -> Result<String> {
     let entry = find(&state, &id)?;
     Ok(data_url("image/png", &image(&state, &entry)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_key_is_pressed_in_a_game() {
+        let settings = GamesSettings {
+            extra: vec!["my game.exe".into()],
+            skip: vec!["valorant".into()],
+            ..GamesSettings::default()
+        };
+        for program in [
+            "notepad.exe",
+            "cmd.exe",
+            "windowsterminal.exe",
+            "explorer.exe",
+            "riotclientservices.exe",
+        ] {
+            assert!(may_press_keys(program, &settings), "{program}");
+        }
+        for program in ["cs2.exe", "valorant-win64-shipping.exe", "my game.exe", ""] {
+            assert!(!may_press_keys(program, &settings), "{program}");
+        }
+    }
 }

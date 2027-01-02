@@ -253,8 +253,10 @@ impl AppState {
         } else {
             log!("the clipboard history could not be read completely");
         }
+        let workspaces = Collection::<Workspace>::open(data, "workspaces")?;
+        let taken: Vec<_> = workspaces.list().iter().map(|workspace| workspace.hotkey.as_str()).collect();
         Ok(Self {
-            settings: Mutex::new(SettingsStore::open(data)?),
+            settings: Mutex::new(SettingsStore::open_beside(data, &taken)?),
             items: Items {
                 tasks: Mutex::new(Collection::open(data, "tasks")?),
                 notes: Mutex::new(Collection::open(data, "notes")?),
@@ -282,7 +284,7 @@ impl AppState {
             shots: Mutex::default(),
             playtime: Mutex::new(crate::games::open(&paths)),
             rewards: Mutex::new(crate::rewards::open(&paths)),
-            workspaces: Mutex::new(Collection::open(data, "workspaces")?),
+            workspaces: Mutex::new(workspaces),
             workspace_run: Mutex::new(workspaces::Run::open(&paths)),
             calendars: Mutex::new(Calendars::open(&paths)),
             guests: Mutex::new(GuestStore::open(data)),

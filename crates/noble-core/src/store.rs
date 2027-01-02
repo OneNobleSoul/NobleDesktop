@@ -202,14 +202,21 @@ pub struct SettingsStore {
 impl SettingsStore {
     /// Reads `settings.json` in `dir`. Without a usable file the defaults apply.
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
+        Self::open_beside(dir, &[])
+    }
+
+    /// The same. `taken` are the combinations the user has given to workspaces. An action that came with an
+    /// update leaves them alone.
+    pub fn open_beside(dir: impl AsRef<Path>, taken: &[&str]) -> Result<Self> {
         let path = dir.as_ref().join("settings.json");
         let settings = match read_json::<Map<String, Value>>(&path)? {
             None => Settings::default(),
             Some(stored) => {
-                let (settings, complete) = settings_from(&stored, |_| {});
+                let (mut settings, complete) = settings_from(&stored, |_| {});
                 if !complete {
                     keep_original(&path)?;
                 }
+                free_chosen_hotkeys(&mut settings.hotkeys, &stored, taken);
                 settings
             }
         };
@@ -263,9 +270,7 @@ pub fn settings_from(stored: &Map<String, Value>, adjust: impl FnOnce(&mut Setti
     let mut settings = whole.unwrap_or_else(|| salvage(stored));
     adjust(&mut settings);
     sanitize_settings(&mut settings);
-    if let Some(Value::Object(chosen)) = stored.get("hotkeys") {
-        free_chosen_hotkeys(&mut settings.hotkeys, chosen);
-    }
+    free_chosen_hotkeys(&mut settings.hotkeys, stored, &[]);
     (settings, complete)
 }
 
@@ -273,12 +278,15 @@ fn settings_value(settings: &Settings) -> Result<Value> {
     serde_json::to_value(settings).map_err(|error| invalid(format!("settings: {error}")))
 }
 
-/// An update can bring an action whose default combination the user has given to another one. The
-/// choice of the user stays, and the new action starts without a hotkey.
-fn free_chosen_hotkeys(hotkeys: &mut BTreeMap<String, String>, chosen: &Map<String, Value>) {
+/// An update can bring an action whose default combination the user has given to another one, or to a
+/// workspace. The choice of the user stays, and the new action starts without a hotkey.
+fn free_chosen_hotkeys(hotkeys: &mut BTreeMap<String, String>, stored: &Map<String, Value>, taken: &[&str]) {
+    let Some(Value::Object(chosen)) = stored.get("hotkeys") else {
+        return;
+    };
     let (old, new): (Vec<_>, Vec<_>) = hotkeys.iter_mut().partition(|(action, _)| chosen.contains_key(*action));
     for (_, keys) in new {
-        if old.iter().any(|(_, taken)| *taken == keys) {
+        if old.iter().any(|(_, other)| *other == keys) || taken.contains(&keys.as_str()) {
             keys.clear();
         }
     }
@@ -1106,6 +1114,15 @@ mod tests {
         assert_eq!(taken["screenshot"], "Ctrl+Alt+P");
         assert_eq!(hotkeys(br#"{"hotkeys": {"mixer": "Ctrl+Alt+P"}}"#)["screenshot"], "");
         assert_eq!(hotkeys(b"{}"), Settings::default().hotkeys);
+
+        let beside_a_workspace = |content: &[u8]| {
+            let (dir, _path) = settings_file(content);
+            let store = SettingsStore::open_beside(dir.path(), &["", "Ctrl+Alt+P"]).unwrap();
+            store.get().hotkeys["screenshot"].clone()
+        };
+        assert_eq!(beside_a_workspace(br#"{"hotkeys": {"focus": "Ctrl+Alt+F"}}"#), "");
+        let known = br#"{"hotkeys": {"screenshot": "Ctrl+Alt+P"}}"#;
+        assert_eq!(beside_a_workspace(known), "Ctrl+Alt+P", "the action had it first");
     }
 
     #[test]

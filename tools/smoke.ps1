@@ -382,14 +382,15 @@ Check 'an update keeps the taskbar' ([Win]::TaskbarVisible())
 # As if the introduction was done, so the pages open.
 ChangeSettings { param($s) $s.onboarded = $true }
 Check 'starts after the update' ($null -ne (App))
-foreach ($page in 'looks', 'widgets', 'notes', 'board', 'workspaces', 'downloads', 'focus', 'cleanup', 'disk', 'apps', 'blocker', 'settings', 'about') {
+foreach ($page in 'looks', 'widgets', 'companion', 'dock', 'games', 'notes', 'board', 'workspaces', 'capture', 'downloads', 'focus', 'cleanup', 'disk', 'apps', 'blocker', 'settings', 'about') {
   $code = Run "--hub $page" 7
   Shot "6-$page"
   Check "page $page" ($code -eq 0 -and $null -ne (App))
 }
 
-# The blocker comes first: the update and the uninstall are checked with its list.
-foreach ($feature in 'blocker', 'updates', 'report', 'calendar', 'workspaces', 'guests', 'screen', 'backup') {
+# The blocker comes first: the update and the uninstall are checked with its list. The backup comes last and looks
+# for the treats and the text snippets the ones before have left.
+foreach ($feature in 'blocker', 'updates', 'report', 'calendar', 'workspaces', 'guests', 'screen', 'screenshot', 'snippets', 'companion', 'docks', 'beside', 'backup') {
   Say "--- $feature"
   try { & "$PSScriptRoot/smoke/$feature.ps1" } catch { Say "  $($_.ScriptStackTrace)"; Check "${feature}: $_" $false }
   if ($null -eq (App)) { StartApp }

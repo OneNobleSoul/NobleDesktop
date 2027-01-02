@@ -1,5 +1,6 @@
-//! Brings back the taskbar, the desktop icons, the screen colours and the power plan when the app
-//! dies, for example when it is ended in the Task Manager. A second, tiny process waits for that moment.
+//! Brings back the taskbar, the desktop icons, the screen colours, the power plan and the volumes of
+//! programs when the app dies, for example when it is ended in the Task Manager. A second, tiny process
+//! waits for that moment.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};

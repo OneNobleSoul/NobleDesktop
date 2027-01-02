@@ -11,18 +11,25 @@
   import Bar, { type Tip } from './Bar.svelte';
   import { watchDock } from './data.svelte';
   import DockMenu from './DockMenu.svelte';
-  import { clampCentre, hitRegions, isVertical, MARGIN, metrics, SENSOR, windowSize, type DockMode } from './layout';
+  import { clampCentre, hasNeighbour, hitRegions, INNER_SENSOR, isVertical, MARGIN, metrics, SENSOR, windowSize, type DockMode } from './layout';
   import type { MenuRequest } from './menu';
 
   interface Props { openHub?: (page: HubPage | null) => void }
   let { openHub = (page) => void attempt(() => call('open_hub', { page })) }: Props = $props();
 
   const t = translator({ menu: ['Menü', 'Menu'] });
+  const index = Number(new URLSearchParams(location.search).get('monitor')) || 0;
   const edge = $derived(app.settings.appearance.dock.edge);
   const vertical = $derived(isVertical(edge));
 
-  const monitor = () => (app.env.demo ? { width: innerWidth, height: innerHeight } : { width: screen.width, height: screen.height });
   let area = $state({ width: innerWidth, height: innerHeight });
+  const monitor = $derived(app.env.monitors[index]);
+  /** Size of the monitor. `screen` still describes the old one for a moment after the window was moved. */
+  const room = $derived.by(() => {
+    if (app.env.demo) return area;
+    return monitor ? { width: monitor.width / monitor.scale, height: monitor.height / monitor.scale } : { width: screen.width, height: screen.height };
+  });
+  const sensor = $derived(monitor && hasNeighbour(edge, monitor, app.env.monitors) ? INNER_SENSOR : SENSOR);
   let length = $state(0);
   let m = $state.raw(metrics(44, false));
   let active = $state({ hover: false, sorting: false, focus: false });
@@ -66,7 +73,7 @@
         tooltip: vertical ? { main: 0, cross: 220 } : { main: 260, cross: 46 },
         menu: menu && menuSize.width ? { main: along(menuSize), cross: away(menuSize) } : null,
       },
-      monitor(),
+      room,
     ),
   );
   const size = $derived(`${wanted.width}x${wanted.height}`);
@@ -76,7 +83,7 @@
     void attempt(() => call('dock_resize', { width, height }));
   });
   $effect(() => {
-    if (length) void attempt(() => call('set_hit_regions', { regions: hitRegions(edge, area, m, length, mode) }));
+    if (length) void attempt(() => call('set_hit_regions', { regions: hitRegions(edge, area, m, length, mode, sensor) }));
   });
 
   // Places are measured from the middle, because the window grows around it.
@@ -105,7 +112,7 @@
       class="sensor"
       role="presentation"
       style:--length="{length}px"
-      style:--sensor="{SENSOR}px"
+      style:--sensor="{sensor}px"
       onpointerenter={() => (active.hover = true)}
       onpointerleave={() => (active.hover = false)}
     ></div>
@@ -124,7 +131,7 @@
     ></button>
   {/if}
 
-  <Bar bind:length bind:metrics={m} {hidden} {receiving} menuOpen={menu !== null} onactive={(state) => Object.assign(active, state)} ontip={(next) => (tip = next)} onmenu={openMenu} {openHub} />
+  <Bar {index} {room} bind:length bind:metrics={m} {hidden} {receiving} menuOpen={menu !== null} onactive={(state) => Object.assign(active, state)} ontip={(next) => (tip = next)} onmenu={openMenu} {openHub} />
 
   {#if tip && !menu && !hidden}
     <div

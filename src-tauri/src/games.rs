@@ -156,15 +156,35 @@ impl Watch {
         self.breaks.pass(seconds, before.is_some());
 
         let changed = found != before.as_ref().map(|r| r.game.clone());
+        let mut switch = None;
         if changed {
-            let now = found.map(|game| Running { game, since: now_ms() });
-            lock(&state.runtime).game = now;
+            let profile = found
+                .as_ref()
+                .and_then(|game| games::profile_for(&settings.games, &game.id))
+                .cloned();
+            let name = found.as_ref().map(|game| game.name.clone()).unwrap_or_default();
+            let mut runtime = lock(&state.runtime);
+            runtime.game = found.map(|game| Running { game, since: now_ms() });
+            // Together, so that nobody sees a game with the turbo of another one.
+            let old = std::mem::replace(&mut runtime.profile, profile.clone());
+            switch = Some((old, profile, name));
         }
         let is_due = self.saved.is_none_or(|at| at.elapsed() >= SAVE);
         if changed || before.is_some() && is_due {
             self.saved = Some(Instant::now());
             save(app);
             tell(app);
+        }
+        match switch {
+            Some((old, new, name)) => {
+                if old.is_some() {
+                    profile::end(app);
+                }
+                if let Some(new) = new {
+                    profile::begin(app, &new, &name);
+                }
+            }
+            None => profile::follow(app),
         }
         self.remind(app, &settings);
     }

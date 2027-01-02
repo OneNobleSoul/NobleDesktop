@@ -9,15 +9,42 @@ const LOCKED_AT_FIRST: ReadonlySet<string> = new Set(['beret', 'tennis', 'propel
 export class Rewards {
   /** Null until it is known. */
   state = $state.raw<RewardsState | null>(null);
+  /** It could not be loaded. */
+  failed = $state(false);
+  private tries = $state(0);
   /** The next thing to come. Undefined when there is nothing left. */
   readonly next = $derived(this.state?.unlocks.find(({ at }) => at > this.state!.total));
+  /** Of the way from the last thing to the next one, 0 to 1. */
+  readonly progress = $derived.by(() => {
+    if (!this.state || !this.next) return 1;
+    const from = this.state.unlocks.findLast(({ at }) => at <= this.state!.total)?.at ?? 0;
+    return (this.state.total - from) / (this.next.at - from);
+  });
   private readonly unlocked = $derived(new Set(this.state?.unlocks.filter(({ at }) => at <= this.state!.total).map(({ id }) => id)));
 
   constructor() {
-    $effect(() => live('rewards', () => call('rewards_state'), (next) => (this.state = next)));
+    $effect(() => {
+      void this.tries;
+      return live('rewards', () => this.load(), (next) => {
+        this.failed = false;
+        this.state = next;
+      });
+    });
   }
   /** True for everything that was never locked. */
   isUnlocked(id: string): boolean {
     return !LOCKED_AT_FIRST.has(id) || this.unlocked.has(id);
+  }
+  reload(): void {
+    this.failed = false;
+    this.tries++;
+  }
+  private async load(): Promise<RewardsState> {
+    try {
+      return await call('rewards_state');
+    } catch (e) {
+      this.failed = !this.state;
+      throw e;
+    }
   }
 }

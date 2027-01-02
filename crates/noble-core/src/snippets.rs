@@ -207,6 +207,38 @@ mod tests {
         }
     }
 
+    /// What a tester keeps. Nothing but line breaks may ever change in it.
+    const PAYLOADS: [&str; 14] = [
+        "{\"a\":\"{{7*7}}\",\"b\":{\"c\":[1,{}]}}",
+        "${HOME} $(id) `id` %COMSPEC% $env:PATH",
+        "{{config.items()}}{% for x in y %}{{ x }}{% endfor %}#{7*7}${{<%[%'\"}}%\\.",
+        r"\\srv\c$\x\..\..\windows\win.ini \x00\x41\u0000 \n\t",
+        "%00%0d%0a%252e%252e%2f",
+        "' OR '1'='1' -- -",
+        "<img src=x onerror=alert(1)>",
+        "\tGET / HTTP/1.1\n\tHost: x\n\n",
+        "\u{1b}[31m\u{7}\u{8}\u{1}\u{7f}\u{85}",
+        "\u{feff}a\u{200b}b\u{202e}c\u{a0}d\u{2028}e",
+        "e\u{301} \u{1f98a}\u{1f469}\u{200d}\u{1f4bb} \u{10ffff}\u{fffd}",
+        "  spaces at both ends  ",
+        "\n",
+        "a && b || c; d | e > f 2>&1 & ^g !h!",
+    ];
+
+    #[test]
+    fn nothing_changes_in_a_payload() {
+        for text in PAYLOADS {
+            let one = snippet("x", text);
+            one.validate().unwrap();
+            let json = serde_json::to_string(&one).unwrap();
+            assert_eq!(serde_json::from_str::<TextSnippet>(&json).unwrap().text, text);
+            assert_eq!(import(&export(&[one]).unwrap()).unwrap()[0].text, text);
+            assert_eq!(prepare(text, &Target::Other), text.replace('\n', "\r\n"), "{text:?}");
+            let typed = prepare(text, &Target::Terminal);
+            assert_eq!(typed, text.trim_end_matches('\n').replace('\n', "\r\n"), "{text:?}");
+        }
+    }
+
     #[test]
     fn limits() {
         let refused = |change: &dyn Fn(&mut TextSnippet)| {

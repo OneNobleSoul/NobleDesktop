@@ -17,11 +17,13 @@
     /** Default: material and radius of the current look. */
     material?: Material;
     radius?: number;
-    /** Below 1 the content is drawn smaller, while the widget keeps its size. */
+    /** How large the content is drawn, while the widget keeps its size. */
     zoom?: number;
+    /** What the glass shows behind it. Default: the wallpaper, and nothing in a picture. */
+    backdrop?: 'scene' | 'none';
     onconfig?: (config: Record<string, unknown>) => void;
   }
-  let { widget, interactive = false, material, radius, zoom = 1, onconfig }: Props = $props();
+  let { widget, interactive = false, material, radius, zoom = 1, backdrop = interactive ? 'scene' : 'none', onconfig }: Props = $props();
 
   const t = translator({
     unknown: ['Dieses Widget kennt deine Version noch nicht.', 'Your version does not know this widget yet.'],
@@ -57,7 +59,7 @@
 {/snippet}
 
 {#snippet content()}
-  <div class={['content', { bare }]} style:zoom={zoom < 1 ? zoom : undefined}>
+  <div class={['content', { bare }]} style:zoom={zoom === 1 ? undefined : zoom}>
     {#if !def}
       <!-- An own widget is missing only when the list of them is there. -->
       {#if guest === undefined}{@render message(t('unknown'))}{:else if guests.known}{@render message(t('missing', { id: guest }))}{/if}
@@ -76,7 +78,7 @@
   {#if bare}
     {@render content()}
   {:else}
-    <Glass {material} {radius} backdrop={interactive ? 'scene' : 'none'}>{@render content()}</Glass>
+    <Glass {material} {radius} {backdrop}>{@render content()}</Glass>
   {/if}
 </div>
 

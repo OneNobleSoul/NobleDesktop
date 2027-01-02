@@ -21,7 +21,7 @@ export function watchWorkArea(): void {
   // As text, because every save brings a new settings object.
   const reserved = $derived.by(() => {
     const { appearance, dock } = app.settings;
-    return [appearance.dock.edge, appearance.dock.iconSize, enabled('dock'), dock.autohide, dock.reserve, dock.hideTaskbar].join();
+    return [appearance.dock.edge, appearance.dock.iconSize, enabled('dock'), dock.screens, dock.monitors.join('+'), dock.autohide, dock.reserve, dock.hideTaskbar].join();
   });
   $effect(() => {
     void reserved;

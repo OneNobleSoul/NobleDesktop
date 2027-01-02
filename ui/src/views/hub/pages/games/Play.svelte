@@ -14,6 +14,7 @@
   import { open } from '../../state/hub.svelte';
   import PlayChart from './PlayChart.svelte';
   import PlayKnown from './PlayKnown.svelte';
+  import { ANY } from './profiles';
   import SecondScreen from './SecondScreen.svelte';
 
   const t = translator({
@@ -25,7 +26,8 @@
     since: ['Läuft seit {time}', 'Running for {time}'], now: ['Gerade gestartet', 'Just started'],
     notice: ['Spiele erkennen', 'Recognize games'],
     options: ['Während ein Spiel läuft', 'While a game runs'], optionsOff: ['Das gilt erst, wenn Spiele erkannt werden.', 'This only counts once games are recognized.'],
-    turbo: ['Turbo einschalten', 'Switch turbo on'], turboHint: ['Geht danach wieder aus. Was er tut, steht unter Aufräumen, Tab Turbo.', 'Goes off again afterwards. What it does is under Clean up, tab Turbo.'], toTurbo: ['Zu Turbo', 'Go to turbo'],
+    turbo: ['Turbo einschalten', 'Switch turbo on'], turboHint: ['Geht danach wieder aus. Was er tut, steht unter Aufräumen, Tab Turbo.', 'Goes off again afterwards. What it does is under Clean up, tab Turbo.'],
+    turboOwn: ['Spiele mit eigenem Profil richten sich nach ihrem Profil.', 'Games with their own profile follow that profile.'], toTurbo: ['Zu Turbo', 'Go to turbo'],
     rest: ['An eine Pause erinnern', 'Remind of a break'],
     restHint: ['Dein Begleiter sagt es, sobald er nicht im Weg ist, nie über dem Spiel.', 'Your companion says it once it is not in the way, never above the game.'],
     restAlone: ['Das sagt dir dein Begleiter, und der ist gerade ausgeschaltet.', 'Your companion tells you, and it is switched off right now.'],
@@ -44,6 +46,7 @@
   const played = $derived(game ? Math.floor((clock.ms - game.since) / 1000) : 0);
   /** A number from a backup can be any other. */
   const breaks = $derived([...new Set([...BREAKS, g.breakMin])].sort((a, b) => a - b));
+  const hasOwn = $derived(g.profiles.some(({ game }) => game !== ANY));
   const set = (games: Partial<Settings['games']>) => patch({ games });
 </script>
 
@@ -66,7 +69,7 @@
 <div class="body">
   <Section title={t('options')} hint={on ? '' : t('optionsOff')} id="play-options">
     <div>
-      <Field label={t('turbo')} hint={t('turboHint')}>
+      <Field label={t('turbo')} hint={hasOwn ? `${t('turboHint')} ${t('turboOwn')}` : t('turboHint')}>
         <Button size="sm" onclick={() => open('cleanup', { tab: 'turbo', section: 'turbo' })}>{t('toTurbo')}</Button>
         <Toggle checked={g.turbo} label={t('turbo')} onchange={(turbo) => set({ turbo })} />
       </Field>

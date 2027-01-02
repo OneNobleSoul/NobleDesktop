@@ -1,8 +1,5 @@
 <script lang="ts">
   // Clothes, glasses and the bed, each shown on the chosen animal.
-  import { buildFor } from '$lib/companion/rig/builds';
-  import { poseRig } from '$lib/companion/rig/poses';
-  import { skinDef } from '$lib/companion/skins';
   import { faces, heads, necks } from '$lib/companion/wear/names';
   import Button from '$lib/components/Button.svelte';
   import Field from '$lib/components/Field.svelte';
@@ -12,7 +9,7 @@
   import { local, translator } from '$lib/state/i18n.svelte';
   import { BEDS, FACE_WEAR, HEAD_WEAR, NECK_WEAR, type Companion, type CompanionBed, type HeadWear, type LocalText, type Wear } from '$lib/types';
   import Section from '../../parts/Section.svelte';
-  import Dressed from './Dressed.svelte';
+  import Still from './Still.svelte';
 
   interface Props {
     /** The animal that is dressed. */
@@ -58,17 +55,6 @@
       })),
     },
   ]);
-
-  // Clothes are small, so their pictures only show the part of the animal that wears them.
-  const BOX = 84;
-  const sit = $derived(poseRig('sit', buildFor(skinDef(c.skin))));
-  /** Size of the animal and the point in the middle of the picture, in its own units. */
-  const views = $derived({
-    head: { size: 148, x: sit.headX, y: sit.headY - 14 }, face: { size: 148, x: sit.headX, y: sit.headY - 5 }, neck: { size: 126, x: sit.headX, y: sit.headY + 17 },
-    bed: { size: 72, x: 0, y: -42 },
-    // Wider than the head.
-    headset: { size: 112, x: sit.headX, y: sit.headY - 4 },
-  });
 </script>
 
 <Section title={t('title')} hint={t('hint')} id="wear">
@@ -77,13 +63,8 @@
       <h3>{t(row.id)}</h3>
       <div class={['options', { wide: row.id === 'bed' }]} role="group" aria-label={t(row.id)}>
         {#each row.options as o (o.id)}
-          {const view = $derived(views[o.id === 'headset' ? 'headset' : row.id])}
           <button type="button" aria-pressed={o.on} onclick={o.choose}>
-            <span class="still" aria-hidden="true" style:max-width="{BOX}px" style:height="{BOX}px">
-              <span style:left="calc(50% - {((view.x + 100) * view.size) / 200}px)" style:top="{BOX / 2 - ((view.y + 188) * view.size) / 200}px">
-                <Dressed skin={c.skin} wear={o.wear} bed={o.bed} pose={o.bed ? 'sleep' : 'sit'} size={view.size} />
-              </span>
-            </span>
+            <Still part={row.id} skin={c.skin} wear={o.wear} bed={o.bed} />
             {local(o.name)}
           </button>
         {/each}
@@ -109,6 +90,4 @@
   button { display: grid; justify-items: center; align-content: start; gap: 6px; min-width: 0; padding: 8px 2px 10px; border: 0; border-radius: var(--r-tile); background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; text-align: center; }
   button:hover { background: var(--hover); color: var(--text); }
   button[aria-pressed='true'] { background: rgb(var(--accent-rgb) / 0.2); color: var(--text); }
-  .still { position: relative; display: block; width: 100%; overflow: hidden; border-radius: 12px; background: rgb(var(--text-rgb) / 0.06); }
-  .still > span { position: absolute; }
 </style>

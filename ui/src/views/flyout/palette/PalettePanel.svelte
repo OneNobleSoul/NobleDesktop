@@ -9,6 +9,8 @@
   import type { Tool, ToolResult } from '$lib/tools/toolbox';
   import type { FileHit } from '$lib/types';
   import { step, type PanelProps } from '../panel';
+  import { Inserter } from '../snippets/insert.svelte';
+  import SnippetView from '../snippets/SnippetView.svelte';
   import ActionBar, { type Action } from './ActionBar.svelte';
   import { saveActions, UNDO_LOOK } from './actions';
   import Answer from './Answer.svelte';
@@ -41,7 +43,7 @@
   });
   const verb = translator({
     window: ['Hinwechseln', 'Switch to it'], app: ['Starten', 'Start'], look: ['Anwenden', 'Apply'], page: ['Öffnen', 'Open'],
-    action: ['Ausführen', 'Run'], tool: ['Öffnen', 'Open'], save: ['Merken', 'Save'],
+    action: ['Ausführen', 'Run'], tool: ['Öffnen', 'Open'], save: ['Merken', 'Save'], snippet: ['Einfügen', 'Insert'],
   } satisfies Record<ItemKind, [string, string]>);
   const none = translator({
     all: ['Dazu gibt es hier nichts.', 'There is nothing here for that.'],
@@ -69,12 +71,16 @@
   let applied = $state<string | null>(null);
   const uses = readUses();
   const copier = new Copier();
-  const sources = new Sources((chosen) => (tool = chosen));
+  const inserter = new Inserter(() => hide());
+  const sources = new Sources((chosen) => (tool = chosen), (snippet, how) => inserter.start(snippet, how));
   const files = new FileSearch();
 
   $effect(() => sources.start());
   $effect(() => files.start());
-  $effect(() => () => copier.destroy());
+  $effect(() => () => {
+    copier.destroy();
+    inserter.destroy();
+  });
   $effect(() => input?.focus());
   $effect(() => {
     const text = query;
@@ -130,13 +136,10 @@
     // Long enough to read the confirmation.
     setTimeout(hide, 550);
   }
-  async function run(item: PaletteItem): Promise<void> {
+  async function run(item: PaletteItem, work: PaletteItem['run'] = item.run): Promise<void> {
     if (item.kind === 'look' && item.id === applied) return hide();
     countUse(item.id);
-    const outcome = await attempt(async () => {
-      const value = item.run();
-      return value === 'stay' ? value : ((await value), 'done' as const);
-    });
+    const outcome = await attempt(async () => ((await work()) === 'stay' ? 'stay' : 'done'));
     // After an error the palette stays and shows it.
     if (outcome !== 'done') return;
     if (!item.changesLook || item.id === UNDO_LOOK) return hide();
@@ -169,8 +172,10 @@
     if ('hit' in row) {
       const { item } = row.hit;
       const active = item.id === applied;
+      const { second } = item;
       return [
-        { keys: 'Enter', label: verb(item.kind), done: active && t('active'), run: () => void run(item) },
+        { keys: 'Enter', label: verb(item.kind), done: (active && t('active')) || (item.id === `snippet:${inserter.copied}` && t('copied')), run: () => void run(item) },
+        ...(second ? [{ keys: 'Ctrl+Enter', label: second.label, run: () => void run(item, second.run) }] : []),
         ...(active ? [{ keys: 'Ctrl+Z', label: t('undo'), run: () => void undoLook() }] : []),
       ];
     }
@@ -240,6 +245,8 @@
 
 {#if tool}
   <ToolView {tool} onback={() => (tool = null)} />
+{:else if inserter.filling}
+  <SnippetView {inserter} filling={inserter.filling} />
 {:else}
   <label>
     <Search aria-hidden="true" />

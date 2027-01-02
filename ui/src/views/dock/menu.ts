@@ -56,6 +56,7 @@ const t = translator({
   right: ['Rechts', 'Right'],
   top: ['Oben', 'Top'],
   autohide: ['Automatisch ausblenden', 'Hide automatically'],
+  everywhere: ['Auf allen Bildschirmen', 'On all screens'],
   magnify: ['Symbole vergrößern', 'Magnify icons'],
   settings: ['Dock einstellen', 'Dock settings'],
   pause: ['Pause', 'Pause'],
@@ -108,7 +109,8 @@ export function appMenu(entry: DockApp, startMenu: StartApp[]): MenuEntry[] {
 
 export function dockMenu(openHub: (page: HubPage) => void): MenuEntry[] {
   const { dock } = app.settings.appearance;
-  const { autohide } = app.settings.dock;
+  const { autohide, screens } = app.settings.dock;
+  const everywhere = screens === 'all';
   return [
     {
       kind: 'choice', label: t('position'),
@@ -116,6 +118,7 @@ export function dockMenu(openHub: (page: HubPage) => void): MenuEntry[] {
     },
     line,
     { kind: 'action', label: t('autohide'), checked: autohide, run: () => patch({ dock: { autohide: !autohide } }) },
+    ...(app.env.monitors.length > 1 ? [{ kind: 'action', label: t('everywhere'), checked: everywhere, run: () => patch({ dock: { screens: everywhere ? 'main' : 'all' } }) } as const] : []),
     { kind: 'action', label: t('magnify'), checked: dock.magnify, run: () => patch({ appearance: { dock: { magnify: !dock.magnify } } }) },
     line,
     { kind: 'action', label: t('settings'), icon: Settings, run: () => openHub('dock') },

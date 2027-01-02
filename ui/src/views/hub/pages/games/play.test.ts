@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { defaultSettings } from '$lib/defaults';
 import { app } from '$lib/state/app.svelte';
 import { setLanguage } from '$lib/state/i18n.svelte';
-import type { GamesState } from '$lib/types';
+import type { Env, GamesState } from '$lib/types';
 import { isoDay } from '$lib/widgets/data/calendar';
 import { hub } from '../../state/hub.svelte';
 import Play from './Play.svelte';
@@ -35,6 +35,7 @@ const button = (name: string) => [...document.querySelectorAll('button')].find((
 beforeEach(() => {
   setLanguage('de');
   app.settings = { ...defaultSettings(), language: 'de' };
+  app.env = { monitors: [] } as unknown as Env;
   backend.calls.length = 0;
   HTMLDialogElement.prototype.showModal = HTMLDialogElement.prototype.close = vi.fn();
 });

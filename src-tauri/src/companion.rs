@@ -1,6 +1,6 @@
 //! Which monitor the companion is on. Every monitor has an overlay of its own, and a den when the animal
 //! lives behind the programs, so it is handed from one window to the next. This is the only place that knows
-//! which one has it.
+//! which one has it. A second animal has no state of its own: [`second_at`] tells where it is.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -33,7 +33,17 @@ pub enum Side {
     Hand,
 }
 
+/// One of the two animals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Who {
+    #[default]
+    First,
+    Second,
+}
+
 /// How the animal gets onto a monitor, in CSS pixels of that one. The numbers only count for [`Side::Hand`].
+/// `who` was in the hand, or is the second one that goes alone.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Arrival {
@@ -46,6 +56,8 @@ pub struct Arrival {
     vx: f64,
     #[serde(default)]
     vy: f64,
+    #[serde(default)]
+    who: Who,
 }
 
 impl Arrival {
@@ -56,6 +68,7 @@ impl Arrival {
             y: 0.0,
             vx: 0.0,
             vy: 0.0,
+            who: Who::First,
         }
     }
 }
@@ -64,12 +77,18 @@ impl Arrival {
 pub struct Place {
     monitor: usize,
     arrival: Option<Arrival>,
+    /// The second animal lives apart and was just put down.
+    second: Option<Arrival>,
+    /// See [`Whereabouts::guest`].
+    guest: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Spot {
     x: f64,
     y: f64,
+    #[serde(default)]
+    who: Who,
 }
 
 /// Something the user can do with it.
@@ -108,6 +127,10 @@ pub struct Whereabouts {
     napping: bool,
     /// A fullscreen program runs at home, and the animal has to come back after it.
     home_taken: bool,
+    /// The second animal lives apart and was put down by hand.
+    second: Option<(Arrival, Instant)>,
+    /// A fullscreen program runs where the second animal lives, so it is with the first one until that ends.
+    guest: bool,
     /// Labels of the overlays and dens that are loaded.
     ready: BTreeSet<String>,
 }
@@ -120,6 +143,12 @@ impl Whereabouts {
         self.sent = None;
         self.napping = false;
         self.ignored = self.mouse.map(|(monitor, _)| monitor).filter(|monitor| *monitor != at);
+    }
+
+    /// A second animal that lives apart gets a new home.
+    fn put_down(&mut self, arrival: Arrival, now: Instant) {
+        self.second = Some((arrival, now));
+        self.guest = false;
     }
 
     /// The user has put it to bed, or it was woken. In bed it forgets where it was told to go.
@@ -212,16 +241,39 @@ fn home(settings: &Settings, monitors: usize) -> usize {
         .unwrap_or(0)
 }
 
-/// True when this monitor needs an overlay for the animal or for what the app has to say.
+/// The monitor of a second animal that lives apart. `None` while that is not connected.
+fn second_home(settings: &Settings, monitors: usize) -> Option<usize> {
+    let second = &settings.companion.second;
+    Some(second.monitor as usize).filter(|index| second.enabled && second.apart && *index < monitors)
+}
+
+/// Where the second animal is, if there is one. `at` is the monitor of the first. The same rule as `secondAt`
+/// in ui/src/views/overlay/homes.ts.
+fn second_at(settings: &Settings, monitors: usize, at: usize, guest: bool) -> Option<usize> {
+    settings
+        .companion
+        .second
+        .enabled
+        .then(|| second_home(settings, monitors).filter(|_| !guest).unwrap_or(at))
+}
+
+/// True when the second animal has to leave its own screen to a game. It follows the same wishes as the first one,
+/// and only goes where it can be seen.
+fn is_guest(settings: &Settings, full: &[bool], at: usize) -> bool {
+    let may_go = settings.companion.everywhere || settings.companion.awake;
+    may_go && full.get(at) == Some(&false) && second_home(settings, full.len()).is_some_and(|home| full[home])
+}
+
+/// True when this monitor needs an overlay for an animal or for what the app has to say.
 pub fn needs_overlay(settings: &Settings, index: usize, monitors: usize) -> bool {
     if enabled(settings, ModuleId::Companion) {
-        settings.companion.everywhere || index == home(settings, monitors)
+        settings.companion.everywhere || index == home(settings, monitors) || second_home(settings, monitors) == Some(index)
     } else {
         index == 0 && (enabled(settings, ModuleId::Guard) || enabled(settings, ModuleId::Reminders))
     }
 }
 
-/// True when the animal lives behind the programs and may be on this monitor.
+/// True when the animals live behind the programs and one of them may be on this monitor.
 pub fn needs_den(settings: &Settings, index: usize, monitors: usize) -> bool {
     settings.companion.behind && enabled(settings, ModuleId::Companion) && needs_overlay(settings, index, monitors)
 }
@@ -251,12 +303,13 @@ pub fn climbs(settings: &Settings) -> bool {
         && animals.any(|animal| animal.behavior != CompanionBehavior::Sleep)
 }
 
-/// Explorer has taken the animal along.
+/// Explorer has taken an animal along.
 pub fn is_lost(app: &AppHandle, settings: &Settings) -> bool {
-    settings.companion.behind && enabled(settings, ModuleId::Companion) && app.get_webview_window(&stage(settings, monitor(app))).is_none()
+    let is_gone = |monitor: &usize| app.get_webview_window(&stage(settings, *monitor)).is_none();
+    settings.companion.behind && enabled(settings, ModuleId::Companion) && places(app).iter().any(is_gone)
 }
 
-/// The monitor with the animal. Bubbles appear on the first one when there is none.
+/// The monitor with the first animal. Bubbles appear on the main one when there is none.
 pub fn monitor(app: &AppHandle) -> usize {
     let settings = app.state::<AppState>().settings();
     if enabled(&settings, ModuleId::Companion) {
@@ -278,9 +331,25 @@ fn at(app: &AppHandle, settings: &Settings) -> usize {
     place.at
 }
 
+/// The monitor of the second animal, if there is one.
+fn second_monitor(app: &AppHandle) -> Option<usize> {
+    let state = app.state::<AppState>();
+    let settings = state.settings();
+    let at = monitor(app);
+    let guest = lock(&state.runtime).companion.guest;
+    second_at(&settings, windows::system_monitors(app).len(), at, guest).filter(|_| enabled(&settings, ModuleId::Companion))
+}
+
 /// Every monitor with an animal, the one of the first animal at the front.
 pub fn places(app: &AppHandle) -> Vec<usize> {
-    vec![monitor(app)]
+    let first = monitor(app);
+    let second = second_monitor(app).filter(|index| *index != first);
+    [first].into_iter().chain(second).collect()
+}
+
+/// True for the window that has one of the animals.
+fn has_animal(app: &AppHandle, settings: &Settings, window: &str) -> bool {
+    places(app).iter().any(|monitor| window == stage(settings, *monitor))
 }
 
 /// The overlay of a monitor. It speaks for the animal wherever that lives.
@@ -342,14 +411,17 @@ pub fn place(app: &AppHandle) -> Place {
     let state = app.state::<AppState>();
     // The overlay does not ask again when the companion is switched on.
     let monitor = at(app, &state.settings());
-    let arrival = lock(&state.runtime).companion.arrival;
+    let runtime = lock(&state.runtime);
+    let fresh = |arrival: Option<(Arrival, Instant)>| arrival.filter(|(_, since)| since.elapsed() < FRESH).map(|(arrival, _)| arrival);
     Place {
         monitor,
-        arrival: arrival.filter(|(_, since)| since.elapsed() < FRESH).map(|(arrival, _)| arrival),
+        arrival: fresh(runtime.companion.arrival),
+        second: fresh(runtime.companion.second),
+        guest: runtime.companion.guest,
     }
 }
 
-/// Sends the animal to another monitor when it has to leave its own one.
+/// Sends the animals to another monitor when they have to leave their own one.
 pub fn check(app: &AppHandle, full: &[bool]) {
     let state = app.state::<AppState>();
     if !enabled(&state.settings(), ModuleId::Companion) || full.is_empty() {
@@ -378,14 +450,17 @@ pub fn check(app: &AppHandle, full: &[bool]) {
             arrive(app, to, Arrival::through(side));
         }
     }
+    let is_guest = is_guest(&settings, full, monitor(app));
+    if std::mem::replace(&mut lock(&state.runtime).companion.guest, is_guest) != is_guest {
+        tell_all(app, "companion:here", place(app));
+    }
 }
 
 fn arrive(app: &AppHandle, monitor: usize, arrival: Arrival) {
     lock(&app.state::<AppState>().runtime)
         .companion
         .arrive(monitor, arrival, Instant::now());
-    let arrival = Some(arrival);
-    tell_all(app, "companion:here", Place { monitor, arrival });
+    tell_all(app, "companion:here", place(app));
     // The overlay it has left may not be needed any more.
     windows::reconcile(app);
 }
@@ -394,17 +469,31 @@ fn monitor_at(monitors: &[Monitor], (x, y): (i32, i32)) -> Option<usize> {
     monitors.iter().position(|m| m.bounds().contains(&Rect::new(x, y, 1, 1)))
 }
 
-/// The animal has left the monitor of `overlay`. Returns false when it cannot go there and has to stay.
+/// The animals have left the monitor of `overlay`, or only the second one because it lives apart. Returns false when
+/// that is not possible and they have to stay.
 pub fn go(app: &AppHandle, overlay: &str, to: usize, arrival: Arrival) -> Result<bool> {
     let settings = app.state::<AppState>().settings();
     let monitors = windows::system_monitors(app);
     let by_hand = arrival.side == Side::Hand;
-    let may = by_hand || settings.companion.everywhere || to == home(&settings, monitors.len());
+    // Together they go everywhere together, whoever was in the hand. Apart it only goes where the user wants it.
+    let apart = arrival.who == Who::Second && second_home(&settings, monitors.len()).is_some();
+    let may = by_hand || apart || settings.companion.everywhere || to == home(&settings, monitors.len());
     let Some(goal) = monitors.get(to).filter(|_| may) else {
         return Ok(false);
     };
-    if overlay != stage(&settings, monitor(app)) || noble_win::appwindows::is_fullscreen(goal) {
+    let from = if apart { second_monitor(app) } else { Some(monitor(app)) };
+    let is_there = from.is_some_and(|from| overlay == stage(&settings, from));
+    if !is_there || noble_win::appwindows::is_fullscreen(goal) {
         return Ok(false);
+    }
+    if apart {
+        lock(&app.state::<AppState>().runtime).companion.put_down(arrival, Instant::now());
+        // The window there has to know how it arrives before the settings say that it lives there.
+        tell_all(app, "companion:here", place(app));
+        sync::update(app, |store| {
+            store.patch(json!({ "companion": { "second": { "monitor": to } } })).map(|_| ())
+        })?;
+        return Ok(true);
     }
     if by_hand && settings.companion.monitor as usize != to {
         // Where the user puts it down, it is at home. Known before it arrives, or it would be sent back.
@@ -414,10 +503,10 @@ pub fn go(app: &AppHandle, overlay: &str, to: usize, arrival: Arrival) -> Result
     Ok(true)
 }
 
-/// Shows the animal on another monitor while it is carried over the border. `None` ends that.
+/// Shows an animal on another monitor while it is carried over the border. `None` ends that.
 pub fn carry(app: &AppHandle, overlay: &str, to: usize, at: Option<Spot>) {
     let settings = app.state::<AppState>().settings();
-    if overlay == stage(&settings, monitor(app)) {
+    if has_animal(app, &settings, overlay) {
         // The other monitor may have no den, and in the hand the animal is in front of everything.
         let _ = app.emit_to(label(to), "companion:carry", at);
     }
@@ -699,6 +788,88 @@ mod tests {
         let mut without = settings(1, true);
         without.modules.insert(ModuleId::Companion, false);
         assert_eq!(needs(&without), [0], "reminders need a place for their bubble");
+    }
+
+    /// Enabled, apart, monitor.
+    fn second(enabled: bool, apart: bool, monitor: u32) -> Settings {
+        let mut settings = settings(0, false);
+        let second = &mut settings.companion.second;
+        (second.enabled, second.apart, second.monitor) = (enabled, apart, monitor);
+        settings
+    }
+
+    #[test]
+    fn the_second_one_is_with_the_first_or_at_home() {
+        // The same table as in ui/src/views/overlay/homes.test.ts: settings, monitors, first at, guest, second at.
+        let table = [
+            ((false, false, 1), 2, 0, false, None),
+            ((false, true, 1), 2, 0, false, None),
+            ((true, false, 1), 2, 0, false, Some(0)),
+            ((true, false, 0), 3, 2, false, Some(2)),
+            ((true, true, 1), 2, 0, false, Some(1)),
+            ((true, true, 1), 2, 1, false, Some(1)),
+            ((true, true, 1), 1, 0, false, Some(0)),
+            ((true, true, 1), 2, 0, true, Some(0)),
+            ((true, true, 7), 3, 2, false, Some(2)),
+            ((true, false, 1), 2, 0, true, Some(0)),
+        ];
+        for ((enabled, apart, monitor), monitors, at, guest, expected) in table {
+            let settings = second(enabled, apart, monitor);
+            assert_eq!(
+                second_at(&settings, monitors, at, guest),
+                expected,
+                "{enabled} {apart} {monitor}, {monitors} monitors, first at {at}, {guest}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_second_one_apart_needs_its_own_windows() {
+        let needs =
+            |settings: &Settings, of: fn(&Settings, usize, usize) -> bool| (0..3).filter(|i| of(settings, *i, 3)).collect::<Vec<_>>();
+        assert_eq!(needs(&second(true, false, 2), needs_overlay), [0]);
+        let mut apart = second(true, true, 2);
+        assert_eq!(needs(&apart, needs_overlay), [0, 2]);
+        assert_eq!(needs(&apart, needs_den), [0usize; 0]);
+        apart.companion.behind = true;
+        assert_eq!(needs(&apart, needs_den), [0, 2]);
+        assert_eq!(needs(&second(true, true, 9), needs_overlay), [0], "that monitor is not connected");
+        apart.modules.insert(ModuleId::Companion, false);
+        assert_eq!(needs(&apart, needs_overlay), [0]);
+        assert_eq!(needs(&apart, needs_den), [0usize; 0]);
+    }
+
+    #[test]
+    fn a_second_one_apart_leaves_its_screen_to_a_game_like_the_first() {
+        let mut settings = second(true, true, 1);
+        let game = [false, true];
+        assert!(!is_guest(&settings, &game, 0), "it rests, as the first one would");
+        settings.companion.awake = true;
+        assert!(is_guest(&settings, &game, 0));
+        assert!(!is_guest(&settings, &[false, false], 0), "the game is over");
+        assert!(
+            !is_guest(&settings, &[true, true], 0) && !is_guest(&settings, &game, 1),
+            "nobody would see it there"
+        );
+        assert!(
+            !is_guest(&settings, &[false], 0) && !is_guest(&settings, &[], 0),
+            "its monitor is gone"
+        );
+        settings.companion.awake = false;
+        settings.companion.everywhere = true;
+        assert!(is_guest(&settings, &game, 0));
+        settings.companion.second.apart = false;
+        assert!(!is_guest(&settings, &game, 0), "it is with the first one anyway");
+    }
+
+    #[test]
+    fn an_arrival_may_be_silent_about_who_it_is() {
+        let arrival: Arrival = serde_json::from_value(json!({ "side": "left" })).unwrap();
+        assert_eq!(arrival, Arrival::through(Side::Left));
+        let arrival: Arrival = serde_json::from_value(json!({ "side": "hand", "x": 4, "y": 5, "who": "second" })).unwrap();
+        assert_eq!((arrival.who, arrival.x), (Who::Second, 4.0));
+        let spot: Spot = serde_json::from_value(json!({ "x": 1, "y": 2 })).unwrap();
+        assert_eq!(spot.who, Who::First);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use super::blocking;
@@ -119,13 +119,15 @@ pub async fn hub_stays(app: AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// A panel opens beside the dock whose button was clicked, otherwise on the monitor with the pointer.
 #[tauri::command]
-pub async fn flyout_toggle(app: AppHandle, id: String) -> Result<()> {
+pub async fn flyout_toggle(window: WebviewWindow, id: String) -> Result<()> {
     let id = FLYOUTS
         .into_iter()
         .find(|f| *f == id)
         .ok_or_else(|| AppError::msg("unknown panel"))?;
-    windows::toggle_flyout(&app, id);
+    let monitor = windows::monitor_index(window.label()).filter(|_| windows::is_dock(window.label()));
+    windows::toggle_flyout_on(window.app_handle(), id, monitor);
     Ok(())
 }
 

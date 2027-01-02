@@ -3,8 +3,10 @@
 //! The asset protocol of Tauri takes paths and is reachable from every window, also from the ones
 //! that show remote pages. Such a page could then make Windows contact a server of its choice.
 
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use tauri::http::header::{ACCEPT_RANGES, ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use tauri::http::{Request, Response, StatusCode};
@@ -12,6 +14,7 @@ use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
 use crate::log::log;
 use crate::messages;
+use crate::screenshot::Shot;
 use crate::state::{lock, AppState};
 
 pub const SCHEME: &str = "media";
@@ -51,6 +54,10 @@ pub fn publish(state: &AppState, path: PathBuf) -> String {
         files.insert(id.clone(), path);
         id
     });
+    address(&id)
+}
+
+pub fn address(id: &str) -> String {
     if cfg!(windows) {
         format!("http://{SCHEME}.localhost/{id}")
     } else {
@@ -60,10 +67,16 @@ pub fn publish(state: &AppState, path: PathBuf) -> String {
 
 pub fn serve<R: Runtime>(context: UriSchemeContext<'_, R>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
     let id = request.uri().path().trim_start_matches('/').to_owned();
-    let path = if messages::is_remote_window(context.webview_label()) {
+    let label = context.webview_label();
+    let state = context.app_handle().state::<AppState>();
+    if let Some(bmp) = screenshot(&lock(&state.shots), label, &id) {
+        // Far too much to copy on the thread of our windows.
+        tauri::async_runtime::spawn_blocking(move || responder.respond(from_memory(&bmp)));
+        return;
+    }
+    let path = if messages::is_remote_window(label) {
         None
     } else {
-        let state = context.app_handle().state::<AppState>();
         let files = lock(&state.files);
         files.get(&id).cloned()
     };
@@ -78,6 +91,21 @@ pub fn serve<R: Runtime>(context: UriSchemeContext<'_, R>, request: Request<Vec<
         });
         responder.respond(response);
     });
+}
+
+/// The picture of an editor, for the window of that editor alone.
+fn screenshot(shots: &HashMap<String, Shot>, label: &str, id: &str) -> Option<Arc<Vec<u8>>> {
+    shots.get(label).filter(|shot| shot.id == id).map(|shot| shot.bmp.clone())
+}
+
+/// A picture that is on no disk, and the browser may not put it there either.
+fn from_memory(bmp: &[u8]) -> Response<Vec<u8>> {
+    let response = Response::builder()
+        .header(CONTENT_TYPE, "image/bmp")
+        .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(CACHE_CONTROL, "no-store")
+        .body(bmp.to_vec());
+    response.unwrap_or_else(|_| failure(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
 /// An empty answer.
@@ -167,6 +195,30 @@ mod tests {
         assert_eq!(nothing.status(), StatusCode::RANGE_NOT_SATISFIABLE);
         std::fs::remove_file(&path).unwrap();
         assert!(read(&path, None).is_err());
+    }
+
+    #[test]
+    fn a_screenshot_only_goes_to_its_own_window() {
+        let shot = |id: &str| Shot {
+            id: id.into(),
+            bmp: Arc::new(id.as_bytes().to_vec()),
+            width: 1,
+            height: 1,
+            scale: 1.0,
+            file: None,
+            unsaved: false,
+            asked: None,
+        };
+        let shots = HashMap::from([("shot-1".to_owned(), shot("a")), ("shot-2".to_owned(), shot("b"))]);
+        let served = |label: &str, id: &str| screenshot(&shots, label, id).map(|bmp| bmp.to_vec());
+        assert_eq!(served("shot-1", "a").as_deref(), Some(b"a".as_slice()));
+        for (label, id) in [("shot-2", "a"), ("hub", "a"), ("message-own-1", "a"), ("shot-1", ""), ("", "a")] {
+            assert_eq!(served(label, id), None, "{label} asks for {id}");
+        }
+        let response = from_memory(b"BM");
+        assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+        assert_eq!(response.headers()[ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert_eq!(response.body(), b"BM");
     }
 
     #[test]

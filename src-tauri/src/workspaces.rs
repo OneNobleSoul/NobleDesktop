@@ -15,7 +15,7 @@ use crate::{hotkeys, sync, tray};
 mod desktop;
 mod run;
 
-pub use run::{state, undo, Run};
+pub use run::{mend_look, state, undo, Run};
 
 /// All workspaces in the order they were made.
 pub fn list(app: &AppHandle) -> Vec<Workspace> {

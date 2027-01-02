@@ -9,6 +9,7 @@
   import Toggle from '$lib/components/Toggle.svelte';
   import { app, patch } from '$lib/state/app.svelte';
   import { local, translator } from '$lib/state/i18n.svelte';
+  import { hasDock } from '$lib/tools/screens';
   import type { DockStyle, PinnedApp, Settings, StartApp } from '$lib/types';
   import AppIcon from '../../parts/AppIcon.svelte';
   import Empty from '../../parts/Empty.svelte';
@@ -41,6 +42,8 @@
     unpin: ['{name} lösen', 'Unpin {name}'],
     behavior: ['Verhalten', 'Behaviour'],
     running: ['Laufende Programme zeigen', 'Show running programs'],
+    own: ['Nur Fenster vom selben Bildschirm', 'Only windows on the same screen'],
+    ownHint: ['Sonst zeigt jedes Dock alle offenen Programme. Angeheftete stehen immer überall.', 'Otherwise every dock shows all open programs. Pinned ones are always everywhere.'],
     maximized: ['Maximierte Fenster', 'Maximised windows'],
     below: ['Dock schwebt darüber', 'Dock floats above them'], belowHint: ['Die Fenster reichen bis unter das Dock.', 'The windows reach underneath the dock.'],
     end: ['Enden am Dock', 'End at the dock'], endHint: ['Das Dock verdeckt sie nicht. Neben ihm bleibt ein Streifen Hintergrund.', 'The dock does not cover them. A strip of wallpaper stays beside it.'],
@@ -48,6 +51,7 @@
     desktop: ['Desktop', 'Desktop'],
     taskbar: ['Windows-Taskleiste ausblenden', 'Hide the Windows taskbar'],
     taskbarHint: ['Startmenü und Benachrichtigungen erreichst du weiter mit der Windows-Taste.', 'You still reach the Start menu and notifications with the Windows key.'],
+    taskbarAll: ['Gilt für alle Bildschirme, auch die ohne Dock.', 'Applies to all screens, also those without a dock.'],
     back: ['So holst du die Taskleiste jederzeit zurück:', 'How to bring the taskbar back at any time:'],
     backText: ['drücken, hier ausschalten oder NobleDesktop beenden.', 'press it, switch it off here or quit NobleDesktop.'],
     backNoKey: ['hier ausschalten oder NobleDesktop beenden.', 'switch it off here or quit NobleDesktop.'],
@@ -63,6 +67,7 @@
   const setPinned = (pinned: PinnedApp[]) => set({ pinned: $state.snapshot(pinned) });
   const maximized = $derived(maximizedOf(dock));
   const choices: Maximized[] = ['below', 'end', 'hide'];
+  const bare = $derived(app.settings.modules.dock && app.env.monitors.some((m) => !hasDock(app.settings, m.index, app.env.monitors.length)));
   let picking = $state(false);
 
   function pin(picked: StartApp): void {
@@ -99,10 +104,13 @@
   <Section title={t('behavior')} id="behavior">
     <div>
       <Field label={t('running')}><Toggle checked={dock.showRunning} label={t('running')} onchange={(showRunning) => set({ showRunning })} /></Field>
+      {#if dock.screens !== 'main'}
+        <Field label={t('own')} hint={t('ownHint')}><Toggle checked={dock.ownWindows} label={t('own')} onchange={(ownWindows) => set({ ownWindows })} /></Field>
+      {/if}
       <Field label={t('maximized')} hint={t(`${maximized}Hint`)}>
         <Select value={maximized} label={t('maximized')} options={choices.map((value) => ({ value, label: t(value) }))} onchange={(choice) => set(maximizedPatch(choice))} />
       </Field>
-      <Field label={t('taskbar')} hint={t('taskbarHint')}>
+      <Field label={t('taskbar')} hint={bare ? `${t('taskbarHint')} ${t('taskbarAll')}` : t('taskbarHint')}>
         <Toggle checked={dock.hideTaskbar} label={t('taskbar')} disabled={!app.settings.modules.dock && !dock.hideTaskbar} onchange={(hideTaskbar) => set({ hideTaskbar })} />
       </Field>
     </div>

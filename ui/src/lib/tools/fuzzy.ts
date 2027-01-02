@@ -8,6 +8,7 @@ export interface Match {
 
 /** Lower case without accents. Keeps the length, so positions fit the original text. */
 export function fold(text: string): string {
+  if (/^[\x00-\x7f]*$/.test(text)) return text.toLowerCase();
   let out = '';
   for (let i = 0; i < text.length; i++) out += (text[i]!.normalize('NFD')[0] ?? text[i]!).toLowerCase()[0] ?? text[i]!;
   return out;

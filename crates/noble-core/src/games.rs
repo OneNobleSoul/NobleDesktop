@@ -94,9 +94,14 @@ pub fn running(programs: &HashSet<String>, settings: &GamesSettings, before: Opt
     })
 }
 
-/// True while any game runs, also one the user has taken off the list.
+/// True for the file of any game, also one the user has taken off the list. In lower case.
+pub fn is_game(program: &str, settings: &GamesSettings) -> bool {
+    is_known(program) || settings.extra.iter().any(|extra| extra == program)
+}
+
+/// True while any game runs, see [`is_game`].
 pub fn any_running(programs: &HashSet<String>, settings: &GamesSettings) -> bool {
-    programs.iter().any(|program| is_known(program)) || settings.extra.iter().any(|program| programs.contains(program))
+    programs.iter().any(|program| is_game(program, settings))
 }
 
 /// The profile of this game, or the one for every game.
@@ -282,6 +287,8 @@ mod tests {
         assert!(any_running(&programs(&["my game.exe"]), &settings));
         assert!(!any_running(&programs(&["explorer.exe", "steam.exe", ""]), &settings));
         assert!(!any_running(&HashSet::new(), &settings));
+        assert!(is_game("cs2.exe", &settings) && is_game("my game.exe", &settings));
+        assert!(!is_game("discord.exe", &settings) && !is_game("", &settings));
     }
 
     #[test]

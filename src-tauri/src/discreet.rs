@@ -23,7 +23,7 @@ use crate::state::{lock, AppState};
 use crate::windows::{self, handle, HUB, RECORDER};
 use crate::{island, sync, tray, worker};
 
-/// The mode is on, by hand or for a call. A plain flag, because nobody may hold a lock near a window.
+/// The mode is on, by hand, for a call or for a game. A plain flag, because nobody may hold a lock near a window.
 static WANTED: AtomicBool = AtomicBool::new(false);
 
 /// A call that lost its connection comes back within this time.
@@ -41,6 +41,10 @@ pub struct Mode {
     silent: Option<Instant>,
     /// Switched off by hand, so it stays off until the next call.
     paused: bool,
+    /// Name of the game whose profile wants the mode.
+    game: Option<String>,
+    /// Switched off by hand, so it stays off until the next game.
+    game_paused: bool,
     /// Labels of windows that Windows would still show to others.
     refused: BTreeSet<String>,
     /// What windows, tray and label were told last.
@@ -69,9 +73,16 @@ impl Mode {
         self.call.take().is_some()
     }
 
-    /// The user has decided. Off also counts for the call that is going on.
+    /// The user has decided. Off also counts for the call and the game that are going on.
     fn decide(&mut self, on: bool) {
         self.paused = !on && self.call.is_some();
+        self.game_paused = !on && self.game.is_some();
+    }
+
+    /// A game starts or ends. Returns whether that may change the mode.
+    fn play(&mut self, game: Option<&str>) -> bool {
+        self.game_paused = false;
+        std::mem::replace(&mut self.game, game.map(str::to_owned)).as_deref() != game
     }
 }
 
@@ -97,12 +108,14 @@ pub fn wanted() -> bool {
     WANTED.load(Ordering::Relaxed)
 }
 
-/// Why the mode is on. What the user has set wins over a call.
+/// Why the mode is on. What the user has set wins over a call, and a call over a game.
 fn reason(settings: &DiscreetSettings, mode: &Mode) -> Option<DiscreetReason> {
     if settings.enabled {
         Some(DiscreetReason::Manual)
     } else if settings.auto && !mode.paused && mode.call.is_some() {
         Some(DiscreetReason::Call)
+    } else if !mode.game_paused && mode.game.is_some() {
+        Some(DiscreetReason::Game)
     } else {
         None
     }
@@ -282,6 +295,14 @@ fn step(app: &AppHandle) {
     }
 }
 
+/// `name` is the game whose profile wants the mode, `None` once it is over. The settings stay as they are.
+pub fn set_game(app: &AppHandle, name: Option<&str>) {
+    if lock(&app.state::<AppState>().discreet).play(name) {
+        adopt(app);
+        worker::queue(app, refresh);
+    }
+}
+
 /// Saves `discreet.enabled` and lets the worker apply it. Errors: `discreet mode needs Windows 10 version
 /// 2004`, `discreet mode does not work over Remote Desktop`.
 pub fn set(app: &AppHandle, on: bool) -> Result<()> {
@@ -295,7 +316,7 @@ pub fn set(app: &AppHandle, on: bool) -> Result<()> {
     sync::update(app, |store| store.patch(json!({ "discreet": { "enabled": on } })).map(|_| ()))?;
     // A window that opens now already gets it right.
     adopt(app);
-    // The settings stay the same when only the mode for a call ends.
+    // The settings stay the same when only the mode for a call or a game ends.
     worker::queue(app, refresh);
     Ok(())
 }
@@ -377,15 +398,27 @@ fn bring_back(app: &AppHandle, labels: &BTreeSet<String>) {
 /// Tells windows, tray and user when something is different from before.
 fn tell(app: &AppHandle) {
     let now = self::state(app);
-    let before = lock(&app.state::<AppState>().discreet).told.replace(now.clone());
+    let (before, is_playing) = {
+        let state = app.state::<AppState>();
+        let mut mode = lock(&state.discreet);
+        (mode.told.replace(now.clone()), mode.game.is_some())
+    };
     if before.as_ref() == Some(&now) {
         return;
     }
     let _ = app.emit("discreet", &now);
     if before.as_ref().map(|state| state.status) != Some(now.status) {
         tray::rebuild(app);
-        announce(app, before.map(|state| state.status), now.status, now.reason.is_some());
+        if !is_for_game(before.as_ref().and_then(|state| state.reason), now.reason, is_playing) {
+            announce(app, before.map(|state| state.status), now.status, now.reason.is_some());
+        }
     }
+}
+
+/// A game has switched the mode, and the label would lie above it. The user hears about what they do by hand.
+fn is_for_game(before: Option<DiscreetReason>, now: Option<DiscreetReason>, is_playing: bool) -> bool {
+    let game = Some(DiscreetReason::Game);
+    now == game || before == game && now.is_none() && !is_playing
 }
 
 fn announce(app: &AppHandle, before: Option<DiscreetStatus>, now: DiscreetStatus, has_reason: bool) {
@@ -469,6 +502,11 @@ pub fn state(app: &AppHandle) -> DiscreetState {
     let settings = state.settings().discreet;
     let mode = lock(&state.discreet);
     let hidden: Vec<String> = mode.refused.iter().filter(|label| windows.contains_key(*label)).cloned().collect();
+    let reason = reason(&settings, &mode);
+    let app = match reason {
+        Some(DiscreetReason::Game) => &mode.game,
+        _ => &mode.call,
+    };
     DiscreetState {
         status: if !screen::can_hide_from_capture() {
             DiscreetStatus::Unsupported
@@ -479,8 +517,8 @@ pub fn state(app: &AppHandle) -> DiscreetState {
         } else {
             DiscreetStatus::On
         },
-        reason: reason(&settings, &mode),
-        app: mode.call.clone().unwrap_or_default(),
+        reason,
+        app: app.clone().unwrap_or_default(),
         hidden,
         proven: screen::is_hiding_proven(),
     }
@@ -588,6 +626,46 @@ mod tests {
         assert!(mode.forget_call() && !mode.forget_call(), "the automatic mode was switched off");
         mode.decide(false);
         assert!(!mode.paused, "without a call there is nothing to wait for");
+    }
+
+    #[test]
+    fn a_game_comes_after_the_user_and_a_call() {
+        let mut mode = Mode::default();
+        let why = |mode: &Mode, enabled, auto| reason(&DiscreetSettings { enabled, auto }, mode);
+        assert!(!mode.play(None), "nothing new");
+        assert!(mode.play(Some("VALORANT")));
+        assert_eq!(why(&mode, false, false), Some(DiscreetReason::Game));
+        assert_eq!(why(&mode, true, false), Some(DiscreetReason::Manual));
+        mode.observe(Some("Discord"), Instant::now());
+        assert_eq!(why(&mode, false, true), Some(DiscreetReason::Call));
+        assert_eq!(why(&mode, false, false), Some(DiscreetReason::Game));
+
+        mode.decide(false);
+        assert_eq!(why(&mode, false, true), None, "off means off");
+        mode.forget_call();
+        assert_eq!(why(&mode, false, true), None, "still the same game");
+        assert!(mode.play(None));
+        assert_eq!(why(&mode, false, true), None);
+        assert!(mode.play(Some("VALORANT")));
+        assert_eq!(why(&mode, false, true), Some(DiscreetReason::Game), "the next one");
+        mode.decide(false);
+        assert!(mode.play(Some("Counter-Strike 2")));
+        assert_eq!(why(&mode, false, false), Some(DiscreetReason::Game), "another one right after it");
+        mode.play(None);
+        mode.decide(false);
+        mode.play(Some("VALORANT"));
+        assert!(!mode.game_paused, "without a game there is nothing to wait for");
+    }
+
+    #[test]
+    fn no_label_lies_above_a_game() {
+        use DiscreetReason::{Call, Game, Manual};
+        assert!(is_for_game(None, Some(Game), true), "it starts");
+        assert!(is_for_game(Some(Game), None, false), "it ends");
+        assert!(!is_for_game(Some(Game), None, true), "switched off by hand");
+        assert!(!is_for_game(None, Some(Manual), true), "switched on by hand");
+        assert!(!is_for_game(Some(Game), Some(Call), false));
+        assert!(!is_for_game(Some(Manual), None, false) && !is_for_game(Some(Call), None, false));
     }
 
     #[test]

@@ -3,6 +3,7 @@
   import type { Snippet } from 'svelte';
   import Companion from '$lib/companion/Companion.svelte';
   import { app } from '$lib/state/app.svelte';
+  import { hasDock } from '$lib/tools/screens';
   import { styleString, themeVars } from '$lib/theme';
   import type { Appearance, ModuleId } from '$lib/types';
   import WidgetFrame from '$lib/widgets/WidgetFrame.svelte';
@@ -34,11 +35,11 @@
   const scale = $derived(width / desk.width);
   const height = $derived(desk.height * scale);
   const has = (id: ModuleId) => !respectModules || app.settings.modules[id];
-  const dock = $derived(has('dock') ? a.dock : null);
+  const primary = $derived(primaryMonitor(app.env)?.index ?? 0);
+  const dock = $derived(!respectModules || hasDock(app.settings, primary, app.env.monitors.length) ? a.dock : null);
   const pet = $derived(Math.round(96 * a.companion.size));
   const spot = $derived(companionSpot(dock, pet, desk));
   const skin = $derived(miniMaterial[a.surface.material]);
-  const primary = $derived(primaryMonitor(app.env)?.index ?? 0);
 </script>
 
 <div class="mini" bind:clientWidth={width} style="{styleString(themeVars(a))};aspect-ratio:{desk.width}/{desk.height}">

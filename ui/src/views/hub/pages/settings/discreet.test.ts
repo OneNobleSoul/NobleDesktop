@@ -82,6 +82,11 @@ it('switches off what a call has switched on', async () => {
   expect(toggle().getAttribute('aria-checked')).toBe('false');
 });
 
+it('names the game that has switched it on', async () => {
+  await open({ status: 'on', reason: 'game', app: 'VALORANT' });
+  expect(document.body.textContent).toContain('On while VALORANT runs.');
+});
+
 it('can ask again after an error', async () => {
   vi.spyOn(console, 'info').mockImplementation(() => {});
   backend.answers.discreet_state = () => { throw new Error('access denied'); };

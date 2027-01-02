@@ -14,6 +14,7 @@
   import { app, enabled } from '$lib/state/app.svelte';
   import { translator } from '$lib/state/i18n.svelte';
   import AppIcon from '$lib/tools/AppIcon.svelte';
+  import { windowsFor } from '$lib/tools/screens';
   import type { FlyoutId, HubPage, StartApp } from '$lib/types';
   import Clock from './Clock.svelte';
   import { data, savePins } from './data.svelte';
@@ -25,6 +26,8 @@
   import type { Sorter } from './sorter';
 
   interface Props {
+    /** Monitor of this dock. */
+    index: number;
     icon: number;
     vertical: boolean;
     /** Files hover above the dock and will land on the shelf. */
@@ -34,7 +37,7 @@
     openHub: (page: HubPage | null) => void;
     openMenu: (slot: HTMLElement, label: string, entries: MenuEntry[]) => void;
   }
-  let { icon, vertical, receiving, showMedia, sorter, openHub, openMenu }: Props = $props();
+  let { index, icon, vertical, receiving, showMedia, sorter, openHub, openMenu }: Props = $props();
 
   const t = translator({
     search: ['Suchen und starten', 'Search and launch'],
@@ -52,7 +55,7 @@
 
   const order: string[] = [];
   const pinned = $derived(app.settings.dock.pinned);
-  const apps = $derived(buildApps(data.windows, pinned, data.startMenu, app.settings.dock.showRunning, order));
+  const apps = $derived(buildApps(windowsFor(data.windows, index, app.settings, app.env.monitors.length), pinned, data.startMenu, app.settings.dock.showRunning, order));
   const split = $derived(pinned.length);
   const services = $derived(enabled('messages') ? app.settings.messages.filter((m) => m.enabled) : []);
   const unread = $derived(data.unread.reduce((n, u) => n + u.count, 0));

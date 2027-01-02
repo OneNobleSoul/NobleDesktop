@@ -49,6 +49,23 @@ describe('rank', () => {
   });
 });
 
+describe('text snippets', () => {
+  const snippets = [
+    item('app', 'Portscan'),
+    item('snippet', 'Portscan', { detail: 'nmap -sV {ziel}', keywords: ' baustein textbaustein snippet nmap -sV {ziel}' }),
+    item('snippet', 'Vorlage', { keywords: 'ssti baustein textbaustein snippet {{7*7}} enumerate' }),
+  ];
+  const find = (query: string) => rank(snippets, query, {}, 10).map((h) => [h.item.id, !!h.weak]);
+  it('come after a program of the same name', () => {
+    expect(find('portscan')).toEqual([['app:Portscan', false], ['snippet:Portscan', false]]);
+  });
+  it('are found by their text, and make room for files when it is only a part of a word', () => {
+    expect(find('nmap')).toEqual([['snippet:Portscan', false]]);
+    expect(find('ssti')).toEqual([['snippet:Vorlage', false]]);
+    expect(find('umerate')).toEqual([['snippet:Vorlage', true]]);
+  });
+});
+
 describe('suggest', () => {
   it('shows favourites first and never twice', () => {
     const hits = suggest(list, { 'page:Dock': 1, 'app:Visual Studio Code': 5, gone: 9 }, ['page:Dock', 'look:Nachtschicht'], 5);

@@ -50,6 +50,14 @@ pub struct Foreground {
     pub pid: u32,
 }
 
+/// What a window is, as far as it can be told without opening its program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowKind {
+    /// File name of the program in lower case, see [`crate::processes::by_id`]. Empty when it is unknown.
+    pub process: String,
+    pub class: String,
+}
+
 /// Where a window is and how it is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placement {
@@ -104,6 +112,11 @@ pub fn is_foreground(hwnd: isize) -> bool {
     imp::is_foreground(hwnd)
 }
 
+/// `None` when the window is gone. Opens no process, so this can also be asked about a game.
+pub fn kind(hwnd: isize) -> Option<WindowKind> {
+    imp::kind(hwnd)
+}
+
 /// True when a game, a video or a browser in full screen mode fills the monitor.
 pub fn is_fullscreen(monitor: &Monitor) -> bool {
     imp::is_fullscreen(monitor)
@@ -134,8 +147,8 @@ pub fn send_ctrl_w(hwnd: isize, expected_title: &str) -> Result<bool> {
     imp::send_ctrl_w(hwnd, expected_title)
 }
 
-/// Gives the focus back to a window and presses Ctrl+V there. Waits up to half a second for
-/// the focus. Windows drops the key press silently when the app runs as administrator.
+/// Gives the focus back to a window and presses Ctrl+V there, or what this terminal takes for it. Waits up to
+/// half a second for the focus. Windows drops the key press silently when the app runs as administrator.
 pub fn paste_into(hwnd: isize) -> Result<()> {
     imp::paste_into(hwnd)
 }
@@ -381,27 +394,41 @@ fn without_rect(rect: Rect, cut: Rect) -> impl Iterator<Item = Rect> {
 /// Virtual key codes. Named here because the key order below is platform independent logic.
 #[cfg(any(windows, test))]
 mod vk {
+    pub const SHIFT: u16 = 0x10;
     pub const CONTROL: u16 = 0x11;
+    pub const INSERT: u16 = 0x2D;
     pub const V: u16 = 0x56;
     pub const W: u16 = 0x57;
 }
 
-/// Key presses `(key, down)` for Ctrl + `key`. The user may still hold the keys of the hotkey
-/// that triggered this, and Ctrl+Shift+W would close the whole browser window. So these keys
-/// are released first. Ctrl goes down before that, because a lone Alt or Windows key press
-/// opens a menu when it is released.
+/// Key presses `(key, down)` for `main` + `key`, where `main` is Ctrl or Shift. The user may still hold the
+/// keys of the hotkey that triggered this, and Ctrl+Shift+W would close the whole browser window. So these
+/// keys are released first. Ctrl goes down before that, because a lone Alt or Windows key press opens a menu
+/// when it is released.
 #[cfg(any(windows, test))]
-fn ctrl_chord(key: u16, held: &[u16]) -> Vec<(u16, bool)> {
-    let mut keys = vec![(vk::CONTROL, true)];
-    keys.extend(held.iter().map(|modifier| (*modifier, false)));
-    keys.extend([(key, true), (key, false), (vk::CONTROL, false)]);
+fn chord(main: u16, key: u16, held: &[u16]) -> Vec<(u16, bool)> {
+    let release = held.iter().map(|modifier| (*modifier, false));
+    let mut keys = Vec::new();
+    if main == vk::CONTROL {
+        keys.push((main, true));
+        keys.extend(release);
+    } else {
+        if !held.is_empty() {
+            // Done before Shift goes down: together with Alt or Ctrl it switches the language of the keyboard.
+            keys.push((vk::CONTROL, true));
+            keys.extend(release);
+            keys.push((vk::CONTROL, false));
+        }
+        keys.push((main, true));
+    }
+    keys.extend([(key, true), (key, false), (main, false)]);
     keys
 }
 
 #[cfg(all(windows, test))]
 pub(crate) use imp::explorer_windows;
 #[cfg(windows)]
-pub(crate) use imp::{bring_to_front, class_name, ex_style, focus_tray, process_id, window};
+pub(crate) use imp::{bring_to_front, class_name, ex_style, focus_tray, is_down, process_id, window};
 
 #[cfg(not(windows))]
 mod imp {
@@ -437,6 +464,10 @@ mod imp {
 
     pub fn is_foreground(_: isize) -> bool {
         false
+    }
+
+    pub fn kind(_: isize) -> Option<WindowKind> {
+        None
     }
 
     pub fn is_fullscreen(_: &Monitor) -> bool {
@@ -504,8 +535,8 @@ mod imp {
     use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_B, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RMENU, VK_RSHIFT,
-        VK_RWIN,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_B, VK_INSERT, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+        VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN,
     };
     use windows::Win32::UI::Shell::{Folder2, IShellFolderViewDual, IShellWindows, IWebBrowser2, PathCreateFromUrlW, ShellWindows};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -519,8 +550,19 @@ mod imp {
         WS_EX_TRANSPARENT, WS_THICKFRAME,
     };
 
-    /// Everything but Ctrl that changes the meaning of a key press.
-    const OTHER_MODIFIERS: [u16; 6] = [VK_LSHIFT.0, VK_RSHIFT.0, VK_LMENU.0, VK_RMENU.0, VK_LWIN.0, VK_RWIN.0];
+    /// Everything that changes the meaning of a key press. The first two belong to Ctrl.
+    const MODIFIERS: [u16; 8] = [
+        VK_LCONTROL.0,
+        VK_RCONTROL.0,
+        VK_LSHIFT.0,
+        VK_RSHIFT.0,
+        VK_LMENU.0,
+        VK_RMENU.0,
+        VK_LWIN.0,
+        VK_RWIN.0,
+    ];
+    /// Terminals that hand Ctrl+V on to the program inside and insert with Shift+Insert.
+    const SHIFT_INSERT: [&str; 3] = ["PuTTY", "KiTTY", "mintty"];
 
     const FOCUS_TIMEOUT: Duration = Duration::from_millis(500);
     /// Apps move the focus to their text field right after they became active.
@@ -660,12 +702,25 @@ mod imp {
         hwnd != 0 && focused_window().0 as isize == hwnd
     }
 
+    pub fn kind(hwnd: isize) -> Option<WindowKind> {
+        let window = window(hwnd).ok()?;
+        let class = class_name(window);
+        let pid = app_process(window);
+        // The frame of a store app alone says nothing about the app.
+        let is_unknown = pid == 0 || (class == STORE_APP_FRAME && pid == process_id(window));
+        let process = if is_unknown { None } else { crate::processes::by_id().remove(&pid) };
+        Some(WindowKind {
+            process: process.unwrap_or_default(),
+            class,
+        })
+    }
+
     pub fn send_ctrl_w(hwnd: isize, expected_title: &str) -> Result<bool> {
         let window = app_window(hwnd)?;
         if focused_window() != window || title(window) != expected_title {
             return Ok(false);
         }
-        press_ctrl(vk::W).map(|()| true)
+        press(vk::CONTROL, vk::W).map(|()| true)
     }
 
     pub fn paste_into(hwnd: isize) -> Result<()> {
@@ -675,14 +730,25 @@ mod imp {
         bring_to_front(window);
         let deadline = Instant::now() + FOCUS_TIMEOUT;
         // The focus may also go to a dialog of the same app.
-        while root_owner(focused_window()) != app {
+        let has_focus = || root_owner(focused_window()) == app;
+        let lost = || WinError::Invalid("the window did not get the focus back".into());
+        while !has_focus() {
             if Instant::now() > deadline {
-                return Err(WinError::Invalid("the window did not get the focus back".into()));
+                return Err(lost());
             }
             sleep(Duration::from_millis(10));
         }
         sleep(FOCUS_SETTLE);
-        press_ctrl(vk::V)
+        // Something else may have come to the front meanwhile, such as a game that has just started.
+        if !has_focus() {
+            return Err(lost());
+        }
+        let class = class_name(window);
+        if SHIFT_INSERT.iter().any(|terminal| class.eq_ignore_ascii_case(terminal)) {
+            press(vk::SHIFT, vk::INSERT)
+        } else {
+            press(vk::CONTROL, vk::V)
+        }
     }
 
     pub fn placement(hwnd: isize) -> Result<Placement> {
@@ -1046,11 +1112,20 @@ mod imp {
         send(&[(win, true), (b, true), (b, false), (win, false)].map(|(key, down)| key_event(key, down)));
     }
 
-    fn press_ctrl(key: u16) -> Result<()> {
+    /// True while the key is held down.
+    pub(crate) fn is_down(key: u16) -> bool {
         // SAFETY: takes a plain number. The top bit tells whether the key is down.
-        let is_down = |key: &u16| unsafe { GetAsyncKeyState(i32::from(*key)) } < 0;
-        let held: Vec<u16> = OTHER_MODIFIERS.into_iter().filter(is_down).collect();
-        let keys: Vec<INPUT> = ctrl_chord(key, &held).into_iter().map(|(key, down)| key_event(key, down)).collect();
+        unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
+    }
+
+    /// Presses `key` together with `main`, which is Ctrl or Shift.
+    fn press(main: u16, key: u16) -> Result<()> {
+        let others = if main == vk::CONTROL { &MODIFIERS[2..] } else { &MODIFIERS[..] };
+        let held: Vec<u16> = others.iter().copied().filter(|key| is_down(*key)).collect();
+        let keys: Vec<INPUT> = chord(main, key, &held)
+            .into_iter()
+            .map(|(key, down)| key_event(key, down))
+            .collect();
         if send(&keys) {
             Ok(())
         } else {
@@ -1059,8 +1134,8 @@ mod imp {
     }
 
     fn key_event(key: u16, down: bool) -> INPUT {
-        // Right Alt and both Windows keys share their scan code with other keys.
-        let extended = matches!(VIRTUAL_KEY(key), VK_RMENU | VK_LWIN | VK_RWIN);
+        // These share their scan code with other keys. Without the flag Insert is the 0 of the number pad.
+        let extended = matches!(VIRTUAL_KEY(key), VK_RCONTROL | VK_RMENU | VK_LWIN | VK_RWIN | VK_INSERT);
         let mut flags = KEYBD_EVENT_FLAGS(0);
         if extended {
             flags |= KEYEVENTF_EXTENDEDKEY;
@@ -1194,10 +1269,15 @@ mod imp {
 
         impl OtherApp {
             fn start(title: &str) -> Self {
+                Self::start_as("NobleForeign", title)
+            }
+
+            fn start_as(class: &str, title: &str) -> Self {
                 let mut command = Command::new(std::env::current_exe().unwrap());
                 command
                     .args(["--exact", "appwindows::imp::tests::foreign_window"])
-                    .env(FOREIGN_TITLE, title);
+                    .env(FOREIGN_TITLE, title)
+                    .env(FOREIGN_CLASS, class);
                 let mut process = command.stdout(std::process::Stdio::null()).spawn().unwrap();
                 let find = || list().into_iter().find(|w| w.title == title).map(|w| w.hwnd);
                 if !wait_until(|| find().is_some()) {
@@ -1227,13 +1307,15 @@ mod imp {
         }
 
         const FOREIGN_TITLE: &str = "NOBLE_TEST_WINDOW";
+        const FOREIGN_CLASS: &str = "NOBLE_TEST_CLASS";
 
-        /// Not a test of its own: the program that [`OtherApp`] starts. It writes Ctrl shortcuts
+        /// Not a test of its own: the program that [`OtherApp`] starts. It writes shortcuts
         /// into its title and ends when its window is closed.
         #[test]
         fn foreign_window() {
             let Ok(title) = std::env::var(FOREIGN_TITLE) else { return };
-            let window = TestWindow::new("NobleForeign", &title, Rect::new(300, 200, 500, 400), WS_OVERLAPPEDWINDOW);
+            let class = std::env::var(FOREIGN_CLASS).unwrap();
+            let window = TestWindow::new(&class, &title, Rect::new(300, 200, 500, 400), WS_OVERLAPPEDWINDOW);
             wait_until_or(Duration::from_secs(30), || {
                 pump();
                 // SAFETY: the function accepts any handle.
@@ -1291,6 +1373,26 @@ mod imp {
 
             paste_into(app.hwnd).unwrap();
             assert!(wait_until(|| app.title() == "Ctrl+V"), "{}", app.title());
+        }
+
+        #[test]
+        fn some_terminals_get_shift_insert() {
+            let _desktop = desktop_lock();
+            let app = OtherApp::start_as("mintty", "Noble terminal");
+            paste_into(app.hwnd).unwrap();
+            assert!(wait_until(|| app.title() == "Shift+Insert"), "{}", app.title());
+        }
+
+        #[test]
+        fn the_kind_of_a_window_names_its_program() {
+            let _desktop = desktop_lock();
+            let app = OtherApp::start("Noble kind");
+            let found = kind(app.hwnd).unwrap();
+            assert_eq!(found.class, "NobleForeign");
+            assert_eq!(found.process, app.entry().unwrap().process.to_lowercase());
+            for gone in [0, 1, -1] {
+                assert_eq!(kind(gone), None, "{gone}");
+            }
         }
 
         fn is_near(a: Rect, b: Rect) -> bool {
@@ -1550,7 +1652,7 @@ pub(crate) mod testing {
     use std::time::{Duration, Instant};
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetWindowRect, PeekMessageW, RegisterClassW, SetWindowTextW,
         ShowWindow, MSG, PM_REMOVE, SW_SHOWNA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WNDCLASSW,
@@ -1632,14 +1734,21 @@ pub(crate) mod testing {
         }
     }
 
-    /// Writes Ctrl shortcuts into the title, so another process can see that they arrived.
+    /// Writes shortcuts into the title, so another process can see that they arrived.
     unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        // SAFETY: takes a plain number.
-        if message == WM_KEYDOWN && unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0 {
-            let shortcut = [(vk::V, "Ctrl+V"), (vk::W, "Ctrl+W")]
-                .into_iter()
-                .find(|(key, _)| usize::from(*key) == wparam.0);
-            if let Some((_, name)) = shortcut {
+        if message == WM_KEYDOWN {
+            // SAFETY: takes a plain number.
+            let is_held = |key: u16| unsafe { GetKeyState(i32::from(key)) } < 0;
+            // The flag of an extended key tells Insert from the number pad.
+            let is_extended = lparam.0 & (1 << 24) != 0;
+            let shortcut = [
+                (vk::CONTROL, vk::V, "Ctrl+V"),
+                (vk::CONTROL, vk::W, "Ctrl+W"),
+                (vk::SHIFT, vk::INSERT, "Shift+Insert"),
+            ]
+            .into_iter()
+            .find(|(main, key, _)| usize::from(*key) == wparam.0 && is_held(*main) && is_extended == (*key == vk::INSERT));
+            if let Some((.., name)) = shortcut {
                 // SAFETY: the window belongs to this thread.
                 let _ = unsafe { SetWindowTextW(window, &HSTRING::from(name)) };
             }
@@ -1950,12 +2059,23 @@ mod tests {
     #[test]
     fn held_modifiers_are_released_after_ctrl_went_down() {
         assert_eq!(
-            ctrl_chord(vk::V, &[]),
+            chord(vk::CONTROL, vk::V, &[]),
             [(vk::CONTROL, true), (vk::V, true), (vk::V, false), (vk::CONTROL, false)]
         );
         let (shift, windows) = (0xA0, 0x5B);
-        let keys = ctrl_chord(vk::W, &[shift, windows]);
+        let keys = chord(vk::CONTROL, vk::W, &[shift, windows]);
         assert_eq!(keys[..4], [(vk::CONTROL, true), (shift, false), (windows, false), (vk::W, true)]);
+    }
+
+    #[test]
+    fn shift_goes_down_alone() {
+        let insert = [(vk::SHIFT, true), (vk::INSERT, true), (vk::INSERT, false), (vk::SHIFT, false)];
+        assert_eq!(chord(vk::SHIFT, vk::INSERT, &[]), insert);
+        // Ctrl of Ctrl+3, and Alt.
+        let held = [0xA2, 0xA4];
+        let keys = chord(vk::SHIFT, vk::INSERT, &held);
+        assert_eq!(keys[..4], [(vk::CONTROL, true), (0xA2, false), (0xA4, false), (vk::CONTROL, false)]);
+        assert_eq!(keys[4..], insert);
     }
 
     #[test]

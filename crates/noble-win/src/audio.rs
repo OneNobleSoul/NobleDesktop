@@ -1,5 +1,6 @@
 //! Volume of the default output device and of every program that plays sound.
 
+use crate::processes::by_id;
 use crate::{Result, WinError};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -168,13 +169,46 @@ pub struct AudioSession {
 }
 
 /// Id of the Windows notification sounds.
-const SYSTEM_SOUNDS: &str = "system";
+pub const SYSTEM_SOUNDS: &str = "system";
 
 /// Current volumes. A PC without output device or microphone gives an empty state, not an error.
 pub fn state() -> Result<AudioState> {
-    let mut state = imp::state()?;
+    read(&|_| true)
+}
+
+/// The same without the programs whose file name in lower case is left out, and without those nobody knows
+/// the name of. Windows is not asked about them either, so a game beside them is never opened.
+pub fn state_without(is_left_out: impl Fn(&str) -> bool) -> Result<AudioState> {
+    // First of all. A game that starts right now has no name here and is missing then.
+    let names = by_id();
+    read(&|pid| pid != 0 && names.get(&pid).is_some_and(|name| !name.is_empty() && !is_left_out(name)))
+}
+
+/// `shows` gets the id of every process with sound, before it is opened.
+fn read(shows: &dyn Fn(u32) -> bool) -> Result<AudioState> {
+    let mut state = imp::state(shows)?;
     state.sessions = group(state.sessions);
     Ok(state)
+}
+
+/// Volumes on one output device, by file name in lower case or [`SYSTEM_SOUNDS`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProgramVolumes {
+    /// Id of the device. Windows keeps a volume per device.
+    pub device: String,
+    /// 0..=1, the loudest session of a program counts.
+    pub programs: BTreeMap<String, f32>,
+}
+
+/// Volumes on the default output device, `None` without one. Opens no program, the names come from the list
+/// of running ones.
+pub fn program_volumes() -> Result<Option<ProgramVolumes>> {
+    imp::program_volumes(&by_id())
+}
+
+/// Changes every session of a program. Names and device as in [`ProgramVolumes`], opens no program.
+pub fn set_program_volume(device: &str, program: &str, volume: f32) -> Result<()> {
+    imp::set_program_volume(&by_id(), device, program, check_volume(Some(volume))?.unwrap_or_default())
 }
 
 /// Changes the default output device. `None` leaves a value as it is.
@@ -221,11 +255,11 @@ pub(crate) use imp::ComGuard;
 
 #[cfg(windows)]
 mod imp {
-    use super::{file_name, program_name, AudioSession, AudioState, MicState, Microphone, SYSTEM_SOUNDS};
+    use super::{file_name, program_name, AudioSession, AudioState, MicState, Microphone, ProgramVolumes, SYSTEM_SOUNDS};
     use crate::folders::take_task_string;
-    use crate::processes::{display_text, exe_path, friendly_name};
+    use crate::processes::{by_id, display_text, exe_path, friendly_name};
     use crate::{Result, WinError};
-    use std::collections::HashMap;
+    use std::collections::{BTreeMap, HashMap};
     use std::marker::PhantomData;
     use windows::core::{Interface, Owned, HSTRING, PCWSTR};
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
@@ -284,7 +318,7 @@ mod imp {
         }
     }
 
-    pub fn state() -> Result<AudioState> {
+    pub fn state(shows: &dyn Fn(u32) -> bool) -> Result<AudioState> {
         let _com = ComGuard::new(COINIT_MULTITHREADED)?;
         // The speakers can be controlled even if the microphone makes trouble.
         let mic = microphone().unwrap_or_default();
@@ -293,13 +327,14 @@ mod imp {
         };
         let (volume, muted) = read_volume(&device)?;
         // The device can be controlled even if the mixer is missing or a program just ended.
-        let sessions = sessions(&device).unwrap_or_default();
+        let sessions = sessions(&device).unwrap_or_default().into_iter();
+        let sessions = sessions.filter(|session| session.is_system || shows(session.pid));
         Ok(AudioState {
             available: true,
             device: device_name(&device),
             volume,
             muted,
-            sessions: sessions.iter().filter_map(|session| session.describe().ok()).collect(),
+            sessions: sessions.filter_map(|session| session.with_exe().describe().ok()).collect(),
             mic,
         })
     }
@@ -371,12 +406,12 @@ mod imp {
     }
 
     fn describe_microphone(device: &IMMDevice, parents: &mut Option<HashMap<u32, u32>>) -> Option<Microphone> {
-        // SAFETY: COM is initialised by the caller's guard, the returned string is owned by us.
-        let id = unsafe { device.GetId().map(|raw| take_task_string(raw)) }.ok()?;
+        let id = device_id(device).ok()?;
         let listeners: Vec<String> = sessions(device)
             .unwrap_or_default()
             .into_iter()
             .filter(|session| !session.is_system && session.is_active())
+            .map(Session::with_exe)
             .filter_map(|session| program_of(session.pid, session.exe, parents))
             .collect();
         let muted = match read_volume(device) {
@@ -385,11 +420,7 @@ mod imp {
             Err(_) if !listeners.is_empty() => false,
             Err(_) => return None,
         };
-        Some(Microphone {
-            id: id.to_string_lossy().into_owned(),
-            muted,
-            listeners,
-        })
+        Some(Microphone { id, muted, listeners })
     }
 
     pub fn mute_microphones(ids: &[String], muted: bool) -> Result<()> {
@@ -447,8 +478,17 @@ mod imp {
     pub fn set_session(id: &str, volume: Option<f32>, muted: Option<bool>) -> Result<()> {
         let _com = ComGuard::new(COINIT_MULTITHREADED)?;
         let device = output()?.ok_or_else(|| not_found("output device"))?;
-        let sessions = sessions(&device)?;
-        let matching: Vec<_> = sessions.iter().filter(|session| session.id() == id).collect();
+        let names = by_id();
+        let wanted = Some(file_name(id));
+        let sessions = sessions(&device)?.into_iter().map(|session| {
+            // Only programs with this name are opened, not a game beside them.
+            if names.get(&session.pid).map(String::as_str) == wanted {
+                session.with_exe()
+            } else {
+                session
+            }
+        });
+        let matching: Vec<_> = sessions.filter(|session| session.id() == id).collect();
         if matching.is_empty() {
             return Err(not_found(id));
         }
@@ -456,6 +496,35 @@ mod imp {
             session.set(volume, muted).map_err(WinError::api("setting the volume"))?;
         }
         Ok(())
+    }
+
+    pub fn program_volumes(names: &HashMap<u32, String>) -> Result<Option<ProgramVolumes>> {
+        let _com = ComGuard::new(COINIT_MULTITHREADED)?;
+        let Some(device) = output()? else { return Ok(None) };
+        let mut programs: BTreeMap<String, f32> = BTreeMap::new();
+        for session in sessions(&device)? {
+            // SAFETY: plain getter of a live COM object.
+            let volume = unsafe { session.volume.GetMasterVolume() };
+            if let (Some(program), Ok(volume)) = (session.program(names), volume) {
+                let loudest = programs.entry(program.to_owned()).or_default();
+                *loudest = loudest.max(volume);
+            }
+        }
+        Ok(Some(ProgramVolumes {
+            device: device_id(&device)?,
+            programs,
+        }))
+    }
+
+    pub fn set_program_volume(names: &HashMap<u32, String>, device: &str, program: &str, volume: f32) -> Result<()> {
+        let _com = ComGuard::new(COINIT_MULTITHREADED)?;
+        // SAFETY: COM is initialised, the text outlives the call.
+        let device = unsafe { device_list().and_then(|devices| devices.GetDevice(&HSTRING::from(device))) };
+        let device = device.map_err(WinError::api("finding the audio device"))?;
+        let sessions = sessions(&device)?;
+        let matching = sessions.iter().filter(|session| session.program(names) == Some(program));
+        let results = matching.map(|session| session.set(Some(volume), None).map_err(WinError::api("setting the volume")));
+        results.reduce(Result::and).unwrap_or_else(|| Err(not_found(program)))
     }
 
     fn not_found(what: &str) -> WinError {
@@ -484,6 +553,13 @@ mod imp {
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
     }
 
+    fn device_id(device: &IMMDevice) -> Result<String> {
+        // SAFETY: COM is initialised by the caller's guard, the returned string is owned by us.
+        let id = unsafe { device.GetId().map(|raw| take_task_string(raw)) };
+        let id = id.map_err(WinError::api("finding the audio device"))?;
+        Ok(id.to_string_lossy().into_owned())
+    }
+
     fn device_name(device: &IMMDevice) -> String {
         // SAFETY: the property store and its value are owned by the wrappers, the text is ours.
         let name = unsafe {
@@ -505,12 +581,14 @@ mod imp {
     struct Session {
         control: IAudioSessionControl2,
         volume: ISimpleAudioVolume,
+        /// Empty until [`Session::with_exe`], and for a program that is protected.
         exe: String,
         pid: u32,
         is_system: bool,
     }
 
-    /// All sessions that can still play. Sessions that end while they are read are skipped.
+    /// All sessions that can still play. Opens none of their programs. Sessions that end while they are read
+    /// are skipped.
     fn sessions(device: &IMMDevice) -> Result<Vec<Session>> {
         // SAFETY: COM is initialised by the caller's guard, the index stays below the count.
         unsafe {
@@ -538,15 +616,35 @@ mod imp {
             if state == AudioSessionStateExpired {
                 return None;
             }
-            let exe = if is_system || pid == 0 { None } else { exe_path(pid) };
-            let exe = exe.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
             Some(Self {
                 volume: control.cast().ok()?,
                 control,
-                exe,
+                exe: String::new(),
                 pid,
                 is_system,
             })
+        }
+
+        /// Opens the program to ask for its path.
+        fn with_exe(mut self) -> Self {
+            let exe = if self.is_system || self.pid == 0 {
+                None
+            } else {
+                exe_path(self.pid)
+            };
+            self.exe = exe.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
+            self
+        }
+
+        /// The name without opening the program.
+        fn program<'a>(&self, names: &'a HashMap<u32, String>) -> Option<&'a str> {
+            if self.is_system {
+                return Some(SYSTEM_SOUNDS);
+            }
+            names
+                .get(&self.pid)
+                .map(String::as_str)
+                .filter(|name| self.pid != 0 && !name.is_empty())
         }
 
         /// False for programs that opened the device but do not use it at the moment.
@@ -700,6 +798,16 @@ mod imp {
                     .unwrap()
             };
             let id = own().id;
+            let name = file_name(&id);
+            assert!(super::super::state_without(|program| program == name)
+                .unwrap()
+                .sessions
+                .iter()
+                .all(|session| session.id != id));
+            let volumes = super::super::program_volumes().unwrap().unwrap();
+            super::super::set_program_volume(&volumes.device, name, 0.5).unwrap();
+            assert_eq!(own().volume, 0.5);
+            assert_eq!(super::super::program_volumes().unwrap().unwrap().programs[name], 0.5);
             super::super::set_session(&id, Some(0.25), Some(true)).unwrap();
             assert_eq!((own().volume, own().muted, own().active), (0.25, true, true));
             super::super::set_session(&id, Some(1.0), Some(false)).unwrap();
@@ -718,11 +826,20 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::{AudioState, Microphone};
+    use super::{AudioState, Microphone, ProgramVolumes};
     use crate::{Result, WinError};
+    use std::collections::HashMap;
 
-    pub fn state() -> Result<AudioState> {
+    pub fn state(_shows: &dyn Fn(u32) -> bool) -> Result<AudioState> {
         Ok(AudioState::default())
+    }
+
+    pub fn program_volumes(_names: &HashMap<u32, String>) -> Result<Option<ProgramVolumes>> {
+        Ok(None)
+    }
+
+    pub fn set_program_volume(_names: &HashMap<u32, String>, _device: &str, _program: &str, _volume: f32) -> Result<()> {
+        Err(WinError::Unsupported)
     }
 
     pub fn set_master(_volume: Option<f32>, _muted: Option<bool>) -> Result<()> {
@@ -785,6 +902,7 @@ mod tests {
         assert_eq!(check_volume(Some(1.5)).unwrap(), Some(1.0));
         assert_eq!(check_volume(Some(-1.0)).unwrap(), Some(0.0));
         assert!(check_volume(Some(f32::NAN)).is_err());
+        assert!(set_program_volume("", "a.exe", f32::NAN).is_err());
         assert!(set_master(Some(f32::INFINITY), None).is_err());
         assert!(set_mic(Some(f32::NAN), None).is_err());
     }
@@ -857,6 +975,15 @@ mod tests {
         let state = state().unwrap();
         assert!(state.available || state.sessions.is_empty());
         assert!((0.0..=1.0).contains(&state.volume));
+        let quiet = state_without(|_| true).unwrap();
+        assert!(quiet.sessions.iter().all(|session| session.id == SYSTEM_SOUNDS));
+        let volumes = program_volumes().unwrap();
+        assert_eq!(volumes.is_some(), state.available);
+        assert!(volumes
+            .iter()
+            .flat_map(|found| found.programs.values())
+            .all(|volume| (0.0..=1.0).contains(volume)));
+        assert!(set_program_volume("{0.0.0.00000000}.{missing}", SYSTEM_SOUNDS, 0.5).is_err());
     }
 
     #[cfg(windows)]

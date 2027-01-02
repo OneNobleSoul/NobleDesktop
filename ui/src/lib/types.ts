@@ -82,8 +82,8 @@ export interface SecondCompanion {
 }
 /** How the animal gets onto a monitor. The numbers belong to `hand`: the user has carried it there and let go. `who` was in the hand. */
 export interface Arrival { side: 'left' | 'right' | 'hand'; x?: number; y?: number; vx?: number; vy?: number; who?: Who }
-/** `second` is only for an animal that lives apart and was just put down. */
-export interface CompanionPlace { monitor: number; arrival: Arrival | null; second?: Arrival | null }
+/** `second` is only for an animal that lives apart and was just put down. `guest`: a game fills the home of the second animal, so it is with the first one. */
+export interface CompanionPlace { monitor: number; arrival: Arrival | null; second?: Arrival | null; guest?: boolean }
 /** Something the user can do with it. */
 export type CompanionAct = 'ball' | 'putAway' | 'treat' | 'laser' | 'nap';
 export interface Cursor { shape: CursorShape; color: string; size: number }
